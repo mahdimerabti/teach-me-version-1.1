@@ -9,6 +9,7 @@ import {
   Hand,
   Heart,
   Lightbulb,
+  Lock,
   Maximize2,
   MessageSquare,
   Mic,
@@ -51,11 +52,11 @@ interface Props {
 }
 
 const REACTION_ITEMS = [
-  { id: 'thumbs-up', label: 'Thumbs Up', Icon: ThumbsUp, color: 'text-blue-600' },
+  { id: 'thumbs-up', label: 'Thumbs Up', Icon: ThumbsUp, color: 'text-[#2563EB]' },
   { id: 'heart', label: 'Heart', Icon: Heart, color: 'text-rose-500' },
-  { id: 'sparkles', label: 'Great', Icon: Sparkles, color: 'text-amber-500' },
+  { id: 'sparkles', label: 'Great', Icon: Sparkles, color: 'text-[#F59E0B]' },
   { id: 'lightbulb', label: 'Idea', Icon: Lightbulb, color: 'text-amber-600' },
-  { id: 'award', label: 'Bravo', Icon: Award, color: 'text-indigo-600' },
+  { id: 'award', label: 'Bravo', Icon: Award, color: 'text-sky-600' },
   { id: 'hand', label: 'Hand', Icon: Hand, color: 'text-emerald-600' }
 ] as const;
 
@@ -134,7 +135,7 @@ function VideoStreamTile({
               className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
             />
           ) : (
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
               {initials}
             </div>
           )}
@@ -237,13 +238,30 @@ export default function LiveMeetingRoom({
   const [copiedRoomId, setCopiedRoomId] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  // Teacher-controlled Whiteboard Drawing Permissions
+  // Teacher-controlled Permissions & Moderation State
   const [allowedDrawers, setAllowedDrawers] = useState<string[]>(() =>
     isTutor ? [localUserId] : []
   );
   const [togglingDrawUserId, setTogglingDrawUserId] = useState<string | null>(null);
   const [permissionToast, setPermissionToast] = useState<string | null>(null);
   const prevStudentCanDrawRef = useRef<boolean>(isTutor);
+
+  // Student-side host locks (enforced when teacher locks mic/camera)
+  const [isMicLockedByHost, setIsMicLockedByHost] = useState(false);
+  const [isCameraLockedByHost, setIsCameraLockedByHost] = useState(false);
+
+  // Teacher-side moderation tracking
+  const [allMicsLocked, setAllMicsLocked] = useState(false);
+  const [allCamerasLocked, setAllCamerasLocked] = useState(false);
+  const [lockedMicUsers, setLockedMicUsers] = useState<string[]>([]);
+  const [lockedCameraUsers, setLockedCameraUsers] = useState<string[]>([]);
+
+  const showToast = useCallback((msg: string) => {
+    setPermissionToast(msg);
+    window.setTimeout(() => {
+      setPermissionToast((prev) => (prev === msg ? null : prev));
+    }, 3400);
+  }, []);
 
   // Streams & Participants
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -449,9 +467,19 @@ export default function LiveMeetingRoom({
         },
         onHostCommand: (cmd) => {
           if (!mounted) return;
+          // Teacher commands apply to students only (host can never be kicked or locked out by a broadcast)
+          if (isTutor) return;
+
+          if (cmd.type === 'end-room') {
+            handleLeaveRoom();
+            return;
+          }
+
           if (
             cmd.type === 'mute-all' ||
-            (cmd.type === 'mute-user' && cmd.targetUserId === localUserId)
+            (cmd.type === 'mute-user' && cmd.targetUserId === localUserId) ||
+            cmd.type === 'lock-mic-all' ||
+            (cmd.type === 'lock-mic-user' && cmd.targetUserId === localUserId)
           ) {
             if (localStreamRef.current) {
               localStreamRef.current.getAudioTracks().forEach((tr) => {
@@ -460,11 +488,46 @@ export default function LiveMeetingRoom({
             }
             setIsMuted(true);
             controller.updateLocalState({ isMuted: true });
+            if (cmd.type === 'lock-mic-all' || cmd.type === 'lock-mic-user') {
+              setIsMicLockedByHost(true);
+              showToast(t('Teacher locked your microphone.', 'أقفل الأستاذ الميكروفون مؤقتاً.', 'Le professeur a verrouillé votre micro.'));
+            } else {
+              showToast(t('Teacher muted your microphone.', 'قام الأستاذ بكتم الميكروفون.', 'Le professeur a coupé votre micro.'));
+            }
+          } else if (
+            cmd.type === 'unlock-mic-all' ||
+            (cmd.type === 'unlock-mic-user' && cmd.targetUserId === localUserId)
+          ) {
+            setIsMicLockedByHost(false);
+            showToast(t('Teacher unlocked your microphone.', 'سمح الأستاذ بفتح الميكروفون.', 'Micro déverrouillé par le professeur.'));
+          } else if (
+            cmd.type === 'camera-off-all' ||
+            (cmd.type === 'camera-off-user' && cmd.targetUserId === localUserId) ||
+            cmd.type === 'lock-camera-all' ||
+            (cmd.type === 'lock-camera-user' && cmd.targetUserId === localUserId)
+          ) {
+            if (localStreamRef.current) {
+              localStreamRef.current.getVideoTracks().forEach((tr) => {
+                tr.enabled = false;
+              });
+            }
+            setIsCameraOff(true);
+            controller.updateLocalState({ isCameraOff: true });
+            if (cmd.type === 'lock-camera-all' || cmd.type === 'lock-camera-user') {
+              setIsCameraLockedByHost(true);
+              showToast(t('Teacher disabled and locked your camera.', 'أقفل الأستاذ الكاميرا مؤقتاً.', 'Le professeur a verrouillé votre caméra.'));
+            } else {
+              showToast(t('Teacher turned off your camera.', 'أغلق الأستاذ الكاميرا.', 'Le professeur a désactivé votre caméra.'));
+            }
+          } else if (
+            cmd.type === 'unlock-camera-all' ||
+            (cmd.type === 'unlock-camera-user' && cmd.targetUserId === localUserId)
+          ) {
+            setIsCameraLockedByHost(false);
+            showToast(t('Teacher unlocked your camera.', 'سمح الأستاذ بفتح الكاميرا.', 'Caméra déverrouillée par le professeur.'));
           } else if (cmd.type === 'lower-hand' && cmd.targetUserId === localUserId) {
             setIsHandRaised(false);
             controller.updateLocalState({ isHandRaised: false });
-          } else if (cmd.type === 'end-room') {
-            handleLeaveRoom();
           }
         },
         onReaction: (rx) => {
@@ -506,6 +569,10 @@ export default function LiveMeetingRoom({
   }, [roomId, localUserId]);
 
   const toggleMute = () => {
+    if (!isTutor && isMicLockedByHost && isMuted) {
+      showToast(t('Microphone is locked by the teacher.', 'الميكروفون مقفل من طرف الأستاذ.', 'Micro verrouillé par le professeur.'));
+      return;
+    }
     const nextMuted = !isMuted;
     if (localStreamRef.current) {
       localStreamRef.current.getAudioTracks().forEach((track) => {
@@ -517,6 +584,10 @@ export default function LiveMeetingRoom({
   };
 
   const toggleCamera = () => {
+    if (!isTutor && isCameraLockedByHost && isCameraOff) {
+      showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
+      return;
+    }
     const nextCamOff = !isCameraOff;
     if (localStreamRef.current) {
       localStreamRef.current.getVideoTracks().forEach((track) => {
@@ -528,6 +599,10 @@ export default function LiveMeetingRoom({
   };
 
   const flipCamera = async () => {
+    if (!isTutor && isCameraLockedByHost) {
+      showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
+      return;
+    }
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
     try {
       const newStream = await navigator.mediaDevices.getUserMedia({
@@ -626,13 +701,97 @@ export default function LiveMeetingRoom({
     }
   };
 
+  const handleBroadcastWhiteboardEvent = useCallback((ev: WhiteboardSyncEvent) => {
+    return controllerRef.current?.broadcastWhiteboardEvent(ev);
+  }, []);
+
+  const handleCanvasStreamReady = useCallback((cStream: MediaStream | null) => {
+    canvasStreamRef.current = cStream;
+  }, []);
+
   const handleToggleStudentDraw = async (studentId: string, currentlyAllowed: boolean) => {
     if (!isTutor || !controllerRef.current) return;
     setTogglingDrawUserId(studentId);
     try {
-      await controllerRef.current.setStudentDrawPermission(studentId, !currentlyAllowed);
+      const res = await controllerRef.current.setStudentDrawPermission(studentId, !currentlyAllowed);
+      if (res?.ok !== false) {
+        showToast(
+          !currentlyAllowed
+            ? t('Whiteboard writing enabled for student.', 'تم منح الطالب صلاحية الكتابة على السبورة.', 'Écriture autorisée sur le tableau.')
+            : t('Whiteboard writing revoked.', 'تم سحب صلاحية الكتابة من الطالب.', 'Accès au dessin retiré.')
+        );
+      } else {
+        showToast(t('Could not update whiteboard permission.', 'تعذر تحديث صلاحية السبورة.', 'Impossible de mettre à jour.'));
+      }
     } finally {
       setTogglingDrawUserId(null);
+    }
+  };
+
+  const handleRevokeAllDrawers = async () => {
+    if (!isTutor || !controllerRef.current) return;
+    const studentDrawers = remoteParticipants
+      .filter((p) => p.role !== 'host' && (allowedDrawers.includes(p.userId) || p.canDraw))
+      .map((p) => p.userId);
+    for (const id of studentDrawers) {
+      await controllerRef.current.setStudentDrawPermission(id, false);
+    }
+    showToast(t('Whiteboard locked to teacher only.', 'تم قصر الكتابة على الأستاذ فقط.', 'Tableau réservé au professeur.'));
+  };
+
+  const handleToggleLockAllMics = () => {
+    if (!isTutor || !controllerRef.current) return;
+    const nextLocked = !allMicsLocked;
+    setAllMicsLocked(nextLocked);
+    if (nextLocked) {
+      setLockedMicUsers(remoteParticipants.filter((p) => p.role !== 'host').map((p) => p.userId));
+      controllerRef.current.broadcastHostCommand({ type: 'lock-mic-all' });
+      showToast(t('All student microphones muted & locked.', 'تم كتم وإقفال الميكروفون لجميع الطلاب.', 'Tous les micros sont verrouillés.'));
+    } else {
+      setLockedMicUsers([]);
+      controllerRef.current.broadcastHostCommand({ type: 'unlock-mic-all' });
+      showToast(t('Student microphones unlocked.', 'تم فتح صلاحية الميكروفون للطلاب.', 'Micros déverrouillés.'));
+    }
+  };
+
+  const handleToggleLockAllCameras = () => {
+    if (!isTutor || !controllerRef.current) return;
+    const nextLocked = !allCamerasLocked;
+    setAllCamerasLocked(nextLocked);
+    if (nextLocked) {
+      setLockedCameraUsers(remoteParticipants.filter((p) => p.role !== 'host').map((p) => p.userId));
+      controllerRef.current.broadcastHostCommand({ type: 'lock-camera-all' });
+      showToast(t('All student cameras disabled & locked.', 'تم إيقاف وإقفال الكاميرا لجميع الطلاب.', 'Toutes les caméras sont verrouillées.'));
+    } else {
+      setLockedCameraUsers([]);
+      controllerRef.current.broadcastHostCommand({ type: 'unlock-camera-all' });
+      showToast(t('Student cameras unlocked.', 'تم فتح صلاحية الكاميرا للطلاب.', 'Caméras déverrouillées.'));
+    }
+  };
+
+  const handleToggleUserMicLock = (targetUserId: string) => {
+    if (!isTutor || !controllerRef.current) return;
+    const isLocked = lockedMicUsers.includes(targetUserId);
+    if (isLocked) {
+      setAllMicsLocked(false);
+      setLockedMicUsers((prev) => prev.filter((id) => id !== targetUserId));
+      controllerRef.current.broadcastHostCommand({ type: 'unlock-mic-user', targetUserId });
+    } else {
+      setLockedMicUsers((prev) => (prev.includes(targetUserId) ? prev : [...prev, targetUserId]));
+      controllerRef.current.broadcastHostCommand({ type: 'lock-mic-user', targetUserId });
+    }
+  };
+
+  const handleToggleUserCameraLock = (targetUserId: string) => {
+    if (!isTutor || !controllerRef.current) return;
+    const isLocked = lockedCameraUsers.includes(targetUserId);
+    if (isLocked) {
+      setAllCamerasLocked(false);
+      setLockedCameraUsers((prev) => prev.filter((id) => id !== targetUserId));
+      controllerRef.current.broadcastHostCommand({ type: 'unlock-camera-user', targetUserId });
+    } else {
+      setLockedCameraUsers((prev) => (prev.includes(targetUserId) ? prev : [...prev, targetUserId]));
+      controllerRef.current.broadcastHostCommand({ type: 'lock-camera-user', targetUserId });
     }
   };
 
@@ -686,107 +845,78 @@ export default function LiveMeetingRoom({
   };
 
   const remoteParticipants = participants.filter((p) => p.userId !== localUserId);
+  const studentParticipants = remoteParticipants.filter((p) => p.role !== 'host');
   const allParticipants = [localParticipant, ...remoteParticipants];
   const pinnedParticipant = allParticipants.find((p) => p.userId === pinnedUserId) || null;
+  const isDarkTheme = typeof document !== 'undefined' && document.body.classList.contains('theme-dark');
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50 text-slate-900 font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden">
       {/* Floating Vector Reactions */}
-      <div className="fixed bottom-24 left-4 sm:left-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
+      <div className="fixed bottom-24 start-4 sm:start-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
         {floatingReactions.map((rx) => (
           <div
             key={rx.id}
-            className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-1.5 rounded-full shadow-lg animate-bounce"
+            className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg animate-bounce"
           >
             {renderReactionIcon(rx.emoji)}
-            <span className="text-xs font-semibold text-slate-800">{rx.senderName}</span>
+            <span className="text-xs font-bold tm-ink">{rx.senderName}</span>
           </div>
         ))}
       </div>
 
       {/* Live Permission Toast Notification */}
       {permissionToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-white border border-blue-200 text-slate-800 px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-semibold">
-          <PenTool className="w-4 h-4 text-blue-600 flex-shrink-0" />
-          <span>{permissionToast}</span>
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 tm-surface border border-[#2563EB]/30 tm-ink px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold whitespace-nowrap max-w-[92vw]">
+          <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
+          <span className="truncate">{permissionToast}</span>
         </div>
       )}
 
-      {/* Top Header Bar (Clean White + Blue, safe-area aware) */}
-      <header className="shrink-0 bg-white border-b border-slate-200 px-3 md:px-5 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2.5 flex flex-wrap items-center justify-between gap-2 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm flex-shrink-0">
-              <Video className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xs sm:text-sm md:text-base font-bold text-slate-900 truncate">
-                  {t('Teach Me Classroom', 'قاعة علمني المباشرة', 'Classe en direct')}
-                </h1>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 ${
-                    connectionState === 'connected'
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
-                  }`}
-                >
-                  <span className="relative flex h-2 w-2">
-                    <span
-                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                        connectionState === 'connected' ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
-                    />
-                    <span
-                      className={`relative inline-flex rounded-full h-2 w-2 ${
-                        connectionState === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
-                      }`}
-                    />
-                  </span>
-                  {connectionState === 'connected'
-                    ? t('Live', 'مباشر', 'En direct')
-                    : t('Connecting', 'جاري الاتصال', 'Connexion')}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <span className="text-[11px] font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 px-2 py-0.5 rounded-lg">
+      {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <img
+            src={isDarkTheme ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
+            alt="Teach Me"
+            className="h-6 sm:h-7 w-auto block shrink-0"
+          />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2.5 py-1 rounded-full shrink-0">
+            <span className={`w-2 h-2 rounded-full ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
             {formatDuration(elapsedSeconds)}
           </span>
-
           <button
             type="button"
             onClick={copyRoomCode}
-            className="hidden sm:flex items-center gap-1.5 text-[11px] bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-lg transition-all"
+            className="hidden sm:flex items-center gap-1.5 text-[11px] tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full font-semibold transition-opacity hover:opacity-85"
             title={t('Copy Invite Link', 'نسخ رابط القاعة', 'Copier le lien')}
           >
             {copiedRoomId ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="text-emerald-700 font-semibold">{t('Copied', 'تم النسخ', 'Copié')}</span>
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{t('Copied', 'تم النسخ', 'Copié')}</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 text-slate-500" />
-                <span className="font-mono text-slate-600">{roomId.slice(0, 12)}</span>
+                <Copy className="w-3.5 h-3.5 tm-ink-muted" />
+                <span className="font-mono tm-ink-muted">{roomId.slice(0, 10)}</span>
               </>
             )}
           </button>
         </div>
 
-        {/* Workspace Mode Switcher */}
-        <div className="flex items-center gap-1 bg-slate-100 border border-slate-200/80 p-1 rounded-xl">
+        {/* Clean Segmented Workspace Switcher (Video | Whiteboard) */}
+        <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
           <button
             type="button"
             onClick={() => {
               setActiveTab('video');
               if (isTutor) controllerRef.current?.broadcastActiveMode('video');
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
               activeTab === 'video'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                ? 'bg-[#2563EB] text-white shadow-sm'
+                : 'tm-ink-muted hover:opacity-80'
             }`}
           >
             <Video className="w-3.5 h-3.5" />
@@ -798,10 +928,10 @@ export default function LiveMeetingRoom({
               setActiveTab('zoom-tool');
               if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
               activeTab === 'zoom-tool'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                ? 'bg-[#2563EB] text-white shadow-sm'
+                : 'tm-ink-muted hover:opacity-80'
             }`}
           >
             <PenTool className="w-3.5 h-3.5" />
@@ -811,17 +941,11 @@ export default function LiveMeetingRoom({
 
         {/* Role & Participant Count */}
         <div className="hidden md:flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full">
-            <Users className="w-3.5 h-3.5 text-blue-600" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full tabular-nums">
+            <Users className="w-3.5 h-3.5 tm-brand-text" />
             {allParticipants.length}
           </span>
-          <span
-            className={`text-xs px-2.5 py-1 rounded-full font-bold ${
-              isTutor
-                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                : 'bg-slate-100 text-slate-700 border border-slate-200'
-            }`}
-          >
+          <span className="text-xs px-3 py-1 rounded-full font-bold tm-surface-subtle tm-brand-text border tm-border">
             {isTutor ? t('Teacher', 'الأستاذ', 'Professeur') : t('Student', 'الطالب', 'Étudiant')}
           </span>
         </div>
@@ -971,73 +1095,119 @@ export default function LiveMeetingRoom({
               )}
             </div>
           ) : (
-            /* Synced Whiteboard Mode with Clean PiP Video Strip */
-            <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 relative">
-              <div className="flex-1 min-h-0 h-full">
-                <ZoomViewerWidget
-                  roomId={roomId}
-                  language={language}
-                  isEmbedded={true}
-                  currentUserId={localUserId}
-                  currentUserName={localParticipant.displayName}
-                  canDraw={localCanDraw}
-                  isTutor={isTutor}
-                  onBroadcastEvent={(ev) => controllerRef.current?.broadcastWhiteboardEvent(ev)}
-                  incomingSyncEvent={incomingWhiteboardEvent}
-                  onCanvasStreamReady={(cStream) => {
-                    canvasStreamRef.current = cStream;
-                  }}
-                  isStreamingCanvas={isStreamingCanvas}
-                  onToggleStreamCanvas={() => {
-                    if (isStreamingCanvas) {
-                      stopScreenSharing();
-                    } else {
-                      startCanvasBoardStream();
-                    }
-                  }}
-                />
-              </div>
+            /* Synced Whiteboard Mode with Teacher Quick-Authorize Bar + Clean PiP Strip */
+            <div className="flex-1 flex flex-col gap-2.5 min-h-0 relative">
+              {isTutor && (
+                <div className="shrink-0 tm-surface border tm-border rounded-2xl px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <PenTool className="w-3.5 h-3.5 tm-brand-text shrink-0" />
+                    <span className="text-[11px] font-bold tm-ink whitespace-nowrap">
+                      {t('Board access:', 'صلاحية الكتابة:', 'Accès tableau :')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-1 overflow-x-auto">
+                    {studentParticipants.length === 0 ? (
+                      <span className="text-[11px] tm-ink-muted whitespace-nowrap">
+                        {t('Waiting for students to authorize', 'بانتظار دخول الطلاب لمنحهم صلاحية الكتابة', 'En attente des élèves')}
+                      </span>
+                    ) : (
+                      studentParticipants.map((st) => {
+                        const canStudentWrite = allowedDrawers.includes(st.userId) || Boolean(st.canDraw);
+                        return (
+                          <button
+                            key={st.userId}
+                            type="button"
+                            disabled={togglingDrawUserId === st.userId}
+                            onClick={() => handleToggleStudentDraw(st.userId, canStudentWrite)}
+                            className={`h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-all shrink-0 active:scale-95 disabled:opacity-50 ${
+                              canStudentWrite
+                                ? 'bg-[#2563EB] text-white shadow-xs'
+                                : 'tm-surface-subtle tm-ink border tm-border'
+                            }`}
+                          >
+                            <PenTool className="w-3 h-3" />
+                            <span>{st.displayName}</span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSidePanel('participants')}
+                    className="h-7 px-2.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-[11px] font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 active:scale-95"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{t('Controls', 'الصلاحيات', 'Contrôles')}</span>
+                  </button>
+                </div>
+              )}
 
-              {/* Picture-in-Picture Cameras (compact on phones so infinite whiteboard gets max space) */}
-              <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
-                <div className="w-32 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
-                  <VideoStreamTile
-                    stream={localStream}
-                    muted={true}
-                    mirror={facingMode === 'user'}
-                    participant={localParticipant}
-                    isLocal={true}
+              <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 relative">
+                <div className="flex-1 min-h-0 h-full">
+                  <ZoomViewerWidget
+                    roomId={roomId}
                     language={language}
+                    isEmbedded={true}
+                    currentUserId={localUserId}
+                    currentUserName={localParticipant.displayName}
+                    canDraw={localCanDraw}
+                    isTutor={isTutor}
+                    onBroadcastEvent={handleBroadcastWhiteboardEvent}
+                    incomingSyncEvent={incomingWhiteboardEvent}
+                    onCanvasStreamReady={handleCanvasStreamReady}
+                    isStreamingCanvas={isStreamingCanvas}
+                    onToggleStreamCanvas={() => {
+                      if (isStreamingCanvas) {
+                        stopScreenSharing();
+                      } else {
+                        startCanvasBoardStream();
+                      }
+                    }}
                   />
                 </div>
-                {remoteParticipants.map((remote) => (
-                  <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+
+                {/* Picture-in-Picture Cameras (compact on phones so infinite whiteboard gets max space) */}
+                <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
+                  <div className="w-32 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
                     <VideoStreamTile
-                      stream={remoteStreams[remote.userId] || null}
-                      muted={false}
-                      participant={remote}
-                      isLocal={false}
+                      stream={localStream}
+                      muted={true}
+                      mirror={facingMode === 'user'}
+                      participant={localParticipant}
+                      isLocal={true}
                       language={language}
                     />
                   </div>
-                ))}
+                  {remoteParticipants.map((remote) => (
+                    <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+                      <VideoStreamTile
+                        stream={remoteStreams[remote.userId] || null}
+                        muted={false}
+                        participant={remote}
+                        isLocal={false}
+                        language={language}
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Collapsible Side Drawer: Participants & Teacher Permissions OR Live Chat */}
+        {/* Collapsible Side Drawer: Participants & Full Teacher Permissions OR Live Chat */}
         {sidePanel !== 'none' && (
-          <aside className="w-full sm:w-80 md:w-96 bg-white border-l border-slate-200 flex flex-col h-full z-30 absolute sm:relative inset-y-0 right-0 shadow-xl">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl">
+            <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
                   type="button"
                   onClick={() => setSidePanel('participants')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
                     sidePanel === 'participants'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'tm-ink-muted'
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -1048,10 +1218,10 @@ export default function LiveMeetingRoom({
                 <button
                   type="button"
                   onClick={() => setSidePanel('chat')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
                     sidePanel === 'chat'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'tm-ink-muted'
                   }`}
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
@@ -1061,7 +1231,7 @@ export default function LiveMeetingRoom({
               <button
                 type="button"
                 onClick={() => setSidePanel('none')}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border tm-ink flex items-center justify-center active:scale-95 transition-transform"
                 aria-label={t('Close panel', 'إغلاق')}
               >
                 <X className="w-4 h-4" />
@@ -1069,69 +1239,104 @@ export default function LiveMeetingRoom({
             </div>
 
             {sidePanel === 'participants' ? (
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
                 {isTutor && (
-                  <div className="bg-blue-50/70 border border-blue-200/80 rounded-2xl p-3 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-blue-800 text-xs font-bold">
-                      <ShieldCheck className="w-4 h-4 text-blue-600" />
-                      <span>{t('Teacher Controls', 'أدوات تحكم الأستاذ', 'Contrôles professeur')}</span>
+                  <div className="tm-surface-subtle border tm-border rounded-[20px] p-3.5 space-y-3 text-start">
+                    <div className="flex items-center gap-2 tm-ink text-xs font-extrabold">
+                      <ShieldCheck className="w-4 h-4 tm-brand-text shrink-0" />
+                      <span>{t('Teacher Classroom Controls', 'صلاحيات وتحكم الأستاذ', 'Contrôles professeur')}</span>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          controllerRef.current?.broadcastHostCommand({ type: 'mute-all' })
-                        }
-                        className="px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border border-slate-200 shadow-xs transition-all"
+                        onClick={handleToggleLockAllMics}
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                          allMicsLocked
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'tm-surface tm-ink tm-border'
+                        }`}
                       >
-                        <VolumeX className="w-3.5 h-3.5 text-rose-500" />
-                        <span>{t('Mute All', 'كتم الجميع', 'Tout couper')}</span>
+                        {allMicsLocked ? <Lock className="w-3.5 h-3.5 shrink-0" /> : <VolumeX className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+                        <span className="truncate">
+                          {allMicsLocked
+                            ? t('Unlock Mics', 'فتح المايك للكل', 'Déverrouiller micros')
+                            : t('Lock All Mics', 'قفل المايك للكل', 'Verrouiller micros')}
+                        </span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={handleToggleLockAllCameras}
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                          allCamerasLocked
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : 'tm-surface tm-ink tm-border'
+                        }`}
+                      >
+                        {allCamerasLocked ? <Lock className="w-3.5 h-3.5 shrink-0" /> : <CameraOff className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+                        <span className="truncate">
+                          {allCamerasLocked
+                            ? t('Unlock Cams', 'فتح الكاميرا للكل', 'Déverrouiller caméras')
+                            : t('Lock All Cams', 'قفل الكاميرا للكل', 'Verrouiller caméras')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleRevokeAllDrawers}
+                        className="h-9 px-3 tm-surface tm-ink border tm-border rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                      >
+                        <PenTool className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                        <span className="truncate">{t('Lock Board', 'قفل السبورة للكل', 'Verrouiller tableau')}</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
                           setActiveTab('zoom-tool');
                           controllerRef.current?.broadcastActiveMode('whiteboard');
                         }}
-                        className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-semibold flex items-center gap-1.5 shadow-xs transition-all"
+                        className="h-9 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
                       >
-                        <Maximize2 className="w-3.5 h-3.5" />
-                        <span>{t('Open Board for All', 'فتح السبورة للجميع', 'Ouvrir le tableau')}</span>
+                        <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{t('Open Board', 'فتح السبورة للكل', 'Ouvrir tableau')}</span>
                       </button>
                     </div>
                   </div>
                 )}
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {allParticipants.map((p) => {
                     const isStudent = p.role !== 'host';
                     const studentCanDraw = !isStudent || allowedDrawers.includes(p.userId) || Boolean(p.canDraw);
+                    const userMicLocked = lockedMicUsers.includes(p.userId);
+                    const userCamLocked = lockedCameraUsers.includes(p.userId);
 
                     return (
                       <div
                         key={p.userId}
-                        className="bg-slate-50 border border-slate-200/80 px-3 py-2.5 rounded-xl space-y-2"
+                        className="tm-surface-subtle border tm-border p-3.5 rounded-[18px] space-y-3 text-start"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-blue-100 border border-blue-200 flex items-center justify-center text-xs font-bold text-blue-700 flex-shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-[#2563EB] flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
                               {p.displayName.slice(0, 2).toUpperCase()}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 truncate">
+                              <p className="text-xs font-extrabold tm-ink truncate">
                                 {p.displayName}{' '}
                                 {p.userId === localUserId ? `(${t('You', 'أنت', 'Vous')})` : ''}
                               </p>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[10px] text-slate-500">
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                <span className="text-[10.5px] tm-ink-muted font-medium">
                                   {p.role === 'host'
                                     ? t('Teacher', 'الأستاذ', 'Professeur')
                                     : t('Student', 'الطالب', 'Étudiant')}
                                 </span>
                                 {isStudent && studentCanDraw && (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded-full">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#2563EB]/12 tm-brand-text px-2 py-0.5 rounded-full">
                                     <PenTool className="w-2.5 h-2.5" />
-                                    {t('Can draw', 'يسمح بالرسم', 'Peut dessiner')}
+                                    {t('Board access', 'يكتب على السبورة', 'Peut dessiner')}
                                   </span>
                                 )}
                               </div>
@@ -1150,61 +1355,66 @@ export default function LiveMeetingRoom({
                                     });
                                   }
                                 }}
-                                className="p-1 bg-amber-100 text-amber-700 rounded-lg border border-amber-200"
+                                className="p-1.5 bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg"
                                 title={isTutor ? t('Lower Hand', 'إنزال اليد') : ''}
                               >
                                 <Hand className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            {isTutor && p.userId !== localUserId && !p.isMuted && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  controllerRef.current?.broadcastHostCommand({
-                                    type: 'mute-user',
-                                    targetUserId: p.userId
-                                  })
-                                }
-                                className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[10px] font-semibold transition-colors"
-                              >
-                                {t('Mute', 'كتم', 'Muet')}
-                              </button>
-                            )}
                             {p.isMuted ? (
                               <MicOff className="w-4 h-4 text-rose-500" />
                             ) : (
-                              <Mic className="w-4 h-4 text-emerald-600" />
+                              <Mic className="w-4 h-4 text-emerald-500" />
                             )}
                             {p.isCameraOff ? (
-                              <CameraOff className="w-4 h-4 text-slate-400" />
+                              <CameraOff className="w-4 h-4 tm-ink-muted" />
                             ) : (
-                              <Camera className="w-4 h-4 text-blue-600" />
+                              <Camera className="w-4 h-4 tm-brand-text" />
                             )}
                           </div>
                         </div>
 
-                        {/* Teacher-only per-student Whiteboard Drawing Permission Toggle */}
+                        {/* Teacher-only Per-Student Full Controls (Mic Lock · Camera Lock · Whiteboard Pen) */}
                         {isTutor && isStudent && p.userId !== localUserId && (
-                          <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-medium text-slate-600 flex items-center gap-1.5">
-                              <PenTool className="w-3.5 h-3.5 text-slate-400" />
-                              {t('Allow student to draw', 'السماح للطالب بالرسم', 'Autoriser à dessiner')}
-                            </span>
+                          <div className="pt-2.5 border-t tm-border grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserMicLock(p.userId)}
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                                userMicLocked
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'tm-surface tm-ink tm-border'
+                              }`}
+                            >
+                              {userMicLocked ? <Lock className="w-3 h-3 shrink-0" /> : <MicOff className="w-3 h-3 text-rose-500 shrink-0" />}
+                              <span className="truncate">{userMicLocked ? t('Unlock', 'فتح المايك', 'Ouvrir') : t('Lock Mic', 'قفل المايك', 'Micro')}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserCameraLock(p.userId)}
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                                userCamLocked
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'tm-surface tm-ink tm-border'
+                              }`}
+                            >
+                              {userCamLocked ? <Lock className="w-3 h-3 shrink-0" /> : <CameraOff className="w-3 h-3 text-rose-500 shrink-0" />}
+                              <span className="truncate">{userCamLocked ? t('Unlock', 'فتح الكام', 'Ouvrir') : t('Lock Cam', 'قفل الكام', 'Caméra')}</span>
+                            </button>
+
                             <button
                               type="button"
                               disabled={togglingDrawUserId === p.userId}
                               onClick={() => handleToggleStudentDraw(p.userId, studentCanDraw)}
-                              role="switch"
-                              aria-checked={studentCanDraw}
-                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none disabled:opacity-50 ${
-                                studentCanDraw ? 'bg-blue-600' : 'bg-slate-300'
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 disabled:opacity-50 ${
+                                studentCanDraw
+                                  ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                                  : 'tm-surface tm-ink tm-border'
                               }`}
                             >
-                              <span
-                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                                  studentCanDraw ? 'translate-x-6' : 'translate-x-1'
-                                }`}
-                              />
+                              <PenTool className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{studentCanDraw ? t('Revoke', 'سحب القلم', 'Retirer') : t('Board', 'السبورة', 'Tableau')}</span>
                             </button>
                           </div>
                         )}
@@ -1216,10 +1426,10 @@ export default function LiveMeetingRoom({
             ) : (
               /* In-Room Live Chat */
               <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 tm-canvas">
                   {messages.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 text-xs gap-2">
-                      <MessageSquare className="w-8 h-8 text-slate-300" />
+                    <div className="h-full flex flex-col items-center justify-center text-center tm-ink-muted text-xs gap-2">
+                      <MessageSquare className="w-8 h-8 opacity-40" />
                       <p>{t('No messages yet. Say hello!', 'لا توجد رسائل بعد. ابدأ المحادثة!', 'Aucun message.')}</p>
                     </div>
                   ) : (
@@ -1230,7 +1440,7 @@ export default function LiveMeetingRoom({
                           key={msg.id}
                           className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
                         >
-                          <span className="text-[10px] text-slate-500 mb-0.5 px-1">
+                          <span className="text-[10.5px] tm-ink-muted mb-0.5 px-1 tabular-nums">
                             {msg.senderName} ·{' '}
                             {new Date(msg.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
@@ -1238,10 +1448,10 @@ export default function LiveMeetingRoom({
                             })}
                           </span>
                           <div
-                            className={`max-w-[85%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed ${
+                            className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed text-start ${
                               isMe
-                                ? 'bg-blue-600 text-white rounded-br-sm shadow-xs'
-                                : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm shadow-xs'
+                                ? 'bg-[#2563EB] text-white rounded-ee-sm'
+                                : 'tm-surface tm-ink border tm-border rounded-es-sm'
                             }`}
                           >
                             {msg.content}
@@ -1255,20 +1465,21 @@ export default function LiveMeetingRoom({
 
                 <form
                   onSubmit={handleSendChat}
-                  className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
+                  className="p-3 border-t tm-border tm-surface flex items-center gap-2"
                 >
                   <input
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t('Type a message...', 'اكتب رسالة في الغرفة...', 'Écrivez un message...')}
-                    className="flex-1 bg-slate-50 border border-slate-200 focus:border-blue-500 focus:bg-white rounded-xl px-3 py-2 text-xs text-slate-900 outline-none transition-colors"
+                    className="flex-1 h-10 tm-surface-subtle border tm-border focus:border-[#2563EB] rounded-full px-4 text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] outline-none transition-colors"
                   />
                   <button
                     type="submit"
-                    className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-all shadow-xs"
+                    aria-label={t('Send', 'إرسال', 'Envoyer')}
+                    className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Send className="w-4 h-4" />
+                    <Send className={`w-4 h-4 ${language === 'ar' ? 'rotate-180' : ''}`} />
                   </button>
                 </form>
               </div>
@@ -1277,41 +1488,53 @@ export default function LiveMeetingRoom({
         )}
       </div>
 
-      {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, never clips on 360-430px) */}
-      <footer className="shrink-0 bg-white border-t border-slate-200 px-2.5 sm:px-6 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-1.5 overflow-x-auto z-30 shadow-[0_-2px_10px_rgba(15,23,42,0.03)]">
+      {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
+      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30">
         {/* Left: Audio & Video Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={toggleMute}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
               isMuted
-                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200/70'
+                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                : 'tm-surface-subtle tm-ink tm-border'
             }`}
           >
-            {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-600" />}
+            {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-500" />}
+            {!isTutor && isMicLockedByHost && (
+              <Lock className="w-3 h-3 text-rose-500" />
+            )}
             <span className="hidden md:inline">
-              {isMuted ? t('Unmute', 'إلغاء الكتم', 'Activer') : t('Mute', 'كتم الصوت', 'Muet')}
+              {!isTutor && isMicLockedByHost
+                ? t('Locked', 'مقفل', 'Verrouillé')
+                : isMuted
+                ? t('Unmute', 'إلغاء الكتم', 'Activer')
+                : t('Mute', 'كتم الصوت', 'Muet')}
             </span>
           </button>
 
           <button
             type="button"
             onClick={toggleCamera}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
               isCameraOff
-                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200/70'
+                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                : 'tm-surface-subtle tm-ink tm-border'
             }`}
           >
             {isCameraOff ? (
               <CameraOff className="w-4 h-4" />
             ) : (
-              <Camera className="w-4 h-4 text-blue-600" />
+              <Camera className="w-4 h-4 tm-brand-text" />
+            )}
+            {!isTutor && isCameraLockedByHost && (
+              <Lock className="w-3 h-3 text-rose-500" />
             )}
             <span className="hidden md:inline">
-              {isCameraOff
+              {!isTutor && isCameraLockedByHost
+                ? t('Locked', 'مقفلة', 'Verrouillée')
+                : isCameraOff
                 ? t('Start Video', 'تشغيل الكاميرا', 'Activer vidéo')
                 : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter vidéo')}
             </span>

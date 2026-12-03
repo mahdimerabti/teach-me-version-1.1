@@ -1,11 +1,36 @@
 import { useState, useEffect, useCallback } from 'react';
 import { makeT, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate } from '../i18n';
 import {
-  BookOpen, Star, Users, Clock, MessageSquare, Calendar,
-  CheckCircle, Send, ChevronRight, Bell, LogOut, User,
-  TrendingUp, DollarSign, Video, Plus, Edit3, ShieldAlert,
-  ArrowLeft, Search, HelpCircle, X
-} from 'lucide-react';
+  House as PhHouse,
+  ChatCircleDots as PhChatCircleDots,
+  Question as PhQuestion,
+  CalendarBlank as PhCalendarBlank,
+  UserCircle as PhUserCircle,
+  Bell as PhBell,
+  MoonStars as PhMoonStars,
+  SunDim as PhSunDim,
+  Users as PhUsers,
+  Star as PhStar,
+  Wallet as PhWallet,
+  ChartLineUp as PhChartLineUp,
+  VideoCamera as PhVideoCamera,
+  PencilSimple as PhPencilSimple,
+  Clock as PhClock,
+  CheckCircle as PhCheckCircle,
+  CaretRight as PhCaretRight,
+  ShieldWarning as PhShieldWarning,
+  Translate as PhTranslate,
+  MagnifyingGlass as PhMagnifyingGlass,
+  ArrowLeft as PhArrowLeft,
+  PaperPlaneRight as PhPaperPlaneRight,
+  Check as PhCheck,
+  Checks as PhChecks,
+  Plus as PhPlus,
+  BookOpenText as PhBookOpenText,
+  SignOut as PhSignOut,
+  SealCheck as PhSealCheck,
+  X as PhX,
+} from '@phosphor-icons/react';
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
 import LiveMeetingRoom from './LiveMeetingRoom';
@@ -37,10 +62,19 @@ interface TutorDashboardProps {
 
 type Tab = 'home' | 'messages' | 'questions' | 'schedule' | 'profile';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 export default function TutorDashboard({ user, profile, onLogout, onEditProfile, language, onChangeLanguage }: TutorDashboardProps) {
   const [tab, setTab] = useState<Tab>('home');
+  const [selectedScheduleDayIdx, setSelectedScheduleDayIdx] = useState<number>(() => new Date().getDay());
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() =>
+    typeof window !== 'undefined' && localStorage.getItem('tm_theme') === 'dark' ? 'dark' : 'light'
+  );
+
+  useEffect(() => {
+    localStorage.setItem('tm_theme', themeMode);
+    document.body.classList.toggle('theme-dark', themeMode === 'dark');
+  }, [themeMode]);
+
+  useEffect(() => () => { document.body.classList.remove('theme-dark'); }, []);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answerInputs, setAnswerInputs] = useState<Record<string, string>>({});
   const [submittingAnswer, setSubmittingAnswer] = useState<string | null>(null);
@@ -85,6 +119,11 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
   const [scheduleSuccessMsg, setScheduleSuccessMsg] = useState<string | null>(null);
 
   useBackHandler(() => {
+    if (activeMeetingRoomId) {
+      setActiveMeetingRoomId(null);
+      supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
+      return true;
+    }
     if (isEditingProfileModal) {
       setIsEditingProfileModal(false);
       return true;
@@ -580,6 +619,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
         const startStr = s.start_time ? String(s.start_time).slice(0, 5) : '09:00';
         const endStr = s.end_time ? String(s.end_time).slice(0, 5) : '10:00';
         return {
+          dayIdx,
           day: DAYS_EN[dayIdx] || DAYS_EN[0],
           startTime: startStr,
           endTime: endStr
@@ -773,509 +813,863 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col w-full max-w-5xl mx-auto md:shadow-2xl md:border-x border-slate-100">
-      <div className="bg-white border-b border-gray-100 px-4 py-3 sticky top-0 z-20">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-blue-200">
-              {displayName.charAt(0)}
-            </div>
-            <div>
-              <h1 className="font-bold text-gray-900 text-sm">{displayName}</h1>
-              <p className="text-xs text-blue-600 font-medium">{t('Tutor Dashboard', 'لوحة المعلم', 'Tableau de bord')}</p>
-            </div>
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+      {/* Clean Sticky Glass Header — Maximum Negative Space (Logo + Bell + Avatar only) */}
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+        <div className="flex items-center justify-between gap-6">
+          <div className="flex items-center select-none shrink-0">
+            <img
+              src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
+              alt="Teach Me"
+              className="h-7 w-auto block"
+            />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
-              onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
-              className="p-2 hover:bg-gray-100 rounded-xl transition-colors text-xs font-bold text-blue-600 touch-press"
-              aria-label={t('Change language', 'تغيير اللغة', 'Changer de langue')}
+              type="button"
+              onClick={() => setTab('questions')}
+              className="relative w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center"
+              aria-label={t('Questions & Alerts', 'الأسئلة والتنبيهات', 'Questions')}
             >
-              {language.toUpperCase()}
-            </button>
-            <button onClick={() => setTab('questions')} className="relative p-2 hover:bg-gray-100 rounded-xl transition-colors">
-              <Bell className="w-5 h-5 text-gray-600" />
+              <PhBell size={20} weight="regular" className="tm-ink" />
               {unanswered > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                  {unanswered}
+                <span className="absolute top-1.5 end-1.5 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9.5px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+                  {unanswered > 9 ? '9+' : unanswered}
                 </span>
               )}
             </button>
-            <button onClick={onLogout} className="p-2 hover:bg-gray-100 rounded-xl transition-colors">
-              <LogOut className="w-5 h-5 text-gray-500" />
+            <button
+              type="button"
+              onClick={() => setTab('profile')}
+              aria-label={t('Profile', 'الملف', 'Profil')}
+              className="w-10 h-10 rounded-full overflow-hidden bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white text-sm font-bold select-none shrink-0 ring-2 ring-[var(--tm-border)]"
+            >
+              {editAvatarUrl ? (
+                <img src={editAvatarUrl} alt={displayName} className="w-full h-full object-cover" />
+              ) : (
+                displayName.charAt(0).toUpperCase()
+              )}
             </button>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="flex-1 overflow-y-auto pb-20">
+      <div className="flex-1 overflow-y-auto pb-28">
         {tab === 'home' && (
-          <div className="px-4 pt-5 pb-4 space-y-4 animate-slide-up">
+          <div className="px-5 pt-6 pb-8 space-y-7">
+            {/* Direct Greeting + Compact Quick Action Pills */}
+            <section>
+              <div className="text-start">
+                <h1 className="text-[24px] font-extrabold leading-[1.3] tm-ink truncate">
+                  {t(`Hi, ${displayName.split(' ')[0]}`, `مرحباً، ${displayName.split(' ')[0]}`, `Bonjour, ${displayName.split(' ')[0]}`)}
+                </h1>
+                <p className="text-[13px] tm-ink-muted mt-1 font-medium">
+                  {t('Tutor Dashboard', 'لوحة الأستاذ', 'Espace professeur')}
+                  {status === 'approved' && (
+                    <span className="tm-brand-text font-semibold"> · {t('Verified', 'حساب معتمد', 'Vérifié')}</span>
+                  )}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 mt-5">
+                {[
+                  { Icon: PhPencilSimple, label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
+                  { Icon: PhQuestion, label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
+                  { Icon: PhClock, label: t('Schedule', 'أوقاتي', 'Horaires'), onClick: openScheduleModal },
+                ].map(({ Icon, label, onClick }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={onClick}
+                    className="h-11 px-2 rounded-full tm-surface border tm-card-interactive flex items-center justify-center gap-1.5 select-none"
+                  >
+                    <Icon size={16} weight="regular" className="tm-brand-text shrink-0" />
+                    <span className="text-[12px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Account Status Notice (Only if not approved) */}
             {status !== 'approved' && (
-              <div className={`rounded-2xl p-4 border flex flex-col gap-2 ${
-                status === 'pending' ? 'bg-amber-50 border-amber-200 text-amber-800' :
-                status === 'info_requested' ? 'bg-blue-50 border-blue-200 text-blue-800' :
-                status === 'suspended' ? 'bg-orange-50 border-orange-200 text-orange-800' :
-                status === 'banned' ? 'bg-red-50 border-red-200 text-red-800' :
-                'bg-red-50 border-red-200 text-red-800'
+              <div className={`rounded-[20px] p-4 border flex items-start gap-3 text-start ${
+                status === 'pending' ? 'bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-300' :
+                status === 'info_requested' ? 'tm-surface-subtle tm-border tm-brand-text' :
+                'bg-red-500/10 border-red-500/25 text-red-700 dark:text-red-300'
               }`}>
-                <div className="flex items-center gap-2 font-bold text-sm">
-                  <ShieldAlert className="w-5 h-5 flex-shrink-0" />
-                  <span>
+                <PhShieldWarning size={22} weight="regular" className="shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-bold text-sm">
                     {status === 'pending' && t('Application Under Review', 'الطلب قيد المراجعة', 'Candidature en cours d\'examen')}
                     {status === 'info_requested' && t('Additional Information Required', 'مطلوب معلومات إضافية', 'Informations complémentaires requises')}
                     {status === 'suspended' && t('Tutor Account Suspended', 'تم تعليق حساب المعلم', 'Compte tuteur suspendu')}
                     {status === 'banned' && t('Tutor Account Banned', 'تم حظر حساب المعلم', 'Compte tuteur banni')}
                     {status === 'rejected' && t('Application Rejected', 'تم رفض الطلب', 'Candidature rejetée')}
-                  </span>
+                  </p>
+                  <p className="text-xs leading-relaxed opacity-90">
+                    {status === 'pending' && t('Your tutor application is under review by our team. Live classes activate once approved.', 'طلبك كأستاذ قيد المراجعة من طرف الإدارة. سيتم تفعيل الحصص المباشرة فور الموافقة.', 'Votre candidature est en cours d\'examen. Les cours en direct seront activés dès l\'approbation.')}
+                    {status === 'info_requested' && t('Please email supporting credentials to support@teachme.com.', 'يرجى إرسال الشهادات الداعمة إلى support@teachme.com.', 'Veuillez envoyer vos justificatifs à support@teachme.com.')}
+                    {status === 'suspended' && t('Your account is temporarily suspended. Contact support@teachme.com.', 'تم تعليق حسابك مؤقتاً. تواصل مع support@teachme.com.', 'Votre compte est temporairement suspendu.')}
+                    {status === 'banned' && t('Your account has been permanently suspended.', 'تم حظر حسابك نهائياً من علمني.', 'Votre compte a été banni définitivement.')}
+                    {status === 'rejected' && t('Your application was not approved. Contact support for details.', 'لم يتم قبول طلبك. تواصل مع الإدارة لمزيد من التفاصيل.', 'Votre candidature n\'a pas été retenue.')}
+                  </p>
                 </div>
-                <p className="text-xs leading-relaxed">
-                  {status === 'pending' && t('Thank you for applying! Your application is currently under review by our administration. You will receive a notification once approved.', 'شكراً لك على التقديم! طلبك كمعلم قيد المراجعة حالياً من قبل الإدارة. ستتلقى إشعاراً بمجرد الموافقة.', 'Merci pour votre candidature! Votre candidature est actuellement en cours d\'examen par notre administration. Vous recevrez une notification après approbation.')}
-                  {status === 'info_requested' && t('Our team needs more information to verify your credentials. Please email supporting certificates or documentation to support@teachme.com.', 'يحتاج فريقنا إلى مزيد من المعلومات للتحقق من أوراق اعتمادك. يرجى إرسال الشهادات أو الوثائق الداعمة بالبريد الإلكتروني إلى support@teachme.com.', 'Notre équipe a besoin de plus d\'informations pour vérifier vos qualifications. Veuillez envoyer les certificats ou documents justificatifs par e-mail à support@teachme.com.')}
-                  {status === 'suspended' && t('Your account has been temporarily suspended due to a policy review. Please reach out to system admins at support@teachme.com.', 'تم تعليق حسابك مؤقتاً بسبب مراجعة السياسة. يرجى التواصل مع مسؤولي النظام على support@teachme.com.', 'Votre compte a été suspendu temporairement en raison d\'un examen des règles. Veuillez contacter les administrateurs à support@teachme.com.')}
-                  {status === 'banned' && t('Your account has been permanently banned from Teach Me due to severe violations of our terms.', 'تم حظر حسابك نهائياً من علمني بسبب انتهاكات جسيمة لشروطنا.', 'Votre compte a été banni définitivement de Teach Me en raison de violations graves de nos conditions.')}
-                  {status === 'rejected' && t('Unfortunately, your tutor application was rejected. Please contact administration for more details on your decision.', 'للأسف، تم رفض طلب المعلم الخاص بك. يرجى الاتصال بالإدارة لمزيد من التفاصيل حول القرار.', 'Malheureusement, votre candidature de tuteur a été rejetée. Veuillez contacter l\'administration pour plus de détails.')}
-                </p>
               </div>
             )}
- 
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { icon: Users, label: t('Total Students', 'إجمالي الطلاب', 'Total des élèves'), value: String(totalStudents), color: 'text-blue-600', bg: 'bg-blue-50' },
-                { icon: Star, label: t('Rating', 'التقييم', 'Évaluation'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : '—', color: 'text-yellow-500', bg: 'bg-yellow-50' },
-                { icon: DollarSign, label: t('This Month', 'هذا الشهر', 'Ce mois-ci'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}`, color: 'text-green-600', bg: 'bg-green-50' },
-                { icon: TrendingUp, label: t('Sessions', 'الجلسات', 'Sessions'), value: String(totalSessionsCount), color: 'text-indigo-600', bg: 'bg-indigo-50' },
-              ].map(({ icon: Icon, label, value, color, bg }) => (
-                <div key={label} className="bg-white rounded-2xl p-4 shadow-sm card-hover">
-                  <div className={`w-9 h-9 ${bg} rounded-xl flex items-center justify-center mb-3`}>
-                    <Icon className={`w-5 h-5 ${color}`} />
+
+            {/* Unified 2x2 Hairline-Divided Metrics Surface (Generous Negative Space) */}
+            <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
+              <div className="grid grid-cols-2">
+                {[
+                  { Icon: PhUsers, label: t('Total Students', 'إجمالي الطلاب', 'Total élèves'), value: String(totalStudents) },
+                  { Icon: PhStar, label: t('Rating', 'التقييم', 'Note'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : '—', isAmber: true },
+                  { Icon: PhWallet, label: t('This Month', 'هذا الشهر', 'Ce mois-ci'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}` },
+                  { Icon: PhChartLineUp, label: t('Sessions', 'الحصص', 'Sessions'), value: String(totalSessionsCount) },
+                ].map(({ Icon, label, value, isAmber }, idx) => (
+                  <div
+                    key={label}
+                    className={`p-5 text-start ${idx < 2 ? 'border-b tm-border' : ''} ${idx % 2 === 0 ? 'border-e tm-border' : ''}`}
+                  >
+                    <Icon
+                      size={22}
+                      weight={isAmber && dbReviewCount > 0 ? 'fill' : 'regular'}
+                      className={isAmber ? 'text-[#F59E0B] mb-3.5' : 'tm-brand-text mb-3.5'}
+                    />
+                    <p className="text-[22px] font-extrabold tm-ink leading-tight tabular-nums">{value}</p>
+                    <p className="text-xs tm-ink-muted font-medium mt-1.5">{label}</p>
                   </div>
-                  <p className="text-2xl font-bold text-gray-900">{value}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{label}</p>
-                </div>
-              ))}
-            </div>
- 
+                ))}
+              </div>
+            </section>
+
+            {/* Pending Student Questions Banner (Only when unanswered > 0) */}
             {unanswered > 0 && (
-              <div
+              <button
+                type="button"
                 onClick={() => setTab('questions')}
-                className="bg-blue-600 rounded-2xl p-4 flex items-center justify-between cursor-pointer hover:bg-blue-700 active:scale-[0.99] transition-all shadow-lg shadow-blue-200 touch-press"
+                className="w-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-[20px] p-4 flex items-center justify-between gap-3 active:scale-[0.98] transition-transform text-start"
               >
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-                    <MessageSquare className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-white">{unanswered} {t('Unanswered Questions', 'أسئلة غير مجابة', 'Questions sans réponse')}</p>
-                    <p className="text-blue-100 text-xs">{t('Students are waiting for your reply', 'الطلاب في انتظار ردك', 'Les élèves attendent votre réponse')}</p>
+                <div className="flex items-center gap-3 min-w-0">
+                  <PhChatCircleDots size={24} weight="regular" className="text-white shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{unanswered} {t('Unanswered Questions', 'أسئلة بانتظار ردك', 'Questions en attente')}</p>
+                    <p className="text-[#DBEAFE] text-xs mt-0.5 truncate">{t('Students are waiting for your reply', 'الطلاب في انتظار إجابتك', 'Les élèves attendent votre réponse')}</p>
                   </div>
                 </div>
-                <ChevronRight className="w-5 h-5 text-white/70" />
-              </div>
-            )}
- 
-            <div className="bg-white rounded-2xl p-4 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-semibold text-gray-800 flex items-center gap-2">
-                  <Video className="w-4 h-4 text-blue-600" />
-                  {t('Live Zoom & Video', 'حصة زوم المباشرة والفيديو', 'Vidéo & Zoom')}
-                </h3>
-              </div>
-
-              <button
-                onClick={handleStartQuickZoomSession}
-                className="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-700 hover:to-green-600 text-white rounded-xl font-bold text-sm shadow-md shadow-green-200 transition-all flex items-center justify-center gap-2 active:scale-95 touch-press"
-              >
-                <Video className="w-4.5 h-4.5" />
-                {t('▶ Start Instant Zoom Classroom Now', '▶ بدء حصة زوم مباشرة الآن', '▶ Démarrer cours Zoom')}
+                <PhCaretRight size={18} weight="bold" className={`text-white/80 shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </button>
+            )}
 
-              {profile?.videoUrl ? (
-                <div className="flex items-center gap-3 bg-green-50 p-3 rounded-xl">
-                  <CheckCircle className="w-5 h-5 text-green-500 flex-shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-green-800">{t('Video uploaded ✓', 'تم رفع الفيديو ✓', 'Vidéo mise en ligne ✓')}</p>
-                    <p className="text-xs text-green-600 truncate">{profile.videoUrl}</p>
-                  </div>
+            {/* Live Classroom & Intro Video Card */}
+            <section>
+              <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2 mb-3.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                {t('Live Classroom & Video', 'الحصة المباشرة والفيديو', 'Cours en direct & Vidéo')}
+              </h2>
+              <div className="tm-surface rounded-[22px] border tm-border p-5 space-y-5">
+                <button
+                  type="button"
+                  onClick={handleStartQuickZoomSession}
+                  className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm shadow-[0_8px_20px_rgba(37,99,235,0.24)] active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
+                >
+                  <PhVideoCamera size={19} weight="fill" />
+                  <span>{t('Start Live Class Now', 'بدء حصة مباشرة الآن', 'Démarrer un cours en direct')}</span>
+                </button>
+
+                <div className="pt-4 border-t tm-border flex items-center justify-between gap-4 text-start">
+                  {profile?.videoUrl ? (
+                    <>
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <PhCheckCircle size={20} weight="fill" className="text-emerald-500 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold tm-ink">{t('Intro video active', 'الفيديو التعريفي مفعّل', 'Vidéo active')}</p>
+                          <p className="text-xs tm-ink-muted truncate mt-0.5">{profile.videoUrl}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onEditProfile}
+                        className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                      >
+                        {t('Update', 'تحديث', 'Modifier')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
+                        <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro to attract more students', 'أضف فيديو قصير لجذب المزيد من الطلاب', 'Ajoutez une vidéo pour attirer plus d\'élèves')}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onEditProfile}
+                        className="h-9 px-4 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                      >
+                        {t('Add Video', 'إضافة فيديو', 'Ajouter')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Today's Sessions */}
+            <section>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  {t("Today's Sessions", 'جلسات اليوم', 'Sessions du jour')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('schedule')}
+                  className="inline-flex items-center gap-1 tm-brand-text text-xs font-bold py-1"
+                >
+                  {t('Full schedule', 'عرض الجدول', 'Tout voir')}
+                  <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
+                </button>
+              </div>
+
+              {todaySessions.length > 0 ? (
+                <div className="space-y-3">
+                  {todaySessions.map((session) => (
+                    <div key={session.id} className="tm-surface rounded-[20px] border tm-border p-4 text-start space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-[#2563EB] flex items-center justify-center text-white text-sm font-bold shrink-0">
+                            {session.avatar}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-bold tm-ink text-[15px] truncate">{session.student}</p>
+                            <p className="text-xs tm-ink-muted truncate mt-0.5">{session.subject} · {session.duration}</p>
+                          </div>
+                        </div>
+                        <div className="text-end shrink-0">
+                          <p className="text-xs font-bold tm-brand-text tabular-nums">{session.time}</p>
+                          <span className={`inline-block mt-1 text-[10.5px] px-2.5 py-0.5 rounded-full font-bold ${
+                            session.status === 'live'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                              : 'tm-surface-subtle tm-brand-text'
+                          }`}>
+                            {session.status === 'live' ? t('Live', 'مباشر', 'En direct') : t('Confirmed', 'مؤكدة', 'Confirmé')}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleStartLesson(session.id, session.liveRoomId)}
+                        className="w-full h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
+                      >
+                        <PhVideoCamera size={16} weight="fill" />
+                        <span>
+                          {session.status === 'live'
+                            ? t('Join live lesson', 'دخول الحصة المباشرة', 'Rejoindre le cours')
+                            : t('Start live lesson', 'بدء الحصة المباشرة', 'Démarrer le cours')}
+                        </span>
+                      </button>
+                    </div>
+                  ))}
                 </div>
               ) : (
-                <div className="border border-dashed border-gray-200 rounded-xl p-3 flex items-center justify-between bg-gray-50">
-                  <div>
-                    <p className="text-xs font-semibold text-gray-700">{t('No intro video uploaded', 'لا يوجد فيديو تعريفي بعد')}</p>
-                    <p className="text-[10px] text-gray-400">{t('Add a video to attract more students', 'إضافة فيديو لجذب الطلاب')}</p>
-                  </div>
-                  <button onClick={onEditProfile} className="px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors touch-press flex-shrink-0">
-                    {t('Add Video', 'إضافة فيديو')}
+                <div className="tm-surface rounded-[20px] border tm-border p-6 text-center flex flex-col items-center">
+                  <PhCalendarBlank size={28} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">
+                    {t('No sessions scheduled today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session aujourd\'hui')}
+                  </p>
+                  <p className="text-xs tm-ink-muted mt-1 max-w-[240px] leading-relaxed">
+                    {t('Keep your weekly availability updated so students can book with you.', 'حدّث أوقات تفرغك الأسبوعية ليتمكن الطلاب من الحجز معك بسهولة.', 'Mettez à jour vos disponibilités pour recevoir des réservations.')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openScheduleModal}
+                    className="mt-4 h-10 px-5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold active:scale-95 transition-transform"
+                  >
+                    {t('Manage Availability', 'تعديل أوقات التفرغ', 'Gérer mes horaires')}
                   </button>
                 </div>
               )}
-            </div>
- 
-            <div className="bg-white rounded-2xl p-4 shadow-sm">
-              <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-blue-600" />
-                {t("Today's Sessions", 'جلسات اليوم', 'Sessions d\'aujourd\'hui')}
-              </h3>
-              <div className="space-y-3">
-                {todaySessions.length > 0 ? (
-                  todaySessions.map((session) => (
-                    <div key={session.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
-                      <div className="w-10 h-10 bg-blue-500 rounded-xl flex items-center justify-center text-white text-sm font-bold">
-                        {session.avatar}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-gray-800 text-sm">{session.student}</p>
-                        <p className="text-xs text-gray-500">{session.subject} · {session.duration}</p>
-                        <div className="mt-2 flex items-center gap-2">
-                          <button
-                            onClick={() => handleStartLesson(session.id, session.liveRoomId)}
-                            className="px-3.5 py-1.5 bg-green-500 hover:bg-green-600 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 touch-press"
-                          >
-                            <Video className="w-4 h-4" />
-                            {session.status === 'live'
-                              ? t('Join live lesson', 'دخول الحصة المباشرة', 'Rejoindre le cours en direct')
-                              : t('▶ Start Lesson', '▶ بدء الحصة المباشرة', '▶ Démarrer le cours')}
-                          </button>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs font-semibold text-blue-600">{session.time}</p>
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                          session.status === 'live' ? 'bg-emerald-100 text-emerald-700 font-bold' : 'bg-blue-50 text-blue-700'
-                        }`}>
-                          {session.status === 'live' ? t('LIVE NOW', 'مباشر الآن', 'EN DIRECT') : t('Confirmed', 'مؤكد', 'Confirmé')}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-sm text-gray-400 text-center py-4">{t('No sessions scheduled for today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session prévue aujourd\'hui')}</p>
-                )}
-              </div>
-            </div>
- 
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { icon: Edit3, label: t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil'), onClick: () => setIsEditingProfileModal(true), color: 'text-blue-600', bg: 'bg-blue-50' },
-                { icon: MessageSquare, label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions'), color: 'text-indigo-600', bg: 'bg-indigo-50' },
-                { icon: Calendar, label: t('Schedule', 'الجدول', 'Planning'), onClick: () => setTab('schedule'), color: 'text-green-600', bg: 'bg-green-50' },
-              ].map(({ icon: Icon, label, onClick, color, bg }) => (
-                <button key={label} onClick={onClick} className="bg-white rounded-2xl p-3 shadow-sm card-hover flex flex-col items-center gap-2 touch-press">
-                  <div className={`w-10 h-10 ${bg} rounded-xl flex items-center justify-center`}>
-                    <Icon className={`w-5 h-5 ${color}`} />
-                  </div>
-                  <p className="text-[10px] font-semibold text-gray-700">{label}</p>
-                </button>
-              ))}
-            </div>
+            </section>
           </div>
         )}
 
         {tab === 'questions' && (
-          <div className="p-4 space-y-4 animate-slide-up">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-gray-900">{t('Student Questions', 'أسئلة الطلاب', 'Questions des élèves')}</h2>
-              <span className="bg-blue-100 text-blue-700 text-xs font-semibold px-2.5 py-1 rounded-full">
+          <div className="px-5 pt-6 pb-8 space-y-6">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                {t('Student Questions', 'أسئلة الطلاب', 'Questions des élèves')}
+              </h1>
+              <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
                 {unanswered} {t('pending', 'قيد الانتظار', 'en attente')}
               </span>
             </div>
 
-            {questions.length === 0 && (
-              <div className="text-center py-12">
-                <MessageSquare className="w-14 h-14 mx-auto text-gray-200 mb-3" />
-                <p className="text-gray-500 font-medium">{t('No questions yet', 'لا توجد أسئلة بعد', 'Pas encore de questions')}</p>
-                <p className="text-sm text-gray-400">{t('Questions from students will appear here', 'ستظهر أسئلة الطلاب هنا', 'Les questions des élèves apparaîtront ici')}</p>
+            {questions.length === 0 ? (
+              <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
+                <PhQuestion size={34} weight="regular" className="tm-brand-text mb-1" />
+                <p className="text-sm font-bold tm-ink">
+                  {t('No questions yet', 'لا توجد أسئلة بعد', 'Pas encore de questions')}
+                </p>
+                <p className="text-xs tm-ink-muted max-w-[250px] leading-relaxed">
+                  {t('Questions submitted by students will appear here so you can answer them quickly.', 'ستظهر هنا أسئلة الطلاب لتتمكن من الإجابة عليها بسرعة ومساعدتهم.', 'Les questions des élèves apparaîtront ici pour que vous puissiez y répondre.')}
+                </p>
               </div>
-            )}
-
-            {questions.map((q, i) => (
-              <div key={q.id} className={`bg-white rounded-2xl shadow-sm overflow-hidden animate-slide-up`} style={{ animationDelay: `${i * 80}ms` }}>
-                <div className="p-4 pb-3">
-                  <div className="flex items-start gap-3">
-                    <img
-                      src={q.studentAvatar}
-                      alt={q.studentName}
-                      className="w-10 h-10 rounded-xl object-cover flex-shrink-0"
-                      onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${q.studentName}&background=3B82F6&color=fff`; }}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <p className="font-semibold text-gray-800 text-sm">{q.studentName}</p>
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          q.isAnswered ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
-                        }`}>
-                          {q.isAnswered ? t('✓ Answered', '✓ تمت الإجابة', '✓ Répondu') : t('Pending', 'قيد الانتظار', 'En attente')}
-                        </span>
+            ) : (
+              <div className="space-y-4">
+                {questions.map((q) => (
+                  <div key={q.id} className="tm-surface rounded-[22px] border tm-border overflow-hidden text-start">
+                    <div className="p-5 pb-4">
+                      <div className="flex items-start gap-3.5">
+                        <img
+                          src={q.studentAvatar}
+                          alt={q.studentName}
+                          className="w-11 h-11 rounded-2xl object-cover border tm-border shrink-0"
+                          onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(q.studentName || 'Student')}&background=2563EB&color=fff`; }}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-bold tm-ink text-[15px] truncate">{q.studentName}</p>
+                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                              q.isAnswered
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            }`}>
+                              {q.isAnswered ? t('Answered', 'تمت الإجابة', 'Répondu') : t('Pending', 'قيد الانتظار', 'En attente')}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span className="text-xs tm-surface-subtle tm-brand-text px-2.5 py-0.5 rounded-full font-semibold">{q.subject}</span>
+                            <span className="text-xs tm-ink-muted tabular-nums">{new Date(q.createdAt).toLocaleDateString()}</span>
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full font-medium">{q.subject}</span>
-                        <span className="text-xs text-gray-400">{new Date(q.createdAt).toLocaleDateString()}</span>
+                      <div className="mt-4 tm-surface-subtle rounded-2xl p-3.5 border tm-border">
+                        <p className="text-sm tm-ink leading-relaxed">{q.question}</p>
                       </div>
                     </div>
-                  </div>
-                  <div className="mt-3 bg-gray-50 rounded-xl p-3">
-                    <p className="text-sm text-gray-700 leading-relaxed">{q.question}</p>
-                  </div>
-                </div>
 
-                {q.isAnswered && q.answer && (
-                  <div className="px-4 pb-4">
-                    <div className="bg-green-50 rounded-xl p-3 border-l-4 border-green-400">
-                      <p className="text-xs font-semibold text-green-700 mb-1.5 flex items-center gap-1">
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        {t('Your Answer', 'إجابتك', 'Votre réponse')}
-                      </p>
-                      <p className="text-sm text-green-800 leading-relaxed">{q.answer}</p>
-                    </div>
-                  </div>
-                )}
+                    {q.isAnswered && q.answer && (
+                      <div className="px-5 pb-5">
+                        <div className="bg-emerald-500/10 rounded-2xl p-3.5 border-s-4 border-emerald-500">
+                          <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1.5 inline-flex items-center gap-1.5">
+                            <PhCheckCircle size={15} weight="fill" />
+                            {t('Your Answer', 'إجابتك', 'Votre réponse')}
+                          </p>
+                          <p className="text-sm tm-ink leading-relaxed">{q.answer}</p>
+                        </div>
+                      </div>
+                    )}
 
-                {!q.isAnswered && (
-                  <div className="px-4 pb-4 border-t border-gray-50 pt-3">
-                    <div className="flex gap-2">
-                      <textarea
-                        value={answerInputs[q.id] || ''}
-                        onChange={e => setAnswerInputs(prev => ({ ...prev, [q.id]: e.target.value }))}
-                        placeholder={t('Type your answer...', 'اكتب إجابتك...', 'Écrivez votre réponse...')}
-                        rows={2}
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-all resize-none"
-                      />
-                      <button
-                        onClick={() => submitAnswer(q.id)}
-                        disabled={!answerInputs[q.id]?.trim() || submittingAnswer === q.id}
-                        className="px-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 transition-colors flex-shrink-0 flex items-center justify-center touch-press"
-                      >
-                        {submittingAnswer === q.id
-                          ? <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                          : <Send className="w-4 h-4" />
-                        }
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {tab === 'schedule' && (
-          <div className="p-4 space-y-4 animate-slide-up">
-            <h2 className="font-bold text-gray-900">{t('Weekly Schedule', 'جدول العمل الأسبوعي', 'Planning hebdomadaire')}</h2>
-
-            <div className="bg-white rounded-2xl p-4 shadow-sm">
-              <div className="grid grid-cols-7 gap-1 mb-2">
-                {DAYS.map(d => (
-                  <div key={d} className="text-center">
-                    <p className="text-[10px] font-semibold text-gray-400 mb-1.5">{d}</p>
-                    <div className={`w-8 h-8 mx-auto rounded-xl flex items-center justify-center text-xs font-bold ${
-                      scheduleSlots.some(s => s.day.startsWith(d === 'Sun' ? 'Sun' : d === 'Mon' ? 'Mon' : d))
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-gray-100 text-gray-400'
-                    }`}>
-                      {d.charAt(0)}
-                    </div>
+                    {!q.isAnswered && (
+                      <div className="px-5 pb-5 border-t tm-border pt-4">
+                        <div className="flex items-end gap-2.5">
+                          <textarea
+                            value={answerInputs[q.id] || ''}
+                            onChange={e => setAnswerInputs(prev => ({ ...prev, [q.id]: e.target.value }))}
+                            placeholder={t('Write your answer...', 'اكتب إجابتك هنا...', 'Écrivez votre réponse...')}
+                            rows={2}
+                            className="flex-1 px-4 py-3 rounded-2xl tm-surface-subtle border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none transition-colors resize-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => submitAnswer(q.id)}
+                            disabled={!answerInputs[q.id]?.trim() || submittingAnswer === q.id}
+                            aria-label={t('Send answer', 'إرسال الإجابة', 'Envoyer')}
+                            className="w-11 h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full disabled:opacity-40 transition-transform active:scale-95 shrink-0 flex items-center justify-center"
+                          >
+                            {submittingAnswer === q.id
+                              ? <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                              : <PhPaperPlaneRight size={18} weight="fill" className={language === 'ar' ? 'rotate-180' : ''} />
+                            }
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div className="space-y-3">
-              {scheduleSlots.map((slot, i) => (
-                <div key={i} className="bg-white rounded-2xl p-4 shadow-sm flex items-center gap-4 card-hover">
-                  <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <Clock className="w-5 h-5 text-blue-600" />
-                  </div>
-                  <div className="flex-1 text-left">
-                    <p className="font-semibold text-gray-800">{slot.day}</p>
-                    <p className="text-sm text-gray-500">{slot.startTime} – {slot.endTime}</p>
-                  </div>
-                  <span className="text-xs bg-green-100 text-green-700 px-3 py-1 rounded-full font-semibold">{t('Available', 'متاح', 'Disponible')}</span>
-                </div>
-              ))}
-            </div>
-
-            <button onClick={openScheduleModal} className="w-full py-3 border-2 border-dashed border-blue-200 rounded-2xl text-sm text-blue-600 font-semibold hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 touch-press">
-              <Plus className="w-4 h-4" />
-              {t('Edit Schedule', 'تعديل الجدول', 'Modifier le planning')}
-            </button>
-
-            <div className="bg-white rounded-2xl p-4 shadow-sm text-left">
-              <h3 className="font-semibold text-gray-800 mb-3">{t('Upcoming Bookings', 'الحجوزات القادمة', 'Réservations à venir')}</h3>
-              {upcomingBookings.length > 0 ? (
-                upcomingBookings.map((b, i) => (
-                  <div key={i} className="flex items-center gap-3 py-3 border-b border-gray-50 last:border-0">
-                    <div className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0 mt-1" />
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-800">{b.student} · {b.subject}</p>
-                      <p className="text-xs text-gray-500">{b.date} at {b.time}</p>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p className="text-sm text-gray-400 text-center py-4">{t('No upcoming bookings', 'لا توجد حجوزات قادمة', 'Aucune réservation à venir')}</p>
-              )}
-            </div>
+            )}
           </div>
         )}
 
-        {tab === 'profile' && (
-          <div className="p-4 space-y-4 animate-slide-up text-start">
-            <div className="bg-white rounded-2xl p-5 shadow-sm">
-              <div className="flex items-start gap-4 mb-4">
-                <div className="w-20 h-20 rounded-2xl bg-blue-600 flex items-center justify-center text-white text-3xl font-bold shadow-lg shadow-blue-200">
-                  {displayName.charAt(0)}
+        {tab === 'schedule' && (() => {
+          const today = new Date();
+          const startOfWeek = new Date(today);
+          startOfWeek.setDate(today.getDate() - today.getDay());
+          const dayLabels =
+            language === 'ar'
+              ? ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
+              : language === 'fr'
+              ? ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']
+              : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          const bookingDates = new Set(
+            sessions.filter(s => s.status === 'confirmed' || s.status === 'live').map(s => (s.date || '').slice(0, 10))
+          );
+          const weekDays = Array.from({ length: 7 }, (_, i) => {
+            const d = new Date(startOfWeek);
+            d.setDate(startOfWeek.getDate() + i);
+            const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const isToday =
+              d.getFullYear() === today.getFullYear() &&
+              d.getMonth() === today.getMonth() &&
+              d.getDate() === today.getDate();
+            const hasActivity = bookingDates.has(iso) || scheduleSlots.some(slot => slot.dayIdx === i);
+            return { dateObj: d, iso, label: dayLabels[i], num: d.getDate(), isToday, hasActivity };
+          });
+
+          const selectedDay = weekDays[selectedScheduleDayIdx] || weekDays[today.getDay()];
+          const fullDateLabel = selectedDay.dateObj.toLocaleDateString(
+            language === 'ar' ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US',
+            { day: 'numeric', month: 'long', year: 'numeric' }
+          );
+          const headerTitle = selectedDay.isToday
+            ? t('Today', 'اليوم', 'Aujourd\'hui')
+            : selectedDay.dateObj.toLocaleDateString(
+                language === 'ar' ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US',
+                { weekday: 'long' }
+              );
+
+          const daySlots = scheduleSlots.filter(slot => slot.dayIdx === selectedScheduleDayIdx);
+          const displaySlots = daySlots.length > 0 ? daySlots : scheduleSlots;
+
+          const localizeSlotDay = (slot: { dayIdx: number; day: string }) => {
+            return DAYS_EN[slot.dayIdx] || slot.day;
+          };
+
+          return (
+            <div className="px-5 pt-6 pb-20 space-y-2 relative">
+              {/* Minimal Editorial Top Header (Matches Student Schedule 99%) */}
+              <div className="text-start">
+                <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
+                <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
+                  {headerTitle}
+                </h1>
+              </div>
+
+              {/* Clean Borderless 7-Day Horizontal Strip */}
+              <section className="pt-4 pb-4">
+                <div className="grid grid-cols-7 gap-0.5">
+                  {weekDays.map((d, i) => {
+                    const isSelected = i === selectedScheduleDayIdx;
+                    return (
+                      <button
+                        key={d.iso}
+                        type="button"
+                        onClick={() => setSelectedScheduleDayIdx(i)}
+                        className="flex flex-col items-center py-1 rounded-2xl active:scale-95 transition-transform select-none"
+                      >
+                        <span
+                          className={`text-[11px] whitespace-nowrap transition-colors ${
+                            isSelected ? 'tm-brand-text font-bold' : 'tm-ink-muted font-medium'
+                          }`}
+                        >
+                          {d.label}
+                        </span>
+                        <span
+                          className={`text-[15.5px] font-bold tabular-nums mt-2 leading-none transition-colors ${
+                            isSelected ? 'tm-brand-text' : 'tm-ink'
+                          }`}
+                        >
+                          {d.num}
+                        </span>
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full mt-2 transition-colors ${
+                            isSelected
+                              ? 'bg-[#2563EB]'
+                              : d.hasActivity
+                              ? 'bg-[#2563EB]/35'
+                              : 'bg-transparent'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
-                <div>
-                  <h2 className="font-bold text-gray-900 text-lg">{language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}</h2>
-                  <p className="text-blue-600 text-sm font-medium mt-1">{profile?.category || t('Tutor', 'معلم', 'Enseignant')}</p>
-                  <p className="text-gray-400 text-xs mt-0.5">{user.email}</p>
+              </section>
+
+              {/* Vertical Timeline Feed */}
+              <section className="space-y-4">
+                {/* Featured Timeline Row — Next Booking OR Weekly Availability Summary */}
+                {upcomingBookings.length > 0 ? (
+                  upcomingBookings.map((b, idx) => {
+                    const isFeatured = idx === 0;
+                    const isLast = idx === upcomingBookings.length - 1 && displaySlots.length === 0;
+                    return (
+                      <div key={`booking-${idx}`} className="flex items-stretch gap-3.5">
+                        <div className="w-5 shrink-0 flex flex-col items-center">
+                          {isFeatured ? (
+                            <span className="mt-4 w-5 h-5 rounded-full bg-[var(--tm-canvas)] border-[1.5px] border-[#2563EB] flex items-center justify-center shrink-0">
+                              <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]" />
+                            </span>
+                          ) : (
+                            <span className="mt-4 w-3 h-3 rounded-full bg-[var(--tm-canvas)] border-[2px] border-[#2563EB] shrink-0" />
+                          )}
+                          {!isLast && (
+                            <span className="w-[1.5px] flex-1 bg-[#2563EB]/30 mt-2 rounded-full min-h-[24px]" />
+                          )}
+                        </div>
+                        {isFeatured ? (
+                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.28)] text-start">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className="font-bold text-[15.5px] leading-snug truncate">{b.subject}</p>
+                              <span className="text-xs text-white/85 font-semibold shrink-0 tabular-nums">{b.time}</span>
+                            </div>
+                            <p className="text-xs text-white/85 mt-1 truncate">{b.student} · {b.date}</p>
+                          </div>
+                        ) : (
+                          <div className="flex-1 min-w-0 tm-surface rounded-[18px] border px-4 py-3.5 text-start">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className="font-bold tm-ink text-[14.5px] truncate">{b.subject}</p>
+                              <span className="text-xs tm-ink-muted font-medium shrink-0 tabular-nums">{b.time}</span>
+                            </div>
+                            <p className="text-xs tm-ink-muted mt-1 truncate">{b.student} · {b.date}</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="flex items-stretch gap-3.5">
+                    <div className="w-5 shrink-0 flex flex-col items-center">
+                      <span className="mt-4 w-5 h-5 rounded-full bg-[var(--tm-canvas)] border-[1.5px] border-[#2563EB] flex items-center justify-center shrink-0">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#2563EB]" />
+                      </span>
+                      {displaySlots.length > 0 && (
+                        <span className="w-[1.5px] flex-1 bg-[#2563EB]/30 mt-2 rounded-full min-h-[24px]" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.26)] text-start">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h2 className="font-bold text-[15.5px] leading-snug">
+                          {t('No upcoming bookings', 'لا توجد حجوزات قادمة', 'Aucune réservation')}
+                        </h2>
+                        <span className="text-xs text-white/80 font-medium shrink-0">
+                          {selectedDay.isToday ? t('Today', 'اليوم', 'Aujourd\'hui') : selectedDay.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-white/85 mt-1.5 leading-relaxed">
+                        {t(
+                          'Set your available teaching hours so students can book lessons with you.',
+                          'أضف أوقات تفرغك للتدريس ليتمكن الطلاب من حجز حصصك مباشرة.',
+                          'Ajoutez vos disponibilités pour permettre aux élèves de réserver.'
+                        )}
+                      </p>
+                      <div className="mt-4 flex items-center justify-between gap-3">
+                        <span className="text-xs font-semibold text-white/90">
+                          {scheduleSlots.length} {t('available slots', 'أوقات متاحة', 'créneaux')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={openScheduleModal}
+                          aria-label={t('Edit availability', 'تعديل الأوقات', 'Modifier')}
+                          className="w-10 h-10 rounded-[14px] bg-white text-[#2563EB] flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
+                        >
+                          <PhPlus size={20} weight="bold" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Availability Slots on the Vertical Timeline */}
+                {displaySlots.map((slot, i) => {
+                  const isLast = i === displaySlots.length - 1;
+                  return (
+                    <div key={`slot-${i}`} className="flex items-stretch gap-3.5">
+                      <div className="w-5 shrink-0 flex flex-col items-center">
+                        <span className="mt-4 w-3 h-3 rounded-full bg-[var(--tm-canvas)] border-[2px] border-[#2563EB] shrink-0" />
+                        {!isLast && (
+                          <span className="w-[1.5px] flex-1 bg-[#2563EB]/30 mt-2 rounded-full min-h-[24px]" />
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openScheduleModal}
+                        className="flex-1 min-w-0 tm-surface rounded-[18px] border px-4 py-3.5 text-start active:scale-[0.99] transition-transform"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="font-bold tm-ink text-[14.5px] truncate">{localizeSlotDay(slot)}</p>
+                          <span className="text-xs tm-brand-text font-bold shrink-0 tabular-nums">
+                            {slot.startTime} – {slot.endTime}
+                          </span>
+                        </div>
+                        <p className="text-xs tm-ink-muted mt-1">
+                          {t('Available for student bookings', 'متاح لحجوزات الطلاب', 'Disponible pour réservation')}
+                        </p>
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+
+              {/* Signature Floating Blue Rounded-Square "+" Action Button */}
+              <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+                <button
+                  type="button"
+                  onClick={openScheduleModal}
+                  aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
+                  className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
+                >
+                  <PhPlus size={24} weight="bold" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {tab === 'profile' && (
+          <div className="px-5 pt-6 pb-8 space-y-6 text-start">
+            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+              {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
+            </h1>
+
+            {/* Clean Identity Card */}
+            <section className="tm-surface rounded-[22px] border tm-border p-5 space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="relative shrink-0">
+                  {editAvatarUrl ? (
+                    <img
+                      src={editAvatarUrl}
+                      alt={displayName}
+                      className="w-16 h-16 rounded-2xl object-cover border tm-border"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-extrabold select-none">
+                      {displayName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  {status === 'approved' && (
+                    <span className="absolute -bottom-1 -end-1 w-5 h-5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center">
+                      <PhSealCheck size={12} weight="fill" className="text-white" />
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">
+                    {language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}
+                  </h2>
+                  <p className="tm-brand-text text-xs font-semibold mt-0.5 truncate">
+                    {profile?.category || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
+                  </p>
+                  <p className="tm-ink-muted text-xs truncate mt-0.5">
+                    <span dir="ltr">{user.email}</span>
+                  </p>
                 </div>
               </div>
+
               {profile?.bio && (
-                <p className="text-sm text-gray-600 leading-relaxed">{profile.bio}</p>
+                <p className="text-xs tm-ink-muted leading-relaxed pt-3 border-t tm-border">{profile.bio}</p>
               )}
-              <button onClick={() => setIsEditingProfileModal(true)} className="w-full mt-4 py-2.5 border border-blue-200 text-blue-600 rounded-xl text-sm font-semibold hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 touch-press">
-                <Edit3 className="w-4 h-4" />
-                {t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}
+
+              <button
+                type="button"
+                onClick={() => setIsEditingProfileModal(true)}
+                className="w-full h-11 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
+              >
+                <PhPencilSimple size={16} weight="regular" />
+                <span>{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</span>
               </button>
-            </div>
+            </section>
 
-            <div className="bg-white rounded-2xl p-4 shadow-sm">
-              <h3 className="font-semibold text-gray-800 mb-3">{t('My Stats', 'إحصاءاتي', 'Mes stats')}</h3>
-              {[
-                { label: t('Total Students', 'إجمالي الطلاب', 'Total des élèves'), value: String(totalStudents), icon: Users },
-                { label: t('Sessions Completed', 'الجلسات المكتملة', 'Sessions terminées'), value: String(completedSessions), icon: BookOpen },
-                { label: t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : t('No reviews yet', 'لا توجد تقييمات بعد', 'Aucun avis'), icon: Star },
-                { label: t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}`, icon: DollarSign },
-              ].map(({ label, value, icon: Icon }) => (
-                <div key={label} className="flex items-center justify-between py-3 border-b border-gray-50 last:border-0">
-                  <div className="flex items-center gap-3">
-                    <Icon className="w-4 h-4 text-blue-500" />
-                    <span className="text-sm text-gray-600">{label}</span>
+            {/* My Stats — Clean Grouped Hairline List */}
+            <section>
+              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                {t('My Stats', 'إحصاءاتي', 'Mes stats')}
+              </h3>
+              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
+                {[
+                  { label: t('Total Students', 'إجمالي الطلاب', 'Total des élèves'), value: String(totalStudents), Icon: PhUsers },
+                  { label: t('Sessions Completed', 'الحصص المكتملة', 'Sessions terminées'), value: String(completedSessions), Icon: PhBookOpenText },
+                  { label: t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis'), Icon: PhStar, isAmber: true },
+                  { label: t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}`, Icon: PhWallet },
+                ].map(({ label, value, Icon, isAmber }) => (
+                  <div key={label} className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Icon size={19} weight="regular" className={isAmber ? 'text-[#F59E0B] shrink-0' : 'tm-brand-text shrink-0'} />
+                      <span className="text-sm tm-ink-muted font-medium truncate">{label}</span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">{value}</span>
                   </div>
-                  <span className="font-bold text-gray-900">{value}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </section>
 
-            <button onClick={onLogout} className="w-full py-3 border border-red-100 text-red-500 rounded-xl text-sm font-semibold hover:bg-red-50 transition-colors flex items-center justify-center gap-2 touch-press">
-              <LogOut className="w-4 h-4" />
-              {t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}
-            </button>
+            {/* Settings — Language & Dark Mode */}
+            <section>
+              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                {t('Settings', 'الإعدادات', 'Paramètres')}
+              </h3>
+              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
+                <button
+                  type="button"
+                  onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
+                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                >
+                  <PhTranslate size={20} weight="regular" className="tm-brand-text shrink-0" />
+                  <span className="flex-1 text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
+                  <span className="text-xs font-medium tm-ink-muted shrink-0">
+                    {language === 'en' ? 'English' : language === 'ar' ? 'العربية' : 'Français'}
+                  </span>
+                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
+                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                >
+                  {themeMode === 'light'
+                    ? <PhMoonStars size={20} weight="regular" className="tm-brand-text shrink-0" />
+                    : <PhSunDim size={20} weight="regular" className="text-amber-400 shrink-0" />}
+                  <span className="flex-1 text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
+                  <span className="text-xs font-medium tm-ink-muted shrink-0">
+                    {themeMode === 'light' ? t('Light', 'نهاري', 'Clair') : t('Dark', 'ليلي', 'Sombre')}
+                  </span>
+                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            </section>
+
+            {/* Sign Out */}
+            <section className="pt-1 pb-2">
+              <button
+                type="button"
+                onClick={onLogout}
+                className="w-full h-12 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
+              >
+                <PhSignOut size={18} weight="regular" />
+                <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
+              </button>
+              <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
+            </section>
           </div>
         )}
         {tab === 'messages' && (
-          <div className="p-4 space-y-4 animate-slide-up">
+          <div className="px-5 pt-6 pb-8 space-y-6">
             {!selectedConv ? (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-gray-900 text-base">{t('Student Messages & Inbox', 'رسائل الطلاب والمحادثات')}</h3>
-                  <span className="text-xs text-blue-600 font-semibold bg-blue-50 px-2.5 py-1 rounded-full">
-                    {conversations.length} {t('threads', 'محادثة')}
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                    {t('Messages', 'رسائل الطلاب', 'Messages')}
+                  </h1>
+                  <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
+                    {conversations.length} {t('chats', 'محادثة', 'discussions')}
                   </span>
                 </div>
 
+                {/* 48px Pill Search (16px font, RTL logical start icon) */}
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <PhMagnifyingGlass size={19} weight="regular" className="absolute start-4 top-1/2 -translate-y-1/2 tm-ink-muted pointer-events-none" />
                   <input
                     type="text"
                     value={convSearch}
                     onChange={e => setConvSearch(e.target.value)}
-                    placeholder={t('Search student messages...', 'بحث عن طالب أو رسالة...')}
-                    className="w-full pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-100 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all"
+                    placeholder={t('Search student or message...', 'ابحث عن طالب أو رسالة...', 'Rechercher un élève ou un message...')}
+                    className="w-full h-12 ps-11 pe-4 rounded-full tm-surface border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                   />
                 </div>
 
-                <div className="space-y-2">
-                  {conversations
-                    .filter(c => !convSearch.trim() || (c.participantName && c.participantName.toLowerCase().includes(convSearch.toLowerCase())) || (c.last_message && c.last_message.toLowerCase().includes(convSearch.toLowerCase())))
-                    .map(conv => (
-                      <div
-                        key={conv.id}
-                        onClick={() => setSelectedConv(conv)}
-                        className="flex items-center justify-between p-3.5 bg-white hover:bg-blue-50/50 active:scale-[0.99] cursor-pointer rounded-2xl border border-gray-100 shadow-sm transition-all"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={conv.participantAvatar || `https://ui-avatars.com/api/?name=${conv.participantName}&background=3B82F6&color=fff`}
-                            alt={conv.participantName}
-                            className="w-11 h-11 rounded-xl object-cover border border-slate-100 flex-shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <p className="font-bold text-gray-900 text-xs truncate">{conv.participantName}</p>
-                              {conv.unreadCount != null && conv.unreadCount > 0 && (
-                                <span className="bg-red-500 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full">
-                                  {conv.unreadCount} new
-                                </span>
-                              )}
+                {conversations.length === 0 ? (
+                  <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
+                    <PhChatCircleDots size={34} weight="regular" className="tm-brand-text mb-1" />
+                    <p className="text-sm font-bold tm-ink">
+                      {t('No student conversations yet', 'لا توجد محادثات طلاب حتى الآن', 'Aucune conversation pour le moment')}
+                    </p>
+                    <p className="text-xs tm-ink-muted max-w-[250px] leading-relaxed">
+                      {t('When students message you, their conversations will appear here in real time.', 'عندما يرسل لك الطلاب رسائل ستظهر محادثاتهم هنا مباشرة.', 'Lorsque des élèves vous écrivent, leurs messages apparaissent ici en temps réel.')}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
+                    {conversations
+                      .filter(c => !convSearch.trim() || (c.participantName && c.participantName.toLowerCase().includes(convSearch.toLowerCase())) || (c.last_message && c.last_message.toLowerCase().includes(convSearch.toLowerCase())))
+                      .map(conv => (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          onClick={() => setSelectedConv(conv)}
+                          className="w-full flex items-center justify-between gap-3.5 px-4 py-4 hover:bg-[var(--tm-surface-subtle)] active:opacity-80 transition-colors text-start select-none"
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                            <img
+                              src={conv.participantAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(conv.participantName || 'Student')}&background=2563EB&color=fff`}
+                              alt={conv.participantName}
+                              className="w-12 h-12 rounded-2xl object-cover border tm-border shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <p className="font-bold tm-ink text-[15px] truncate">{conv.participantName}</p>
+                                {conv.unreadCount != null && conv.unreadCount > 0 && (
+                                  <span className="min-w-[18px] h-[18px] px-1.5 bg-[#F59E0B] text-[#091747] text-[10px] font-extrabold rounded-full inline-flex items-center justify-center shrink-0 tabular-nums">
+                                    {conv.unreadCount}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs tm-ink-muted truncate mt-1">{conv.last_message || t('No messages yet', 'لا توجد رسائل بعد', 'Aucun message')}</p>
                             </div>
-                            <p className="text-xs text-gray-500 truncate mt-0.5">{conv.last_message || t('No messages yet', 'لا توجد رسائل')}</p>
                           </div>
-                        </div>
-                        <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                          <span className="text-[10px] text-gray-400 font-medium">
-                            {conv.last_message_at ? new Date(conv.last_message_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                          </span>
-                          <ChevronRight className="w-4 h-4 text-gray-400" />
-                        </div>
-                      </div>
-                    ))}
-
-                  {conversations.length === 0 && (
-                    <div className="text-center py-12 text-gray-400 space-y-2 bg-white rounded-3xl p-6 border border-gray-100">
-                      <MessageSquare className="w-10 h-10 mx-auto text-gray-300" />
-                      <p className="text-xs font-semibold">{t('No active student conversations', 'لا توجد محادثات طلاب حتى الآن')}</p>
-                      <p className="text-[11px]">{t('When students message you, their conversations will appear here in real time.', 'عندما يرسل لك الطلاب رسائل ستظهر محادثاتهم هنا مباشرة.')}</p>
-                    </div>
-                  )}
-                </div>
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <span className="text-[11px] tm-ink-muted font-medium tabular-nums">
+                              {conv.last_message_at ? new Date(conv.last_message_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                            </span>
+                            <PhCaretRight size={15} weight="bold" className={`tm-ink-muted ${language === 'ar' ? 'rotate-180' : ''}`} />
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                )}
               </div>
             ) : (
               /* Active Chat Thread View */
-              <div className="space-y-3">
-                <div className="flex items-center gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-sm">
-                  <button onClick={() => setSelectedConv(null)} className="p-1.5 hover:bg-gray-100 rounded-xl transition-colors">
-                    <ArrowLeft className="w-5 h-5 text-gray-600" />
+              <div className="space-y-4">
+                <div className="flex items-center gap-3 tm-surface p-3.5 rounded-[20px] border tm-border text-start">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedConv(null)}
+                    aria-label={t('Back', 'رجوع', 'Retour')}
+                    className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform"
+                  >
+                    <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
                   </button>
                   <img
-                    src={selectedConv.participantAvatar || `https://ui-avatars.com/api/?name=${selectedConv.participantName}&background=3B82F6&color=fff`}
+                    src={selectedConv.participantAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedConv.participantName || 'Student')}&background=2563EB&color=fff`}
                     alt={selectedConv.participantName}
-                    className="w-10 h-10 rounded-xl object-cover border border-slate-100"
+                    className="w-10 h-10 rounded-full object-cover border tm-border shrink-0"
                   />
-                  <div>
-                    <h3 className="font-bold text-gray-900 text-sm">{selectedConv.participantName}</h3>
-                    <p className="text-[10px] text-green-500 font-semibold">{t('Active Chat Thread', 'محادثة نشطة')}</p>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-bold tm-ink text-[15px] truncate">{selectedConv.participantName}</h2>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">{t('Active conversation', 'محادثة نشطة', 'Conversation active')}</p>
                   </div>
                 </div>
 
-                <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-sm min-h-[320px] max-h-[420px] overflow-y-auto space-y-3">
+                <div className="tm-surface rounded-[22px] p-4 border tm-border min-h-[340px] max-h-[460px] overflow-y-auto space-y-3">
                   {activeMessages.map((msg) => {
                     const isMe = msg.sender_id === user.id;
                     const timeStr = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
                     return (
-                      <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'} animate-slide-up`}>
-                        <div className={`max-w-[80%] ${isMe ? 'items-end' : 'items-start'}`}>
-                          <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
+                      <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                        <div className={`max-w-[82%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                          <div className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed text-start ${
                             isMe
-                              ? 'bg-blue-600 text-white rounded-br-md shadow-md shadow-blue-200'
-                              : 'bg-gray-100 text-gray-800 rounded-bl-md shadow-sm'
+                              ? 'bg-[#2563EB] text-white rounded-ee-md'
+                              : 'tm-surface-subtle tm-ink border tm-border rounded-es-md'
                           }`}>
                             {msg.content}
                           </div>
-                          <div className={`flex items-center gap-1 text-[10px] text-gray-400 mt-1 px-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                          <div className="flex items-center gap-1 text-[10.5px] tm-ink-muted mt-1 px-1 tabular-nums">
                             <span>{timeStr}</span>
                             {isMe && (
-                              <span className="font-bold">
-                                {msg.is_read || msg.status === 'read' ? (
-                                  <span className="text-blue-500 font-extrabold">✓✓</span>
-                                ) : msg.status === 'delivered' ? (
-                                  <span className="text-slate-400">✓✓</span>
-                                ) : (
-                                  <span className="text-slate-400">✓</span>
-                                )}
-                              </span>
+                              msg.is_read || msg.status === 'read' ? (
+                                <PhChecks size={13} weight="bold" className="tm-brand-text" />
+                              ) : msg.status === 'delivered' ? (
+                                <PhChecks size={13} weight="regular" className="tm-ink-muted" />
+                              ) : (
+                                <PhCheck size={13} weight="regular" className="tm-ink-muted" />
+                              )
                             )}
                           </div>
                         </div>
@@ -1283,25 +1677,30 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                     );
                   })}
                   {activeMessages.length === 0 && (
-                    <p className="text-center text-xs text-gray-400 py-12">{t('No messages in this thread yet.', 'لا توجد رسائل في هذه المحادثة بعد.')}</p>
+                    <div className="text-center py-12 space-y-2">
+                      <PhChatCircleDots size={28} weight="regular" className="tm-ink-muted opacity-50 mx-auto" />
+                      <p className="text-xs tm-ink-muted">{t('No messages in this thread yet.', 'لا توجد رسائل في هذه المحادثة بعد.', 'Aucun message pour le moment.')}</p>
+                    </div>
                   )}
                 </div>
 
-                <div className="flex gap-2 bg-white p-2 rounded-2xl border border-gray-100 shadow-sm">
+                <div className="flex items-center gap-2 tm-surface p-2 rounded-full border tm-border">
                   <input
                     type="text"
                     value={replyInput}
                     onChange={e => setReplyInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleTeacherSendReply()}
-                    placeholder={t('Type manual reply to student...', 'اكتب رداً للطالب...')}
-                    className="flex-1 px-4 py-2.5 bg-gray-50 border border-transparent focus:border-blue-200 focus:bg-white focus:ring-2 focus:ring-blue-100 rounded-xl text-xs transition-all"
+                    placeholder={t('Write a reply...', 'اكتب رداً للطالب...', 'Écrire une réponse...')}
+                    className="flex-1 h-10 px-4 bg-transparent text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:outline-none"
                   />
                   <button
+                    type="button"
                     onClick={handleTeacherSendReply}
                     disabled={!replyInput.trim()}
-                    className="w-10 h-10 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl flex items-center justify-center transition-all shadow-md shadow-blue-200"
+                    aria-label={t('Send', 'إرسال', 'Envoyer')}
+                    className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-40 text-white rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Send className="w-4 h-4" />
+                    <PhPaperPlaneRight size={18} weight="fill" className={language === 'ar' ? 'rotate-180' : ''} />
                   </button>
                 </div>
               </div>
@@ -1310,65 +1709,95 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
         )}
       </div>
 
-      <div className="bg-white border-t border-gray-100 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 sticky bottom-0 z-20">
-        {([
-          { id: 'home', icon: TrendingUp, label: t('Overview', 'نظرة عامة', 'Aperçu') },
-          { id: 'messages', icon: MessageSquare, label: t('Messages', 'الرسائل', 'Messages'), badge: totalUnreadMessages },
-          { id: 'questions', icon: HelpCircle, label: t('Questions', 'الأسئلة', 'Questions'), badge: unanswered },
-          { id: 'schedule', icon: Calendar, label: t('Schedule', 'الجدول', 'Planning') },
-          { id: 'profile', icon: User, label: t('Profile', 'الملف الشخصي', 'Profil') },
-        ] as { id: Tab; icon: any; label: string; badge?: number }[]).map(({ id, icon: Icon, label, badge }) => (
-          <button
-            key={id}
-            onClick={() => {
-              setTab(id);
-              if (id !== 'messages') setSelectedConv(null);
-            }}
-            className={`flex flex-col items-center gap-1 py-2 rounded-xl transition-all touch-press ${
-              tab === id ? 'bg-blue-50 text-blue-600 font-bold' : 'text-gray-400 hover:text-gray-600'
-            }`}
-          >
-            <div className="relative">
-              <Icon className="w-5 h-5" />
-              {badge != null && badge > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
-                  {badge}
-                </span>
-              )}
+      {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (Matches StudentApp) */}
+      {(() => {
+        const navTabs: { id: Tab; Icon: any; label: string; badge?: number }[] = [
+          { id: 'home', Icon: PhHouse, label: t('Home', 'الرئيسية', 'Accueil') },
+          { id: 'messages', Icon: PhChatCircleDots, label: t('Messages', 'الرسائل', 'Messages'), badge: totalUnreadMessages },
+          { id: 'questions', Icon: PhQuestion, label: t('Questions', 'الأسئلة', 'Questions'), badge: unanswered },
+          { id: 'schedule', Icon: PhCalendarBlank, label: t('Schedule', 'الجدول', 'Planning') },
+          { id: 'profile', Icon: PhUserCircle, label: t('Profile', 'الملف', 'Profil') },
+        ];
+        const activeIdx = Math.max(0, navTabs.findIndex(item => item.id === tab));
+        const isRtl = language === 'ar';
+        return (
+          <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+            <div className="relative grid grid-cols-5 w-full rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
+              <div
+                aria-hidden="true"
+                className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
+                style={{ transform: `translateX(${(isRtl ? -activeIdx : activeIdx) * 100}%)` }}
+              />
+              {navTabs.map(({ id, Icon, label, badge }) => {
+                const isActive = tab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setTab(id);
+                      if (id !== 'messages') setSelectedConv(null);
+                    }}
+                    className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-0.5 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
+                  >
+                    <div className="relative">
+                      <Icon
+                        size={20}
+                        weight={isActive ? 'fill' : 'regular'}
+                        className={isActive ? 'text-white' : 'tm-ink-muted'}
+                      />
+                      {badge != null && badge > 0 && (
+                        <span className="absolute -top-1.5 -end-2 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+                          {badge > 9 ? '9+' : badge}
+                        </span>
+                      )}
+                    </div>
+                    <span className={`text-[10px] font-bold tracking-tight leading-[1.4] whitespace-nowrap transition-colors duration-150 ${
+                      isActive ? 'text-white' : 'tm-ink-muted'
+                    }`}>
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <span className="text-[10px] font-semibold">{label}</span>
-          </button>
-        ))}
-      </div>
+          </div>
+        );
+      })()}
 
       {/* Profile Edit Modal */}
       {isEditingProfileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setIsEditingProfileModal(false)} />
-          <div className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto bg-white rounded-3xl p-5 shadow-2xl space-y-4 border border-gray-100 z-10 animate-slide-up">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="font-bold text-gray-900 text-base">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</h3>
-              <button onClick={() => setIsEditingProfileModal(false)} className="p-1.5 hover:bg-gray-100 rounded-xl">
-                <X className="w-5 h-5 text-gray-500" />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingProfileModal(false)} />
+          <div className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start">
+            <div className="flex items-center justify-between border-b tm-border pb-3.5">
+              <h3 className="font-extrabold tm-ink text-base">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</h3>
+              <button
+                type="button"
+                onClick={() => setIsEditingProfileModal(false)}
+                aria-label={t('Close', 'إغلاق', 'Fermer')}
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+              >
+                <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {profileSuccessMsg && (
-              <div className="p-3 bg-green-50 text-green-700 font-semibold text-xs rounded-xl flex items-center gap-2">
-                <CheckCircle className="w-4 h-4" />
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+                <PhCheckCircle size={16} weight="fill" />
                 <span>{profileSuccessMsg}</span>
               </div>
             )}
 
-            <div className="space-y-3.5">
+            <div className="space-y-4">
               {/* Profile Photo */}
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3.5">
                 <img
                   src={editAvatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'Tutor')}&background=2563EB&color=fff&size=120`}
                   alt={user.name}
-                  className="w-14 h-14 rounded-2xl object-cover border border-gray-200 flex-shrink-0"
+                  className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
                 />
-                <label className="flex-1 py-2.5 px-3 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-xl text-xs font-bold text-center cursor-pointer transition-colors">
+                <label className="flex-1 h-11 px-4 border tm-border tm-surface-subtle tm-brand-text rounded-full text-xs font-bold flex items-center justify-center cursor-pointer active:scale-[0.98] transition-transform">
                   {avatarUploading ? t('Uploading...', 'جاري الرفع...', 'Téléchargement...') : t('Upload Profile Photo', 'رفع الصورة الشخصية', 'Changer la photo')}
                   <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" disabled={avatarUploading} />
                 </label>
@@ -1376,9 +1805,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
 
               {/* Bio with 600 char limit */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-gray-700">{t('Bio / About', 'نبذة عنك', 'À propos')}</label>
-                  <span className="text-[10px] text-gray-400">{editBio.length}/600</span>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold tm-ink">{t('Bio / About', 'نبذة عنك', 'À propos')}</label>
+                  <span className="text-[11px] tm-ink-muted tabular-nums">{editBio.length}/600</span>
                 </div>
                 <textarea
                   value={editBio}
@@ -1386,26 +1815,26 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                   maxLength={600}
                   rows={3}
                   placeholder={t('Describe your teaching experience and approach...', 'اكتب نبذة عن خبرتك وأسلوبك في التدريس...', 'Décrivez votre expérience...')}
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all resize-none"
+                  className="w-full px-4 py-3 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none transition-colors resize-none"
                 />
               </div>
 
               {/* Specialty / Category */}
               <div>
-                <label className="text-xs font-semibold text-gray-700 block mb-1">{t('Specialty / Category', 'التخصص الرئيسي', 'Spécialité / Catégorie')}</label>
+                <label className="text-xs font-bold tm-ink block mb-1.5">{t('Specialty / Category', 'التخصص الرئيسي', 'Spécialité / Catégorie')}</label>
                 <input
                   type="text"
                   value={editCategory}
                   onChange={e => setEditCategory(e.target.value)}
                   placeholder={t('e.g. School Education, Languages, Technology & Finance', 'مثال: التعليم المدرسي، اللغات...', 'Ex: Éducation, Langues...')}
-                  className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all"
+                  className="w-full h-11 px-4 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none transition-colors"
                 />
               </div>
 
               {/* Subjects */}
               <div>
-                <label className="text-xs font-semibold text-gray-700 block mb-1">{t('Subjects', 'المواد الدراسية', 'Matières')}</label>
-                <div className="flex gap-1.5 mb-2">
+                <label className="text-xs font-bold tm-ink block mb-1.5">{t('Subjects', 'المواد الدراسية', 'Matières')}</label>
+                <div className="flex gap-2 mb-2.5">
                   <input
                     type="text"
                     value={newSubjectInput}
@@ -1419,7 +1848,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                       }
                     }}
                     placeholder={t('Add subject (e.g. Mathematics)', 'أضف مادة (مثال: الرياضيات)', 'Ajouter une matière')}
-                    className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100"
+                    className="flex-1 h-11 px-4 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1428,17 +1857,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                       if (val && !editSubjects.includes(val)) setEditSubjects(prev => [...prev, val]);
                       setNewSubjectInput('');
                     }}
-                    className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
+                    aria-label={t('Add', 'إضافة', 'Ajouter')}
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Plus className="w-4 h-4" />
+                    <PhPlus size={18} weight="bold" />
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {editSubjects.map(s => (
-                    <span key={s} className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 text-[11px] font-semibold px-2.5 py-1 rounded-full">
+                    <span key={s} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-brand-text border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {s}
                       <button type="button" onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))} className="hover:text-red-500">
-                        <X className="w-3 h-3" />
+                        <PhX size={12} weight="bold" />
                       </button>
                     </span>
                   ))}
@@ -1447,8 +1877,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
 
               {/* Languages */}
               <div>
-                <label className="text-xs font-semibold text-gray-700 block mb-1">{t('Languages', 'اللغات', 'Langues')}</label>
-                <div className="flex gap-1.5 mb-2">
+                <label className="text-xs font-bold tm-ink block mb-1.5">{t('Languages', 'اللغات', 'Langues')}</label>
+                <div className="flex gap-2 mb-2.5">
                   <input
                     type="text"
                     value={newLanguageInput}
@@ -1462,7 +1892,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                       }
                     }}
                     placeholder={t('Add language (e.g. Arabic, French)', 'أضف لغة (مثال: العربية، الفرنسية)', 'Ajouter une langue')}
-                    className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100"
+                    className="flex-1 h-11 px-4 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none"
                   />
                   <button
                     type="button"
@@ -1471,17 +1901,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                       if (val && !editLanguages.includes(val)) setEditLanguages(prev => [...prev, val]);
                       setNewLanguageInput('');
                     }}
-                    className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
+                    aria-label={t('Add', 'إضافة', 'Ajouter')}
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Plus className="w-4 h-4" />
+                    <PhPlus size={18} weight="bold" />
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {editLanguages.map(l => (
-                    <span key={l} className="inline-flex items-center gap-1 bg-gray-100 text-gray-700 text-[11px] font-semibold px-2.5 py-1 rounded-full">
+                    <span key={l} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-ink border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {l}
                       <button type="button" onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))} className="hover:text-red-500">
-                        <X className="w-3 h-3" />
+                        <PhX size={12} weight="bold" />
                       </button>
                     </span>
                   ))}
@@ -1491,40 +1922,42 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
               {/* Experience & Hourly Price */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-gray-700 block mb-1">{t('Years of Experience', 'سنوات الخبرة', 'Années d\'expérience')}</label>
+                  <label className="text-xs font-bold tm-ink block mb-1.5">{t('Years of Experience', 'سنوات الخبرة', 'Années d\'expérience')}</label>
                   <input
                     type="number"
                     min={0}
                     max={60}
                     value={editExperienceYears}
                     onChange={e => setEditExperienceYears(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100"
+                    className="w-full h-11 px-4 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink focus:border-[#2563EB] focus:outline-none tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-700 block mb-1">{t('Hourly Rate (DZD)', 'السعر بالساعة (دج)', 'Tarif horaire')}</label>
+                  <label className="text-xs font-bold tm-ink block mb-1.5">{t('Hourly Rate (DZD)', 'السعر بالساعة (د.ج)', 'Tarif horaire')}</label>
                   <input
                     type="number"
                     min={0}
                     value={editHourlyRate}
                     onChange={e => setEditHourlyRate(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-100"
+                    className="w-full h-11 px-4 tm-surface-subtle border tm-border rounded-2xl text-[16px] tm-ink focus:border-[#2563EB] focus:outline-none tabular-nums"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="grid grid-cols-2 gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => setIsEditingProfileModal(false)}
-                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-xs transition-all"
+                className="h-11 tm-surface-subtle border tm-border tm-ink rounded-full font-bold text-xs active:scale-95 transition-transform"
               >
                 {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
               <button
+                type="button"
                 onClick={handleSaveProfileModal}
                 disabled={isSavingProfile || avatarUploading}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-200 transition-all disabled:opacity-50"
+                className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-xs active:scale-[0.98] transition-transform disabled:opacity-50"
               >
                 {isSavingProfile ? '...' : t('Save Changes', 'حفظ التغييرات', 'Enregistrer')}
               </button>
@@ -1536,84 +1969,107 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
       {/* Schedule Edit Modal */}
       {isEditingScheduleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setIsEditingScheduleModal(false)} />
-          <div className="relative w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl space-y-4 border border-gray-100 z-10 max-h-[85vh] overflow-y-auto animate-slide-up">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="font-bold text-gray-900 text-base">{t('Edit Schedule & Availability', 'تعديل جدول الحصص والأوقات', 'Modifier le planning')}</h3>
-              <button onClick={() => setIsEditingScheduleModal(false)} className="p-1.5 hover:bg-gray-100 rounded-xl">
-                <X className="w-5 h-5 text-gray-500" />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingScheduleModal(false)} />
+          <div className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start">
+            <div className="flex items-center justify-between border-b tm-border pb-3.5">
+              <h3 className="font-extrabold tm-ink text-base">{t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}</h3>
+              <button
+                type="button"
+                onClick={() => setIsEditingScheduleModal(false)}
+                aria-label={t('Close', 'إغلاق', 'Fermer')}
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+              >
+                <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {scheduleSuccessMsg && (
-              <div className="p-3 bg-green-50 text-green-700 font-semibold text-xs rounded-xl flex items-center gap-2">
-                <CheckCircle className="w-4 h-4" />
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+                <PhCheckCircle size={16} weight="fill" />
                 <span>{scheduleSuccessMsg}</span>
               </div>
             )}
 
-            <div className="space-y-3">
-              <div className="bg-gray-50 p-3 rounded-2xl space-y-2 border border-gray-100">
-                <p className="text-xs font-bold text-gray-800">{t('Add Available Slot', 'إضافة موعد متاح')}</p>
+            <div className="space-y-4">
+              <div className="tm-surface-subtle p-4 rounded-2xl space-y-3 border tm-border">
+                <p className="text-xs font-bold tm-ink">{t('Add Available Slot', 'إضافة موعد متاح', 'Ajouter un créneau')}</p>
                 <div className="grid grid-cols-3 gap-2">
                   <select
                     value={newSlotDay}
                     onChange={e => setNewSlotDay(e.target.value)}
-                    className="px-2 py-1.5 bg-white border border-gray-200 rounded-xl text-xs font-medium"
+                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs font-semibold tm-ink focus:border-[#2563EB] focus:outline-none"
                   >
-                    {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(d => (
-                      <option key={d} value={d}>{d}</option>
+                    {[
+                      { val: 'Sunday', ar: 'الأحد', fr: 'Dimanche' },
+                      { val: 'Monday', ar: 'الإثنين', fr: 'Lundi' },
+                      { val: 'Tuesday', ar: 'الثلاثاء', fr: 'Mardi' },
+                      { val: 'Wednesday', ar: 'الأربعاء', fr: 'Mercredi' },
+                      { val: 'Thursday', ar: 'الخميس', fr: 'Jeudi' },
+                      { val: 'Friday', ar: 'الجمعة', fr: 'Vendredi' },
+                      { val: 'Saturday', ar: 'السبت', fr: 'Samedi' },
+                    ].map(d => (
+                      <option key={d.val} value={d.val}>
+                        {language === 'ar' ? d.ar : language === 'fr' ? d.fr : d.val}
+                      </option>
                     ))}
                   </select>
                   <input
                     type="time"
                     value={newSlotStart}
                     onChange={e => setNewSlotStart(e.target.value)}
-                    className="px-2 py-1.5 bg-white border border-gray-200 rounded-xl text-xs"
+                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
                   />
                   <input
                     type="time"
                     value={newSlotEnd}
                     onChange={e => setNewSlotEnd(e.target.value)}
-                    className="px-2 py-1.5 bg-white border border-gray-200 rounded-xl text-xs"
+                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
                 <button
+                  type="button"
                   onClick={handleAddSlot}
-                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1"
+                  className="w-full h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  {t('Add Slot', 'إضافة موعد')}
+                  <PhPlus size={15} weight="bold" />
+                  <span>{t('Add Slot', 'إضافة موعد', 'Ajouter')}</span>
                 </button>
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-bold text-gray-700">{t('Current Slots', 'المواعيد الحالية')}</p>
+                <p className="text-xs font-bold tm-ink">{t('Current Slots', 'المواعيد الحالية', 'Créneaux actuels')}</p>
                 {editScheduleList.map((slot, i) => (
-                  <div key={i} className="flex items-center justify-between p-2.5 bg-white border border-gray-100 rounded-xl shadow-sm">
-                    <span className="text-xs font-semibold text-gray-800">{slot.day} · {slot.startTime} - {slot.endTime}</span>
-                    <button onClick={() => handleRemoveSlot(i)} className="p-1 text-red-500 hover:bg-red-50 rounded-lg">
-                      <X className="w-4 h-4" />
+                  <div key={i} className="flex items-center justify-between px-4 py-3 tm-surface border tm-border rounded-2xl">
+                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · {slot.startTime} – {slot.endTime}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSlot(i)}
+                      aria-label={t('Remove', 'حذف', 'Supprimer')}
+                      className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                    >
+                      <PhX size={16} weight="bold" />
                     </button>
                   </div>
                 ))}
                 {editScheduleList.length === 0 && (
-                  <p className="text-xs text-gray-400 text-center py-3">{t('No slots added', 'لم يتم إضافة مواعيد بعد')}</p>
+                  <p className="text-xs tm-ink-muted text-center py-4">{t('No slots added yet', 'لم يتم إضافة مواعيد بعد', 'Aucun créneau ajouté')}</p>
                 )}
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="grid grid-cols-2 gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => setIsEditingScheduleModal(false)}
-                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-xs transition-all"
+                className="h-11 tm-surface-subtle border tm-border tm-ink rounded-full font-bold text-xs active:scale-95 transition-transform"
               >
-                {t('Cancel', 'إلغاء')}
+                {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
               <button
+                type="button"
                 onClick={handleSaveScheduleModal}
                 disabled={isSavingSchedule}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-200 transition-all disabled:opacity-50"
+                className="h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-xs active:scale-[0.98] transition-transform disabled:opacity-50"
               >
                 {isSavingSchedule ? '...' : t('Save Schedule', 'حفظ الجدول', 'Enregistrer')}
               </button>

@@ -83,6 +83,9 @@ export async function compressAndUploadWhiteboardImage(
   file: File
 ): Promise<{ storagePath: string; signedUrl: string; width: number; height: number } | { error: string }> {
   try {
+    if (file.size > 10 * 1024 * 1024) {
+      return { error: 'Image size exceeds 10MB limit' };
+    }
     const imgUrl = URL.createObjectURL(file);
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -313,6 +316,25 @@ export function isNativeDisplayMediaSupported(): boolean {
   );
 }
 
+export type HostCommand = {
+  type:
+    | 'mute-all'
+    | 'mute-user'
+    | 'lock-mic-all'
+    | 'unlock-mic-all'
+    | 'lock-mic-user'
+    | 'unlock-mic-user'
+    | 'camera-off-all'
+    | 'camera-off-user'
+    | 'lock-camera-all'
+    | 'unlock-camera-all'
+    | 'lock-camera-user'
+    | 'unlock-camera-user'
+    | 'lower-hand'
+    | 'end-room';
+  targetUserId?: string;
+};
+
 export interface RoomControllerCallbacks {
   onParticipantsChanged: (participants: RoomParticipantState[]) => void;
   onRemoteStreamChanged: (peerId: string, stream: MediaStream | null) => void;
@@ -320,7 +342,7 @@ export interface RoomControllerCallbacks {
   onWhiteboardSync: (event: WhiteboardSyncEvent) => void;
   onDrawingPermissionsChanged?: (allowedUserIds: string[]) => void;
   onActiveModeChanged: (mode: 'video' | 'whiteboard' | 'screenshare') => void;
-  onHostCommand: (command: { type: 'mute-all' | 'mute-user' | 'lower-hand' | 'end-room'; targetUserId?: string }) => void;
+  onHostCommand: (command: HostCommand) => void;
   onReaction: (reaction: { id: string; emoji: string; senderName: string }) => void;
   onConnectionStateChanged: (state: 'connecting' | 'connected' | 'reconnecting' | 'disconnected') => void;
 }
@@ -339,6 +361,7 @@ export class LiveRoomController {
   private remoteStreams = new Map<string, MediaStream>();
   private participantsMap = new Map<string, RoomParticipantState>();
   private allowedDrawers = new Set<string>();
+  private verifiedHostIds = new Set<string>();
   private seenStrokeIds = new Set<string>();
   private localStream: MediaStream | null = null;
   private customVideoTrack: MediaStreamTrack | null = null;
@@ -413,9 +436,6 @@ export class LiveRoomController {
         Object.entries(state).forEach(([peerId, presences]) => {
           if (presences && presences.length > 0) {
             const latest = presences[presences.length - 1];
-            if (latest.role === 'host') {
-              this.allowedDrawers.add(peerId);
-            }
             nextMap.set(peerId, {
               ...latest,
               userId: peerId,
@@ -448,9 +468,6 @@ export class LiveRoomController {
         if (this.isDestroyed || key === this.localUser.userId) return;
         if (newPresences && newPresences.length > 0) {
           const joined = newPresences[newPresences.length - 1] as unknown as RoomParticipantState;
-          if (joined.role === 'host') {
-            this.allowedDrawers.add(key);
-          }
           this.participantsMap.set(key, {
             ...joined,
             userId: key,
@@ -485,20 +502,19 @@ export class LiveRoomController {
         if (this.isDestroyed || !payload) return;
         const ev = payload as WhiteboardSyncEvent;
 
-        // Handle teacher permission broadcast immediately
-        if (ev.type === 'permission') {
-          const sender = this.participantsMap.get(ev.senderId);
-          if (sender?.role !== 'host') return;
-          this.applyDrawPermissionLocal(ev.targetUserId, ev.canDraw);
+        // Reject untrusted client broadcasts for server-authoritative events
+        if (ev.type === 'permission' || ev.type === 'sync-history' || ev.type === 'sync-objects') {
           return;
         }
 
-        // Enforce receiver-side authorization on mutating whiteboard events
+        // Enforce receiver-side authorization on all mutating whiteboard events
         if (ev.type === 'stroke') {
           if (!this.isUserAllowedToDraw(ev.stroke.senderId)) return;
           if (this.seenStrokeIds.has(ev.stroke.id)) return;
           this.seenStrokeIds.add(ev.stroke.id);
-        } else if (ev.type === 'clear' || ev.type === 'undo' || ev.type === 'redo') {
+        } else if (ev.type === 'object-upsert') {
+          if (!this.isUserAllowedToDraw(ev.object.senderId)) return;
+        } else if (ev.type === 'object-delete' || ev.type === 'clear' || ev.type === 'undo' || ev.type === 'redo') {
           if (!this.isUserAllowedToDraw(ev.senderId)) return;
         }
 
@@ -516,6 +532,9 @@ export class LiveRoomController {
           if (this.isDestroyed) return;
           const row = payload?.new;
           if (!row?.user_id) return;
+          if (row.role === 'host') {
+            this.verifiedHostIds.add(row.user_id);
+          }
           const granted = Boolean(row.can_draw) || row.role === 'host';
           this.applyDrawPermissionLocal(row.user_id, granted);
         }
@@ -608,10 +627,12 @@ export class LiveRoomController {
       )
       .on('broadcast', { event: 'active-mode' }, ({ payload }) => {
         if (this.isDestroyed || !payload?.mode) return;
+        if (!payload.senderId || !this.verifiedHostIds.has(payload.senderId)) return;
         this.callbacks.onActiveModeChanged(payload.mode);
       })
       .on('broadcast', { event: 'host-command' }, ({ payload }) => {
         if (this.isDestroyed || !payload) return;
+        if (!payload.senderId || !this.verifiedHostIds.has(payload.senderId)) return;
         this.callbacks.onHostCommand(payload);
       })
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
@@ -929,6 +950,9 @@ export class LiveRoomController {
 
     if (partRows && !this.isDestroyed) {
       for (const row of partRows) {
+        if (row.role === 'host') {
+          this.verifiedHostIds.add(row.user_id);
+        }
         const allowed = row.role === 'host' || Boolean(row.can_draw);
         if (allowed) {
           this.allowedDrawers.add(row.user_id);
@@ -1152,11 +1176,12 @@ export class LiveRoomController {
   }
 
   public broadcastActiveMode(mode: 'video' | 'whiteboard' | 'screenshare'): void {
-    if (!this.channel) return;
+    if (!this.channel || this.localUser.role !== 'host') return;
+    this.verifiedHostIds.add(this.localUser.userId);
     this.channel.send({
       type: 'broadcast',
       event: 'active-mode',
-      payload: { mode }
+      payload: { mode, senderId: this.localUser.userId }
     });
 
     supabase
@@ -1166,12 +1191,13 @@ export class LiveRoomController {
       .then(() => {});
   }
 
-  public broadcastHostCommand(command: { type: 'mute-all' | 'mute-user' | 'lower-hand' | 'end-room'; targetUserId?: string }): void {
-    if (!this.channel) return;
+  public broadcastHostCommand(command: HostCommand): void {
+    if (!this.channel || this.localUser.role !== 'host') return;
+    this.verifiedHostIds.add(this.localUser.userId);
     this.channel.send({
       type: 'broadcast',
       event: 'host-command',
-      payload: command
+      payload: { ...command, senderId: this.localUser.userId }
     });
   }
 
