@@ -501,69 +501,67 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
 
   if (mode === 'welcome') {
     return (
-      <div className="min-h-dvh w-full tm-app-shell bg-[#F5F8FF] flex flex-col items-center justify-center sm:p-6">
-        <div className="w-full max-w-[430px] min-h-dvh sm:min-h-[780px] sm:rounded-[36px] sm:shadow-[0_24px_60px_rgba(15,23,42,0.14)] sm:border sm:border-slate-200/80 bg-[#F5F8FF] relative overflow-hidden flex flex-col">
-          <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
+      <div className="min-h-[100dvh] w-full tm-app-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
+        <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
 
-          {/* Top Glass Language Switcher (ONLY on Welcome Screen) */}
-          <div className="relative z-[6] pt-[max(1rem,env(safe-area-inset-top))] px-6 flex justify-end">
+        {/* Centered Top Glass Language Switcher (ONLY on Welcome Screen) */}
+        <div className="relative z-[6] pt-[max(1.25rem,env(safe-area-inset-top))] px-6 flex justify-center">
+          <div
+            dir="ltr"
+            role="group"
+            aria-label={t('Language', 'اللغة', 'Langue')}
+            className="relative inline-grid grid-cols-3 p-[3px] rounded-full bg-white/20 border border-white/40 backdrop-blur-md w-[172px] h-[36px]"
+          >
             <div
-              dir="ltr"
-              role="group"
-              aria-label={t('Language', 'اللغة', 'Langue')}
-              className="relative inline-grid grid-cols-3 p-[3px] rounded-full bg-white/20 border border-white/40 backdrop-blur-md w-[156px] h-[34px]"
-            >
-              <div
-                className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-white shadow-[0_2px_6px_rgba(15,23,42,0.14)] transition-transform duration-200 ease-out pointer-events-none"
-                style={{ transform: `translateX(${langIdx * 100}%)` }}
-              />
-              {(['ar', 'en', 'fr'] as const).map(l => (
-                <button
-                  key={l}
-                  type="button"
-                  onClick={() => onChangeLanguage(l)}
-                  aria-pressed={language === l}
-                  className={`relative z-[1] rounded-full text-xs font-bold transition-colors duration-150 select-none ${language === l ? 'text-[#2563EB]' : 'text-white/90 hover:text-white'
-                    }`}
-                >
-                  {l.toUpperCase()}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Official Stacked White Logo on Teach Blue */}
-          <div className="relative z-[2] flex-1 flex items-center justify-center px-8 pb-6">
-            <img
-              src="/brand/teach-me-stacked-reversed.svg"
-              alt="Teach Me"
-              className="w-[164px] h-auto select-none"
+              className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-white shadow-[0_2px_6px_rgba(15,23,42,0.14)] transition-transform duration-200 ease-out pointer-events-none"
+              style={{ transform: `translateX(${langIdx * 100}%)` }}
             />
+            {(['ar', 'en', 'fr'] as const).map(l => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => onChangeLanguage(l)}
+                aria-pressed={language === l}
+                className={`relative z-[1] rounded-full text-xs font-bold transition-colors duration-150 select-none ${language === l ? 'text-[#2563EB]' : 'text-white/90 hover:text-white'
+                  }`}
+              >
+                {l.toUpperCase()}
+              </button>
+            ))}
           </div>
+        </div>
 
-          {/* Elevated Frosted Glassmorphism Welcome Sheet */}
-          <div className="tm-auth-glass-sheet relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col">
-            <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
-            <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#0F172A] text-center mb-7">
-              {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
-            </h1>
+        {/* Official Stacked White Logo on Teach Blue */}
+        <div className="relative z-[2] flex-1 flex items-center justify-center px-8 pb-6">
+          <img
+            src="/brand/teach-me-stacked-reversed.svg"
+            alt="Teach Me"
+            className="w-[172px] h-auto select-none"
+          />
+        </div>
+
+        {/* Elevated Frosted Glassmorphism Welcome Sheet */}
+        <div className="tm-auth-glass-sheet relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] flex flex-col">
+          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
+          <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#091747] text-center mb-7">
+            {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
+          </h1>
+          <button
+            type="button"
+            onClick={() => switchMode('register')}
+            className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
+          >
+            {t('Get Started', 'ابدأ الآن', 'Commencer')}
+          </button>
+          <div className="mt-5 text-center text-[15px] font-medium text-slate-600">
+            {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
             <button
               type="button"
-              onClick={() => switchMode('register')}
-              className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
+              onClick={() => switchMode('login')}
+              className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
             >
-              {t('Get Started', 'ابدأ الآن', 'Commencer')}
+              {t('Sign In', 'تسجيل الدخول', 'Connexion')}
             </button>
-            <div className="mt-5 text-center text-[15px] font-medium text-slate-600">
-              {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('login')}
-                className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
-              >
-                {t('Sign In', 'تسجيل الدخول', 'Connexion')}
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -571,8 +569,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   }
 
   return (
-    <div className="min-h-dvh w-full tm-app-shell bg-[#F5F8FF] flex flex-col items-center justify-center sm:p-6">
-      <div className="w-full max-w-[430px] min-h-dvh sm:min-h-[780px] sm:rounded-[36px] sm:shadow-[0_24px_60px_rgba(15,23,42,0.14)] sm:border sm:border-slate-200/80 bg-[#F5F8FF] relative overflow-hidden flex flex-col">
+    <div className="min-h-[100dvh] w-full tm-app-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
         {/* Soft Blue Top Curve + Glowing Orb behind Glass Sheet (Zero Purple) */}
         <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none" />
         <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none" />
@@ -817,7 +814,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             )}
           </div>
         </div>
-      </div>
     </div>
   );
 }
