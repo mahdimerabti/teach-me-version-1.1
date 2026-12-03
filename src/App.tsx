@@ -5,6 +5,7 @@ import TutorDashboard from './components/TutorDashboard';
 import StudentApp from './components/StudentApp';
 import type { TutorProfile } from './components/TutorRegisterScreen';
 import AdminDashboard from './components/AdminDashboard';
+import AdminOtpGate, { ADMIN_OTP_SESSION_KEY } from './components/AdminOtpGate';
 import SetPasswordModal from './components/SetPasswordModal';
 import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
@@ -19,7 +20,7 @@ type User = {
   id: string;
 };
 
-type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-dashboard';
+type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -240,6 +241,7 @@ export default function App() {
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
+        sessionStorage.removeItem(ADMIN_OTP_SESSION_KEY);
         inFlightUserId = null;
         if (isMounted) {
           setUser(null);
@@ -475,7 +477,8 @@ export default function App() {
       setUser(updatedUser);
 
       if (resolvedRole === 'admin') {
-        setAppState('admin-dashboard');
+        const alreadyVerified = sessionStorage.getItem(ADMIN_OTP_SESSION_KEY) === authUser.id;
+        setAppState(alreadyVerified ? 'admin-dashboard' : 'admin-verify');
       } else if (resolvedRole === 'student') {
         setAppState('student-app');
       } else {
@@ -511,8 +514,22 @@ export default function App() {
     trackEvent('user_logged_in', { role: u.role, user_id: u.id });
     requestNotificationPermission().catch(() => {});
 
-    if (u.role === 'admin') {
-      setAppState('admin-dashboard');
+    let isAdmin = u.role === 'admin';
+    if (!isAdmin) {
+      try {
+        const { data: rpcAdmin } = await supabase.rpc('is_admin');
+        if (rpcAdmin === true) {
+          isAdmin = true;
+          const promoted: User = { ...u, role: 'admin' };
+          setUser(promoted);
+          localStorage.setItem('tm_user_session', JSON.stringify(promoted));
+        }
+      } catch (_) {}
+    }
+
+    if (isAdmin) {
+      const alreadyVerified = sessionStorage.getItem(ADMIN_OTP_SESSION_KEY) === u.id;
+      setAppState(alreadyVerified ? 'admin-dashboard' : 'admin-verify');
       return;
     }
 
@@ -733,6 +750,17 @@ export default function App() {
     );
   }
  
+  if (appState === 'admin-verify' && user && user.role === 'admin') {
+    return (
+      <AdminOtpGate
+        user={user}
+        language={language}
+        onVerified={() => setAppState('admin-dashboard')}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   if (appState === 'admin-dashboard' && user) {
     if (user.role !== 'admin') {
       return (

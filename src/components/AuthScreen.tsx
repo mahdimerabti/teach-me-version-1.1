@@ -309,43 +309,57 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         if (!data.user) throw new Error(t('User not found', 'المستخدم غير موجود', 'Utilisateur non trouvé'));
 
         let profile: any = null;
+        let profErr: any = null;
+        let isAdminRpc = false;
         try {
-          const { data: profData } = await supabase
-            .from('profiles')
-            .select('full_name, role')
-            .eq('user_id', data.user.id)
-            .maybeSingle();
-          profile = profData;
-        } catch (_e) {
-          // Non-blocking profile fetch fallback
+          const [profRes, adminRes] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select('full_name, role')
+              .eq('user_id', data.user.id)
+              .maybeSingle(),
+            supabase.rpc('is_admin')
+          ]);
+          profile = profRes.data;
+          profErr = profRes.error;
+          isAdminRpc = adminRes.data === true;
+        } catch (e) {
+          profErr = e;
         }
+
+        const isServerAdmin =
+          profile?.role === 'admin' ||
+          isAdminRpc ||
+          data.user.app_metadata?.role === 'admin';
 
         const safeFallbackRole: Role = role === 'tutor' ? 'tutor' : 'student';
         const metaRole = data.user.user_metadata?.role;
         const resolvedFallbackRole: Role =
           metaRole === 'tutor' || metaRole === 'student' ? metaRole : safeFallbackRole;
-        const userRole: Role = (profile?.role as Role) || resolvedFallbackRole;
+        const userRole: Role = isServerAdmin
+          ? 'admin'
+          : ((profile?.role as Role) || resolvedFallbackRole);
 
-        if (!profile) {
+        if (!profErr && !profile && !isServerAdmin) {
           const defaultName = (data.user.user_metadata?.full_name || trimmedEmail.split('@')[0]).slice(0, 100);
           try {
             await supabase.from('profiles').upsert(
               {
                 user_id: data.user.id,
                 full_name: defaultName,
-                role: userRole === 'admin' ? 'student' : userRole
+                role: userRole
               },
               { onConflict: 'user_id' }
             );
           } catch (_) { }
-          profile = { full_name: defaultName, role: userRole === 'admin' ? 'student' : userRole };
+          profile = { full_name: defaultName, role: userRole };
         }
 
         failedAttemptsRef.current = 0;
         const authenticatedUser = {
-          name: profile.full_name,
+          name: profile?.full_name || (data.user.user_metadata?.full_name || trimmedEmail.split('@')[0]).slice(0, 100),
           email: trimmedEmail,
-          role: (profile.role as Role) || userRole,
+          role: userRole,
           id: data.user.id
         };
         localStorage.setItem('tm_user_session', JSON.stringify(authenticatedUser));
