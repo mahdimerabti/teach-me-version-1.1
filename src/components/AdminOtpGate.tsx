@@ -18,11 +18,19 @@ interface AdminOtpGateProps {
 export const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
 const ADMIN_OTP_SENT_AT_KEY = 'tm_admin_otp_sent_at_';
 const OTP_COOLDOWN_MS = 60_000;
+const OTP_LENGTH = 8;
+
+const normalizeDigits = (raw: string): string =>
+  raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\D/g, '');
 
 export default function AdminOtpGate({ user, language, onVerified, onLogout }: AdminOtpGateProps) {
   const t = makeT(language);
+  const normalizedEmail = user.email.trim().toLowerCase();
 
-  const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''));
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [cooldown, setCooldown] = useState(() => {
@@ -37,6 +45,13 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const hasAutoSentRef = useRef(false);
 
+  const authHeaders = {
+    'Content-Type': 'application/json;charset=UTF-8',
+    apikey: supabaseAnonKey,
+    Authorization: `Bearer ${supabaseAnonKey}`,
+    'X-Supabase-Api-Version': '2024-01-01',
+  };
+
   const sendEmailCode = async () => {
     const rawSentAt = sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
     const remainingSec = rawSentAt ? Math.ceil((Number(rawSentAt) + OTP_COOLDOWN_MS - Date.now()) / 1000) : 0;
@@ -48,15 +63,12 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     setErrorMsg(null);
     try {
       // Call GoTrue /otp directly WITHOUT PKCE code_challenge so Supabase issues
-      // a standard 6-digit numeric email OTP that can be verified via /auth/v1/verify.
+      // a standard numeric email OTP that verifies cleanly via /auth/v1/verify.
       const resp = await fetch(`${supabaseUrl}/auth/v1/otp`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: supabaseAnonKey,
-        },
+        headers: authHeaders,
         body: JSON.stringify({
-          email: user.email,
+          email: normalizedEmail,
           create_user: false,
         }),
       });
@@ -111,8 +123,21 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
 
   const code = digits.join('');
 
+  const applyPastedCode = (raw: string) => {
+    const cleaned = normalizeDigits(raw);
+    if (!cleaned) return;
+    const chars = cleaned.slice(0, OTP_LENGTH).split('');
+    const next = Array(OTP_LENGTH).fill('');
+    chars.forEach((ch, idx) => {
+      next[idx] = ch;
+    });
+    setDigits(next);
+    const focusIdx = Math.min(chars.length, OTP_LENGTH - 1);
+    inputRefs.current[focusIdx]?.focus();
+  };
+
   const handleDigitChange = (index: number, raw: string) => {
-    const cleaned = raw.replace(/\D/g, '');
+    const cleaned = normalizeDigits(raw);
     if (!cleaned) {
       const next = [...digits];
       next[index] = '';
@@ -120,25 +145,26 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
       return;
     }
 
-    // Handle paste of full 6-digit code
-    if (cleaned.length > 1) {
-      const pasted = cleaned.slice(0, 6).split('');
-      const next = ['', '', '', '', '', ''];
-      pasted.forEach((ch, idx) => {
-        next[idx] = ch;
-      });
-      setDigits(next);
-      const focusIdx = Math.min(pasted.length, 5);
-      inputRefs.current[focusIdx]?.focus();
+    // If user pasted or autofilled multiple digits (3+), fill from index 0
+    if (cleaned.length >= 3) {
+      applyPastedCode(cleaned);
       return;
     }
 
+    // If box already had a digit and user typed a replacement digit, keep the newly typed one
+    const singleDigit = cleaned.slice(-1);
     const next = [...digits];
-    next[index] = cleaned;
+    next[index] = singleDigit;
     setDigits(next);
-    if (index < 5) {
+    if (index < OTP_LENGTH - 1) {
       inputRefs.current[index + 1]?.focus();
     }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const text = e.clipboardData?.getData('text') || '';
+    applyPastedCode(text);
   };
 
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -149,12 +175,12 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (code.length !== 6) {
+    if (code.length !== OTP_LENGTH) {
       setErrorMsg(
         t(
-          'Please enter the 6-digit code sent to your email.',
-          'يرجى إدخال رمز التحقق المكوّن من 6 أرقام.',
-          'Veuillez saisir le code à 6 chiffres.'
+          'Please enter the 8-digit code sent to your email.',
+          'يرجى إدخال رمز التحقق المكوّن من 8 أرقام.',
+          'Veuillez saisir le code à 8 chiffres.'
         )
       );
       return;
@@ -165,35 +191,40 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
       const verifyWithType = async (type: 'email' | 'magiclink') => {
         const resp = await fetch(`${supabaseUrl}/auth/v1/verify`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: supabaseAnonKey,
-          },
+          headers: authHeaders,
           body: JSON.stringify({
-            email: user.email,
+            email: normalizedEmail,
             token: code,
             type,
           }),
         });
         const body = await resp.json().catch(() => ({}));
-        return { ok: resp.ok, body };
+        return { ok: resp.ok, status: resp.status, body };
       };
 
-      let result = await verifyWithType('email');
+      const firstResult = await verifyWithType('email');
+      let result = firstResult;
       if (!result.ok) {
         result = await verifyWithType('magiclink');
       }
       if (!result.ok) {
         const errText =
+          firstResult.body?.msg ||
+          firstResult.body?.error_description ||
+          firstResult.body?.message ||
           result.body?.msg ||
           result.body?.error_description ||
           result.body?.message ||
-          'Token has expired or is invalid';
+          t(
+            'Token has expired or is invalid',
+            'الرمز غير صحيح أو منتهي الصلاحية. تأكد من إدخال الأرقام الثمانية كاملة.',
+            'Le code est invalide ou expiré.'
+          );
         throw new Error(errText);
       }
 
-      const verifiedEmail = String(result.body?.user?.email || '').toLowerCase();
-      if (verifiedEmail && verifiedEmail !== user.email.toLowerCase()) {
+      const verifiedEmail = String(result.body?.user?.email || '').trim().toLowerCase();
+      if (verifiedEmail && verifiedEmail !== normalizedEmail) {
         throw new Error('Verified account mismatch.');
       }
 
@@ -223,7 +254,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             'radial-gradient(125% 75% at 80% 10%, #2563EB 0%, #1746A2 42%, #0C2358 76%, #091747 100%)',
         }}
       >
-        {/* Top Open Ambient Area — Larger High-Contrast Reversed Teach Me Logo */}
+        {/* Top Open Ambient Area — Enlarged Reversed Teach Me Logo */}
         <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-10">
           <img
             src="/brand/teach-me-horizontal-reversed.svg"
@@ -233,109 +264,113 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         </div>
 
         {/* Flush Mobile App Bottom Sheet — Option B Tokens + Borderless Phosphor Regular Icon */}
-        <div className="w-full tm-surface rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-6 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+        <div className="w-full tm-surface rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
           {/* Top Centered Sheet Handle */}
           <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7" />
 
-          {/* Clean Borderless Phosphor Regular Icon (Zero Box Behind Icon) */}
+          {/* Clean Borderless Phosphor Regular Icon */}
           <div className="flex justify-center mb-4">
             <EnvelopeSimpleOpen size={38} weight="regular" className="tm-brand-text" />
           </div>
 
-        {/* Two-Tone Centered Title */}
-        <div className="text-center space-y-2 mb-6">
-          <h1 className="text-[23px] font-extrabold tm-ink leading-tight">
-            {language === 'ar' ? (
-              <>
-                تحقق من <span className="tm-brand-text">بريدك الإلكتروني</span>
-              </>
-            ) : language === 'fr' ? (
-              <>
-                Vérifiez votre <span className="tm-brand-text">e-mail</span>
-              </>
-            ) : (
-              <>
-                Check your <span className="tm-brand-text">email</span>
-              </>
-            )}
-          </h1>
-          <p className="text-[13px] tm-ink-muted leading-relaxed">
-            {sending && !sentOnce
-              ? t('Sending verification code to:', 'جاري إرسال رمز التحقق إلى:', 'Envoi du code à :')
-              : t('We sent a 6-digit code to:', 'أرسلنا رمز تحقق من 6 أرقام إلى:', 'Nous avons envoyé un code à 6 chiffres à :')}
-            <span dir="ltr" className="block font-bold tm-ink mt-1">
-              {user.email}
-            </span>
-          </p>
-        </div>
-
-        {errorMsg && (
-          <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
-            <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
-            <span className="leading-relaxed">{errorMsg}</span>
-          </div>
-        )}
-
-        {/* 6-Digit OTP Input + Primary Pill CTA */}
-        <form onSubmit={handleVerify} className="space-y-5">
-          <div dir="ltr" className="grid grid-cols-6 gap-2">
-            {digits.map((digit, idx) => (
-              <input
-                key={idx}
-                ref={(el) => {
-                  inputRefs.current[idx] = el;
-                }}
-                type="text"
-                inputMode="numeric"
-                autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                maxLength={6}
-                value={digit}
-                onChange={(e) => handleDigitChange(idx, e.target.value)}
-                onKeyDown={(e) => handleKeyDown(idx, e)}
-                aria-label={`Digit ${idx + 1}`}
-                className="h-13 w-full rounded-2xl tm-surface-subtle border tm-border text-center text-[20px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums"
-              />
-            ))}
+          {/* Two-Tone Centered Title */}
+          <div className="text-center space-y-2 mb-6">
+            <h1 className="text-[23px] font-extrabold tm-ink leading-tight">
+              {language === 'ar' ? (
+                <>
+                  تحقق من <span className="tm-brand-text">بريدك الإلكتروني</span>
+                </>
+              ) : language === 'fr' ? (
+                <>
+                  Vérifiez votre <span className="tm-brand-text">e-mail</span>
+                </>
+              ) : (
+                <>
+                  Check your <span className="tm-brand-text">email</span>
+                </>
+              )}
+            </h1>
+            <p className="text-[13px] tm-ink-muted leading-relaxed">
+              {sending && !sentOnce
+                ? t('Sending verification code to:', 'جاري إرسال رمز التحقق إلى:', 'Envoi du code à :')
+                : t(
+                    'We sent an 8-digit code to:',
+                    'أرسلنا رمز تحقق من 8 أرقام إلى:',
+                    'Nous avons envoyé un code à 8 chiffres à :'
+                  )}
+              <span dir="ltr" className="block font-bold tm-ink mt-1">
+                {normalizedEmail}
+              </span>
+            </p>
           </div>
 
-          <button
-            type="submit"
-            disabled={verifying || code.length !== 6}
-            className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {verifying ? (
-              <CircleNotch size={20} className="animate-spin" />
-            ) : (
-              <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
-            )}
-          </button>
-        </form>
+          {errorMsg && (
+            <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
+              <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{errorMsg}</span>
+            </div>
+          )}
 
-        {/* Resend Email + Subtle Sign Out */}
-        <div className="mt-5 flex flex-col items-center gap-3">
-          <button
-            type="button"
-            disabled={sending || cooldown > 0}
-            onClick={sendEmailCode}
-            className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 transition-opacity py-1"
-          >
-            {sending
-              ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
-              : cooldown > 0
-              ? t(`Resend email (${cooldown}s)`, `إعادة إرسال الرمز (${cooldown}ث)`, `Renvoyer (${cooldown}s)`)
-              : t('Resend email', 'إعادة إرسال الرمز', 'Renvoyer l\'e-mail')}
-          </button>
+          {/* 8-Digit OTP Input + Primary Pill CTA */}
+          <form onSubmit={handleVerify} className="space-y-5">
+            <div dir="ltr" className="grid grid-cols-8 gap-1.5">
+              {digits.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => {
+                    inputRefs.current[idx] = el;
+                  }}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                  value={digit}
+                  onChange={(e) => handleDigitChange(idx, e.target.value)}
+                  onPaste={handlePaste}
+                  onKeyDown={(e) => handleKeyDown(idx, e)}
+                  aria-label={`Digit ${idx + 1}`}
+                  className="h-12 w-full rounded-xl tm-surface-subtle border tm-border text-center text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
+                />
+              ))}
+            </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 transition-colors py-1"
-          >
-            <SignOut size={14} weight="regular" />
-            <span>{t('Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>
-          </button>
+            <button
+              type="submit"
+              disabled={verifying || code.length !== OTP_LENGTH}
+              className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {verifying ? (
+                <CircleNotch size={20} className="animate-spin" />
+              ) : (
+                <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
+              )}
+            </button>
+          </form>
+
+          {/* Resend Email + Subtle Sign Out */}
+          <div className="mt-5 flex flex-col items-center gap-3">
+            <button
+              type="button"
+              disabled={sending || cooldown > 0}
+              onClick={sendEmailCode}
+              className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 transition-opacity py-1"
+            >
+              {sending
+                ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
+                : cooldown > 0
+                ? t(`Resend email (${cooldown}s)`, `إعادة إرسال الرمز (${cooldown}ث)`, `Renvoyer (${cooldown}s)`)
+                : t('Resend email', 'إعادة إرسال الرمز', 'Renvoyer l\'e-mail')}
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 transition-colors py-1"
+            >
+              <SignOut size={14} weight="regular" />
+              <span>{t('Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>
+            </button>
+          </div>
         </div>
-      </div>
       </div>
     </div>
   );
