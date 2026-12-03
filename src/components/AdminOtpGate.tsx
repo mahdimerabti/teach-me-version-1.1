@@ -150,13 +150,22 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     setVerifying(true);
     setErrorMsg(null);
     try {
-      const { error } = await supabase.auth.verifyOtp({
+      let { error } = await supabase.auth.verifyOtp({
         email: user.email,
         token: code,
         type: 'email',
       });
+      if (error) {
+        const retry = await supabase.auth.verifyOtp({
+          email: user.email,
+          token: code,
+          type: 'magiclink',
+        });
+        error = retry.error;
+      }
       if (error) throw error;
       sessionStorage.setItem(ADMIN_OTP_SESSION_KEY, user.id);
+      sessionStorage.removeItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
       onVerified();
     } catch (err: any) {
       setErrorMsg(
