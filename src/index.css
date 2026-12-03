@@ -118,13 +118,65 @@ body.theme-dark {
   will-change: transform;
 }
 
+/* Fluid Welcome Language Picker (GPU transform + opacity only, origin-top-right, 180ms --tm-ease-out) */
+.tm-lang-trigger {
+  transition: transform 120ms var(--tm-ease-out), background-color 150ms ease;
+}
+.tm-lang-trigger:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tm-lang-trigger:hover {
+    background-color: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.tm-lang-caret {
+  transition: transform 180ms var(--tm-ease-out);
+}
+.tm-lang-caret[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.tm-lang-menu {
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: transform 180ms var(--tm-ease-out), opacity 160ms var(--tm-ease-out);
+  will-change: transform, opacity;
+}
+.tm-lang-menu[data-open="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+
+.tm-lang-option {
+  transition: transform 120ms var(--tm-ease-out), background-color 140ms ease;
+}
+.tm-lang-option:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tm-lang-option:hover {
+    background-color: #E6F0FF;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tm-card-interactive,
-  .tm-nav-pill-slider {
+  .tm-nav-pill-slider,
+  .tm-lang-trigger,
+  .tm-lang-caret,
+  .tm-lang-menu,
+  .tm-lang-option {
     transition: none !important;
   }
   .tm-card-interactive:hover,
-  .tm-card-interactive:active {
+  .tm-card-interactive:active,
+  .tm-lang-trigger:active,
+  .tm-lang-option:active {
     transform: none !important;
   }
 }

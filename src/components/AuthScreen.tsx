@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { makeT } from '../i18n';
-import { CircleNotch, CheckCircle, Warning } from '@phosphor-icons/react';
+import { CircleNotch, CheckCircle, Warning, Globe, CaretDown, Check } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { isAndroidNative, performAndroidGoogleSignIn, getSafeRedirectUrl, checkGoogleProviderEnabled } from '../lib/androidAuth';
 import { validatePasswordStrength } from '../lib/security';
@@ -25,10 +25,32 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langPickerRef = useRef<HTMLDivElement>(null);
   const failedAttemptsRef = useRef<number>(0);
   const lockoutUntilRef = useRef<number>(0);
 
   const t = makeT(language);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (langPickerRef.current && !langPickerRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langMenuOpen]);
 
   useEffect(() => {
     if (initialBanner?.message) {
@@ -458,7 +480,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     }
   };
 
-  const langIdx = language === 'ar' ? 0 : language === 'en' ? 1 : 2;
   const switchMode = (next: AuthMode, fromBack = false) => {
     if (!fromBack && next !== 'welcome' && next !== mode) {
       pushBackHistoryState(`auth-${next}`);
@@ -504,30 +525,68 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
         <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
 
-        {/* Centered Top Glass Language Switcher (ONLY on Welcome Screen) */}
-        <div className="relative z-[6] pt-[max(1.25rem,env(safe-area-inset-top))] px-6 flex justify-center">
-          <div
-            dir="ltr"
-            role="group"
-            aria-label={t('Language', 'اللغة', 'Langue')}
-            className="relative inline-grid grid-cols-3 p-[3px] rounded-full bg-white/20 border border-white/40 backdrop-blur-md w-[172px] h-[36px]"
-          >
+        {/* Top-Right Compact Animated Language Picker (Synced with Phone Safe Area, Physical Far-Right) */}
+        <div dir="ltr" className="relative z-[20] pt-[max(1rem,env(safe-area-inset-top))] px-5 flex justify-end">
+          <div ref={langPickerRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setLangMenuOpen((open) => !open)}
+              aria-haspopup="listbox"
+              aria-expanded={langMenuOpen}
+              aria-label={t('Language', 'اللغة', 'Langue')}
+              className="tm-lang-trigger h-10 px-3.5 rounded-full bg-white/18 border border-white/35 backdrop-blur-md text-white inline-flex items-center gap-2 shadow-[0_6px_18px_rgba(9,23,71,0.14)] select-none"
+            >
+              <Globe size={17} weight="regular" className="shrink-0 text-white" />
+              <span className="text-xs font-bold tracking-wide leading-none">{language.toUpperCase()}</span>
+              <CaretDown
+                size={13}
+                weight="bold"
+                data-open={langMenuOpen}
+                className="tm-lang-caret shrink-0 text-white/90"
+              />
+            </button>
+
             <div
-              className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-white shadow-[0_2px_6px_rgba(15,23,42,0.14)] transition-transform duration-200 ease-out pointer-events-none"
-              style={{ transform: `translateX(${langIdx * 100}%)` }}
-            />
-            {(['ar', 'en', 'fr'] as const).map(l => (
-              <button
-                key={l}
-                type="button"
-                onClick={() => onChangeLanguage(l)}
-                aria-pressed={language === l}
-                className={`relative z-[1] rounded-full text-xs font-bold transition-colors duration-150 select-none ${language === l ? 'text-[#2563EB]' : 'text-white/90 hover:text-white'
-                  }`}
-              >
-                {l.toUpperCase()}
-              </button>
-            ))}
+              role="listbox"
+              aria-label={t('Select language', 'اختر اللغة', 'Choisir la langue')}
+              aria-hidden={!langMenuOpen}
+              data-open={langMenuOpen}
+              className="tm-lang-menu absolute right-0 top-[calc(100%+8px)] w-[162px] rounded-[20px] bg-white/96 backdrop-blur-xl border border-[#091747]/10 shadow-[0_16px_38px_rgba(9,23,71,0.20)] p-1.5"
+            >
+              {(
+                [
+                  { code: 'ar', native: 'العربية' },
+                  { code: 'en', native: 'English' },
+                  { code: 'fr', native: 'Français' },
+                ] as const
+              ).map((item) => {
+                const isSelected = language === item.code;
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={langMenuOpen ? 0 : -1}
+                    onClick={() => {
+                      onChangeLanguage(item.code);
+                      setLangMenuOpen(false);
+                    }}
+                    className={`tm-lang-option w-full h-10 px-3 rounded-[14px] flex items-center justify-between gap-2 text-xs font-bold select-none ${
+                      isSelected ? 'bg-[#E6F0FF] text-[#2563EB]' : 'text-[#091747]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10.5px] font-extrabold opacity-65 w-5 text-left">
+                        {item.code.toUpperCase()}
+                      </span>
+                      <span className="truncate">{item.native}</span>
+                    </span>
+                    {isSelected && <Check size={15} weight="bold" className="text-[#2563EB] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
