@@ -285,7 +285,7 @@ export default function App() {
         authLog('Awaiting supabase.auth.getSession() (allows detectSessionInUrl PKCE exchange to finish)...');
         let { data: { session }, error: sessionError } = await Promise.race([
           supabase.auth.getSession(),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AUTH_SESSION_TIMEOUT')), 1800))
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AUTH_SESSION_TIMEOUT')), 5000))
         ]);
         if (sessionError) {
           authLog(`getSession notice: ${sessionError.message}`);
@@ -359,7 +359,7 @@ export default function App() {
       authUser.email?.split('@')[0] ||
       'User';
 
-    const fastFetch = <T,>(p: PromiseLike<T>, ms = 2000): Promise<T> => {
+    const fastFetch = <T,>(p: PromiseLike<T>, ms = 6000): Promise<T> => {
       return Promise.race([
         Promise.resolve(p),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), ms))
@@ -370,7 +370,7 @@ export default function App() {
     let tutorRow: any = null;
 
     try {
-      const [{ data: profData, error: profErr }, { data: tutData }] = await Promise.all([
+      const [{ data: profData, error: profErr }, { data: tutData }, { data: isAdminRpc }] = await Promise.all([
         fastFetch(
           supabase
             .from('profiles')
@@ -384,7 +384,10 @@ export default function App() {
             .select('*')
             .eq('user_id', authUser.id)
             .maybeSingle()
-        ).catch(() => ({ data: null } as any))
+        ).catch(() => ({ data: null } as any)),
+        fastFetch(
+          supabase.rpc('is_admin')
+        ).catch(() => ({ data: false } as any))
       ]);
       if (profErr) {
         authLog(`Profile query notice: ${profErr?.message || profErr}`);
@@ -392,9 +395,14 @@ export default function App() {
       profile = profData;
       tutorRow = tutData;
 
-      // Determine authoritative role strictly from server profile / tutor records (never client email matching)
+      // Determine authoritative role strictly from server profile / is_admin() RPC / app_metadata / tutor records
+      const isServerAdmin =
+        profile?.role === 'admin' ||
+        isAdminRpc === true ||
+        authUser.app_metadata?.role === 'admin';
+
       let resolvedRole: 'student' | 'tutor' | 'admin';
-      if (profile?.role === 'admin') {
+      if (isServerAdmin) {
         resolvedRole = 'admin';
       } else if (tutorRow?.id || profile?.role === 'tutor') {
         resolvedRole = 'tutor';
@@ -404,8 +412,8 @@ export default function App() {
         resolvedRole = 'student';
       }
 
-      // Ensure profiles row exists (never hang on upsert — bounded by fastFetch)
-      if (!profile || (pendingRole === 'tutor' && profile.role === 'student' && !tutorRow?.id)) {
+      // Ensure profiles row exists — NEVER overwrite an existing row if the profile SELECT errored/timed out
+      if ((!profErr && !profile) || (pendingRole === 'tutor' && profile?.role === 'student' && !tutorRow?.id)) {
         try {
           await fastFetch(
             supabase.from('profiles').upsert(
