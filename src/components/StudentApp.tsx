@@ -1457,39 +1457,41 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                         {/* Timeline Card */}
                         {isFeatured ? (
-                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.28)] text-start">
+                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.24)] text-start">
                             <div className="flex items-baseline justify-between gap-2">
                               <p className="font-bold text-[15.5px] leading-snug truncate">{s.subject}</p>
                               <span className="text-xs text-white/85 font-semibold shrink-0 tabular-nums">
                                 {fmtClock(language, s.startTime)}
                               </span>
                             </div>
-                            <p className="text-xs text-white/85 mt-1 truncate">
-                              {s.tutorName} · {s.date}
-                            </p>
-                            <div className="mt-3.5 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <img
-                                  src={matchedTutor?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`}
-                                  alt={s.tutorName}
-                                  className="w-8 h-8 rounded-full object-cover border-2 border-white/30 shrink-0"
-                                />
-                                <span className="text-[11px] font-semibold text-white/90 truncate">
-                                  {s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming session', 'حصة قادمة', 'À venir')}
-                                </span>
+                            <div className="mt-2.5 flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={matchedTutor?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`}
+                                alt={s.tutorName}
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`;
+                                }}
+                                className="w-8 h-8 rounded-full object-cover border-2 border-white/30 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-white truncate">{s.tutorName}</p>
+                                <p className="text-[11px] text-white/80 tabular-nums truncate">
+                                  {s.date} · {s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming', 'حصة قادمة', 'À venir')}
+                                </p>
                               </div>
-                              <div className="shrink-0">
-                                <JoinSessionButton
-                                  session={s}
-                                  language={language}
-                                  onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
-                                  onJoin={(roomId) => {
-                                    setLiveRoomId(roomId);
-                                    setActiveNav('home');
-                                    setScreen('meeting');
-                                  }}
-                                />
-                              </div>
+                            </div>
+                            <div className="mt-3.5">
+                              <JoinSessionButton
+                                session={s}
+                                language={language}
+                                variant="on-brand"
+                                onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
+                                onJoin={(roomId) => {
+                                  setLiveRoomId(roomId);
+                                  setActiveNav('home');
+                                  setScreen('meeting');
+                                }}
+                              />
                             </div>
                           </div>
                         ) : (

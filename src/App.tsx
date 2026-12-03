@@ -82,6 +82,24 @@ export default function App() {
     document.documentElement.lang = language;
   }, [language]);
 
+  // Sync native Android status/nav bar icon contrast with current screen & Dark Mode
+  useEffect(() => {
+    const syncSystemBars = () => {
+      const plugins = (window as any).Capacitor?.Plugins;
+      if (!plugins) return;
+      const isDarkSurface =
+        appState === 'admin-verify' || document.body.classList.contains('theme-dark');
+      const style = isDarkSurface ? 'DARK' : 'LIGHT';
+      plugins.SystemBars?.setStyle?.({ style }).catch?.(() => {});
+      plugins.StatusBar?.setStyle?.({ style }).catch?.(() => {});
+    };
+
+    syncSystemBars();
+    const observer = new MutationObserver(syncSystemBars);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [appState]);
+
   // Global Android edge-swipe / hardware back button & browser popstate handler
   useEffect(() => {
     let backListener: { remove: () => Promise<void> } | null = null;

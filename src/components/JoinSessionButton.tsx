@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
+import { VideoCamera } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
-import { Video } from 'lucide-react';
 import { joinLiveSessionRemote } from '../lib/api';
 import { parseTimeToMinutes, type BookedSession } from '../lib/bookingsStore';
 import { claimFreeTrialCredits, fetchBalanceAndHistory } from '../lib/credits';
@@ -13,9 +13,16 @@ type Props = {
   language: 'en' | 'ar' | 'fr';
   onNeedCredits: () => void;
   onJoin: (roomId: string) => void;
+  variant?: 'default' | 'on-brand';
 };
 
-export default function JoinSessionButton({ session, language, onNeedCredits, onJoin }: Props) {
+export default function JoinSessionButton({
+  session,
+  language,
+  onNeedCredits,
+  onJoin,
+  variant = 'default',
+}: Props) {
   const t = makeT(language);
   const [now, setNow] = useState(() => Date.now());
   const [joining, setJoining] = useState(false);
@@ -56,7 +63,13 @@ export default function JoinSessionButton({ session, language, onNeedCredits, on
         onJoin(fallbackRoom);
         return;
       } else if (res?.error) {
-        alert(t(`Error joining session: ${res.error}`, `خطأ في الانضمام للحصة: ${res.error}`, `Erreur de connexion à la session : ${res.error}`));
+        alert(
+          t(
+            `Error joining session: ${res.error}`,
+            `خطأ في الانضمام للحصة: ${res.error}`,
+            `Erreur de connexion à la session : ${res.error}`
+          )
+        );
         return;
       }
 
@@ -73,8 +86,14 @@ export default function JoinSessionButton({ session, language, onNeedCredits, on
 
   if (now > endMs) {
     return (
-      <div className="mt-3 w-full py-2.5 rounded-xl bg-gray-100 text-gray-400 text-xs font-semibold text-center">
-        {t('Session ended', 'انتهت الحصة')}
+      <div
+        className={`w-full h-10 px-4 rounded-full text-xs font-semibold flex items-center justify-center ${
+          variant === 'on-brand'
+            ? 'bg-white/15 text-white/80'
+            : 'tm-surface-subtle tm-ink-muted border tm-border'
+        }`}
+      >
+        {t('Session ended', 'انتهت الحصة', 'Session terminée')}
       </div>
     );
   }
@@ -82,32 +101,33 @@ export default function JoinSessionButton({ session, language, onNeedCredits, on
   const isLive = session.status === 'live';
   const isFuture = now < opensMs && !isLive;
 
+  const buttonClasses =
+    variant === 'on-brand'
+      ? isLive
+        ? 'bg-white hover:bg-blue-50 text-[#091747]'
+        : 'bg-white hover:bg-blue-50 text-[#2563EB]'
+      : isLive
+      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+      : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white';
+
   return (
-    <div className="mt-3 space-y-1.5">
-      <button
-        onClick={handleJoin}
-        disabled={joining}
-        className={`w-full py-2.5 rounded-xl text-white text-sm font-bold shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 ${
-          isLive
-            ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
-            : isFuture
-            ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'
-            : 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-200'
-        }`}
-      >
-        {isLive && (
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white" />
-          </span>
-        )}
-        <Video className="w-4 h-4" />
+    <button
+      type="button"
+      onClick={handleJoin}
+      disabled={joining}
+      className={`w-full h-10 px-4 rounded-full text-xs font-bold transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 select-none ${buttonClasses}`}
+    >
+      {isLive && (
+        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+      )}
+      <VideoCamera size={16} weight={isLive ? 'fill' : 'regular'} className="shrink-0" />
+      <span className="truncate">
         {isLive
-          ? t('Join Live Lesson NOW (1 Free Trial Credit)', 'انضم للحصة المباشرة الآن (رصيد تجريبي)', 'Rejoindre le cours en direct')
+          ? t('Join Live Lesson', 'انضم للحصة المباشرة الآن', 'Rejoindre en direct')
           : isFuture
-          ? t('Enter the classroom early', 'الدخول المبكر إلى الحصة', 'Entrer en avance dans la classe')
-          : t('Join Live Session', 'انضم للحصة المباشرة', 'Rejoindre la session en direct')}
-      </button>
-    </div>
+          ? t('Enter Classroom Early', 'الدخول المبكر للحصة', 'Entrer en avance')
+          : t('Join Live Session', 'انضم للحصة المباشرة', 'Rejoindre la session')}
+      </span>
+    </button>
   );
 }
