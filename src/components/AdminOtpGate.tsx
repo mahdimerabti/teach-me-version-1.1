@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  EnvelopeSimple,
+  EnvelopeSimpleOpen,
   CircleNotch,
   WarningCircle,
   SignOut,
@@ -151,31 +151,32 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   };
 
   return (
-    <div
-      className="min-h-[100dvh] w-full flex flex-col justify-between relative overflow-hidden select-none"
-      style={{
-        background:
-          'radial-gradient(120% 80% at 85% 18%, #38BDF8 0%, #2563EB 44%, #1E3A8A 78%, #091747 100%)',
-      }}
-    >
-      {/* Top Open Ambient Area — Official Reversed Logo with Generous Negative Space */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-8">
-        <img
-          src="/brand/teach-me-horizontal-reversed.svg"
-          alt="Teach Me"
-          className="h-9 w-auto block drop-shadow-[0_6px_20px_rgba(9,23,71,0.28)]"
-        />
-      </div>
-
-      {/* Bottom Sheet Card — Matches Reference Layout 99% using Teach Me Option B Tokens */}
-      <div className="w-full max-w-[460px] mx-auto tm-surface rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.28)] px-6 pt-3.5 pb-[max(2rem,env(safe-area-inset-bottom))]">
-        {/* Top Centered Sheet Handle */}
-        <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7" />
-
-        {/* Centered Minimal Mail Icon Badge */}
-        <div className="w-13 h-13 rounded-2xl tm-surface-subtle border tm-border flex items-center justify-center mx-auto mb-5">
-          <EnvelopeSimple size={24} weight="fill" className="tm-brand-text" />
+    <div className="min-h-[100dvh] w-full tm-canvas flex justify-center">
+      <div
+        className="min-h-[100dvh] w-full tm-app-shell flex flex-col justify-between relative overflow-hidden select-none"
+        style={{
+          background:
+            'radial-gradient(125% 75% at 80% 10%, #2563EB 0%, #1746A2 42%, #0C2358 76%, #091747 100%)',
+        }}
+      >
+        {/* Top Open Ambient Area — Larger High-Contrast Reversed Teach Me Logo */}
+        <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-10">
+          <img
+            src="/brand/teach-me-horizontal-reversed.svg"
+            alt="Teach Me"
+            className="h-12 w-auto block drop-shadow-[0_8px_24px_rgba(9,23,71,0.35)]"
+          />
         </div>
+
+        {/* Flush Mobile App Bottom Sheet — Option B Tokens + Borderless Phosphor Regular Icon */}
+        <div className="w-full tm-surface rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-6 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+          {/* Top Centered Sheet Handle */}
+          <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7" />
+
+          {/* Clean Borderless Phosphor Regular Icon (Zero Box Behind Icon) */}
+          <div className="flex justify-center mb-4">
+            <EnvelopeSimpleOpen size={38} weight="regular" className="tm-brand-text" />
+          </div>
 
         {/* Two-Tone Centered Title */}
         <div className="text-center space-y-2 mb-6">
@@ -270,6 +271,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             <span>{t('Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>
           </button>
         </div>
+      </div>
       </div>
     </div>
   );
