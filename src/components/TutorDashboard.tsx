@@ -1993,38 +1993,57 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
             <div className="space-y-4">
               <div className="tm-surface-subtle p-4 rounded-2xl space-y-3 border tm-border">
                 <p className="text-xs font-bold tm-ink">{t('Add Available Slot', 'إضافة موعد متاح', 'Ajouter un créneau')}</p>
-                <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={newSlotDay}
-                    onChange={e => setNewSlotDay(e.target.value)}
-                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs font-semibold tm-ink focus:border-[#2563EB] focus:outline-none"
-                  >
-                    {[
-                      { val: 'Sunday', ar: 'الأحد', fr: 'Dimanche' },
-                      { val: 'Monday', ar: 'الإثنين', fr: 'Lundi' },
-                      { val: 'Tuesday', ar: 'الثلاثاء', fr: 'Mardi' },
-                      { val: 'Wednesday', ar: 'الأربعاء', fr: 'Mercredi' },
-                      { val: 'Thursday', ar: 'الخميس', fr: 'Jeudi' },
-                      { val: 'Friday', ar: 'الجمعة', fr: 'Vendredi' },
-                      { val: 'Saturday', ar: 'السبت', fr: 'Samedi' },
-                    ].map(d => (
-                      <option key={d.val} value={d.val}>
-                        {language === 'ar' ? d.ar : language === 'fr' ? d.fr : d.val}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="time"
-                    value={newSlotStart}
-                    onChange={e => setNewSlotStart(e.target.value)}
-                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
-                  />
-                  <input
-                    type="time"
-                    value={newSlotEnd}
-                    onChange={e => setNewSlotEnd(e.target.value)}
-                    className="h-10 px-2 tm-surface border tm-border rounded-xl text-xs tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
-                  />
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold tm-ink-muted mb-1">
+                      {t('Day', 'اليوم', 'Jour')}
+                    </label>
+                    <select
+                      value={newSlotDay}
+                      onChange={e => setNewSlotDay(e.target.value)}
+                      className="w-full h-11 px-3.5 tm-surface border tm-border rounded-xl text-sm font-semibold tm-ink focus:border-[#2563EB] focus:outline-none"
+                    >
+                      {[
+                        { val: 'Sunday', ar: 'الأحد', fr: 'Dimanche' },
+                        { val: 'Monday', ar: 'الإثنين', fr: 'Lundi' },
+                        { val: 'Tuesday', ar: 'الثلاثاء', fr: 'Mardi' },
+                        { val: 'Wednesday', ar: 'الأربعاء', fr: 'Mercredi' },
+                        { val: 'Thursday', ar: 'الخميس', fr: 'Jeudi' },
+                        { val: 'Friday', ar: 'الجمعة', fr: 'Vendredi' },
+                        { val: 'Saturday', ar: 'السبت', fr: 'Samedi' },
+                      ].map(d => (
+                        <option key={d.val} value={d.val}>
+                          {language === 'ar' ? d.ar : language === 'fr' ? d.fr : d.val}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="min-w-0">
+                      <label className="block text-[11px] font-semibold tm-ink-muted mb-1">
+                        {t('From', 'من', 'De')}
+                      </label>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        value={newSlotStart}
+                        onChange={e => setNewSlotStart(e.target.value)}
+                        className="w-full min-w-0 h-11 px-2.5 tm-surface border tm-border rounded-xl text-sm font-semibold tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-[11px] font-semibold tm-ink-muted mb-1">
+                        {t('To', 'إلى', 'À')}
+                      </label>
+                      <input
+                        type="time"
+                        dir="ltr"
+                        value={newSlotEnd}
+                        onChange={e => setNewSlotEnd(e.target.value)}
+                        className="w-full min-w-0 h-11 px-2.5 tm-surface border tm-border rounded-xl text-sm font-semibold tm-ink tabular-nums focus:border-[#2563EB] focus:outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"

@@ -1875,9 +1875,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
 
-      {/* Clean Sticky Header — Official Teach Me Logo (Auto Light/Dark Swap) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sticky top-0 z-20">
-        <div className="flex items-center justify-between gap-2">
+      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+        <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
@@ -1885,29 +1885,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               className="h-7 w-auto block"
             />
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
-              onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
-              className="h-9 px-2.5 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 text-xs font-bold tm-brand-text select-none"
-              aria-label={t('Change language', 'تغيير اللغة', 'Changer de langue')}
-            >
-              {language.toUpperCase()}
-            </button>
-            <button
-              onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
-              className="w-10 h-10 rounded-full hover:bg-[var(--tm-surface-subtle)] active:scale-95 transition-transform duration-150 flex items-center justify-center"
-              aria-label={t('Toggle theme', 'تبديل المظهر', 'Changer de thème')}
-            >
-              {themeMode === 'light'
-                ? <PhMoonStars size={20} weight="regular" className="tm-ink-muted" />
-                : <PhSunDim size={20} weight="regular" className="text-amber-400" />}
-            </button>
-            <button
+              type="button"
               onClick={() => setShowNotifications(true)}
-              className="relative w-10 h-10 rounded-full hover:bg-[var(--tm-surface-subtle)] active:scale-95 transition-transform duration-150 flex items-center justify-center"
-              aria-label="Notifications"
+              className="relative w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center"
+              aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
             >
-              <PhBell size={20} weight="regular" className="tm-ink-muted" />
+              <PhBell size={20} weight="regular" className="tm-ink" />
               {unreadNotifCount > 0 && (
                 <span className="absolute top-1.5 end-1.5 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9.5px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
                   {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
@@ -1915,9 +1900,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               )}
             </button>
             <button
+              type="button"
               onClick={() => switchTab('profile')}
               aria-label={t('Profile', 'الملف', 'Profil')}
-              className="ms-1 w-9 h-9 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none"
+              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
             >
               {studentName.charAt(0).toUpperCase()}
             </button>
