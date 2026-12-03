@@ -16,6 +16,8 @@ interface AdminOtpGateProps {
 }
 
 export const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
+const ADMIN_OTP_SENT_AT_KEY = 'tm_admin_otp_sent_at_';
+const OTP_COOLDOWN_MS = 60_000;
 
 export default function AdminOtpGate({ user, language, onVerified, onLogout }: AdminOtpGateProps) {
   const t = makeT(language);
@@ -23,15 +25,25 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
+  const [cooldown, setCooldown] = useState(() => {
+    const raw = sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
+    if (!raw) return 0;
+    const rem = Math.ceil((Number(raw) + OTP_COOLDOWN_MS - Date.now()) / 1000);
+    return rem > 0 ? rem : 0;
+  });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [sentOnce, setSentOnce] = useState(false);
+  const [sentOnce, setSentOnce] = useState(() => Boolean(sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`)));
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const hasAutoSentRef = useRef(false);
 
   const sendEmailCode = async () => {
-    if (sending || cooldown > 0) return;
+    const rawSentAt = sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
+    const remainingSec = rawSentAt ? Math.ceil((Number(rawSentAt) + OTP_COOLDOWN_MS - Date.now()) / 1000) : 0;
+    if (sending || remainingSec > 0) {
+      if (remainingSec > 0) setCooldown(remainingSec);
+      return;
+    }
     setSending(true);
     setErrorMsg(null);
     try {
@@ -40,11 +52,21 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         options: { shouldCreateUser: false },
       });
       if (error) throw error;
+      sessionStorage.setItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`, String(Date.now()));
       setSentOnce(true);
       setCooldown(60);
     } catch (err: any) {
+      const msg = String(err?.message || '');
+      const secMatch = msg.match(/after\s+(\d+)\s+seconds/i);
+      if (secMatch) {
+        const waitSec = Math.max(1, Number(secMatch[1]));
+        sessionStorage.setItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`, String(Date.now() - (60 - waitSec) * 1000));
+        setSentOnce(true);
+        setCooldown(waitSec);
+        return;
+      }
       setErrorMsg(
-        err?.message ||
+        msg ||
           t(
             'Could not send verification email. Please try again.',
             'تعذر إرسال رمز التحقق إلى بريدك الإلكتروني. حاول مجدداً.',
