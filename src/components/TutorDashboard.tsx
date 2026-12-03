@@ -34,6 +34,8 @@ import {
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
 import LiveMeetingRoom from './LiveMeetingRoom';
+import VideoUploader from './VideoUploader';
+import TutorVideoIntro from './TutorVideoIntro';
 import { supabase } from '../lib/supabase';
 import { dayToNumber } from './booking/MultiSlotCalendar';
 import { CURRENCY_CODE } from '../lib/config';
@@ -62,7 +64,7 @@ interface TutorDashboardProps {
 
 type Tab = 'home' | 'messages' | 'questions' | 'schedule' | 'profile';
 
-export default function TutorDashboard({ user, profile, onLogout, onEditProfile, language, onChangeLanguage }: TutorDashboardProps) {
+export default function TutorDashboard({ user, profile, onLogout, onEditProfile: _onEditProfile, language, onChangeLanguage }: TutorDashboardProps) {
   const [tab, setTab] = useState<Tab>('home');
   const [selectedScheduleDayIdx, setSelectedScheduleDayIdx] = useState<number>(() => new Date().getDay());
   const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() =>
@@ -106,6 +108,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
   const [newLanguageInput, setNewLanguageInput] = useState('');
   const [editExperienceYears, setEditExperienceYears] = useState<number>(profile?.experienceYears || 0);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string>(profile?.avatarUrl || '');
+  const [tutorVideoUrl, setTutorVideoUrl] = useState<string>(profile?.videoUrl || '');
+  const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
@@ -122,6 +126,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
     if (activeMeetingRoomId) {
       setActiveMeetingRoomId(null);
       supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
+      return true;
+    }
+    if (isVideoModalOpen) {
+      setIsVideoModalOpen(false);
       return true;
     }
     if (isEditingProfileModal) {
@@ -152,6 +160,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
       setEditLanguages(profile.languages || []);
       setEditExperienceYears(profile.experienceYears || 0);
       setEditAvatarUrl(profile.avatarUrl || '');
+      if (profile.videoUrl) setTutorVideoUrl(profile.videoUrl);
     }
   }, [profile]);
 
@@ -446,7 +455,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
     if (!user?.id) return;
     const { data, error } = await supabase
       .from('tutors')
-      .select('id, status, rating, review_count, bio, hourly_rate, category, subjects, languages, experience_years, avatar_url')
+      .select('id, status, rating, review_count, bio, hourly_rate, category, subjects, languages, experience_years, avatar_url, video_url')
       .eq('user_id', user.id)
       .maybeSingle();
 
@@ -469,6 +478,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
       setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
       setEditExperienceYears(Number(data.experience_years || 0));
       setEditAvatarUrl(data.avatar_url || '');
+      setTutorVideoUrl(data.video_url || '');
 
       const [{ data: scheds }, { data: sessData }, { data: qData }] = await Promise.all([
         supabase.from('schedules').select('*').eq('tutor_id', data.id),
@@ -977,32 +987,34 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                 </button>
 
                 <div className="pt-4 border-t tm-border flex items-center justify-between gap-4 text-start">
-                  {profile?.videoUrl ? (
+                  {tutorVideoUrl ? (
                     <>
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <PhCheckCircle size={20} weight="fill" className="text-emerald-500 shrink-0" />
                         <div className="min-w-0">
                           <p className="text-sm font-bold tm-ink">{t('Intro video active', 'الفيديو التعريفي مفعّل', 'Vidéo active')}</p>
-                          <p className="text-xs tm-ink-muted truncate mt-0.5">{profile.videoUrl}</p>
+                          <p className="text-xs tm-ink-muted truncate mt-0.5">
+                            {t('Visible on your student profile (≤ 60s)', 'ظاهر للطلاب في ملفك الشخصي (≤ 60 ثانية)', 'Visible sur votre profil (≤ 60s)')}
+                          </p>
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={onEditProfile}
-                        className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                        onClick={() => setIsVideoModalOpen(true)}
+                        className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
                       >
-                        {t('Update', 'تحديث', 'Modifier')}
+                        {t('Manage', 'إدارة', 'Gérer')}
                       </button>
                     </>
                   ) : (
                     <>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
-                        <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro to attract more students', 'أضف فيديو قصير لجذب المزيد من الطلاب', 'Ajoutez une vidéo pour attirer plus d\'élèves')}</p>
+                        <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصير (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
                       </div>
                       <button
                         type="button"
-                        onClick={onEditProfile}
+                        onClick={() => setIsVideoModalOpen(true)}
                         className="h-9 px-4 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
                       >
                         {t('Add Video', 'إضافة فيديو', 'Ajouter')}
@@ -2093,6 +2105,64 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                 {isSavingSchedule ? '...' : t('Save Schedule', 'حفظ الجدول', 'Enregistrer')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tutor Intro Video Modal (Strict <= 60s, Direct Supabase Storage Upload) */}
+      {isVideoModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)} />
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start">
+            <div className="flex items-center justify-between border-b tm-border pb-3.5">
+              <div>
+                <h3 className="font-extrabold tm-ink text-base">
+                  {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
+                </h3>
+                <p className="text-xs tm-ink-muted mt-0.5">
+                  {t('Shown to students on your profile (max 60s)', 'يظهر للطلاب في صفحتك التعريفية (الحد الأقصى دقيقة)', 'Visible sur votre profil élève (60s max)')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVideoModalOpen(false)}
+                aria-label={t('Close', 'إغلاق', 'Fermer')}
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center shrink-0"
+              >
+                <PhX size={18} weight="regular" />
+              </button>
+            </div>
+
+            {tutorVideoUrl && (
+              <TutorVideoIntro
+                videoUrl={tutorVideoUrl}
+                tutorName={displayName}
+                language={language}
+                hideHeading
+              />
+            )}
+
+            <VideoUploader
+              tutorUserId={user.id}
+              language={language}
+              currentVideoUrl={tutorVideoUrl}
+              onUploaded={async (publicUrl) => {
+                const { error } = await supabase
+                  .from('tutors')
+                  .update({ video_url: publicUrl })
+                  .eq('user_id', user.id);
+                if (error) throw error;
+                setTutorVideoUrl(publicUrl);
+              }}
+              onRemoved={async () => {
+                const { error } = await supabase
+                  .from('tutors')
+                  .update({ video_url: null })
+                  .eq('user_id', user.id);
+                if (error) throw error;
+                setTutorVideoUrl('');
+              }}
+            />
           </div>
         </div>
       )}
