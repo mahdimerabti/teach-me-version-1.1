@@ -6,7 +6,7 @@ import {
   SignOut,
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
-import { supabase } from '../lib/supabase';
+import { supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 
 interface AdminOtpGateProps {
   user: { id: string; name: string; email: string };
@@ -47,11 +47,23 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     setSending(true);
     setErrorMsg(null);
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: user.email,
-        options: { shouldCreateUser: false },
+      // Call GoTrue /otp directly WITHOUT PKCE code_challenge so Supabase issues
+      // a standard 6-digit numeric email OTP that can be verified via /auth/v1/verify.
+      const resp = await fetch(`${supabaseUrl}/auth/v1/otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: supabaseAnonKey,
+        },
+        body: JSON.stringify({
+          email: user.email,
+          create_user: false,
+        }),
       });
-      if (error) throw error;
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        throw new Error(body?.msg || body?.error_description || body?.message || `HTTP ${resp.status}`);
+      }
       sessionStorage.setItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`, String(Date.now()));
       setSentOnce(true);
       setCooldown(60);
@@ -150,20 +162,41 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     setVerifying(true);
     setErrorMsg(null);
     try {
-      let { error } = await supabase.auth.verifyOtp({
-        email: user.email,
-        token: code,
-        type: 'email',
-      });
-      if (error) {
-        const retry = await supabase.auth.verifyOtp({
-          email: user.email,
-          token: code,
-          type: 'magiclink',
+      const verifyWithType = async (type: 'email' | 'magiclink') => {
+        const resp = await fetch(`${supabaseUrl}/auth/v1/verify`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: supabaseAnonKey,
+          },
+          body: JSON.stringify({
+            email: user.email,
+            token: code,
+            type,
+          }),
         });
-        error = retry.error;
+        const body = await resp.json().catch(() => ({}));
+        return { ok: resp.ok, body };
+      };
+
+      let result = await verifyWithType('email');
+      if (!result.ok) {
+        result = await verifyWithType('magiclink');
       }
-      if (error) throw error;
+      if (!result.ok) {
+        const errText =
+          result.body?.msg ||
+          result.body?.error_description ||
+          result.body?.message ||
+          'Token has expired or is invalid';
+        throw new Error(errText);
+      }
+
+      const verifiedEmail = String(result.body?.user?.email || '').toLowerCase();
+      if (verifiedEmail && verifiedEmail !== user.email.toLowerCase()) {
+        throw new Error('Verified account mismatch.');
+      }
+
       sessionStorage.setItem(ADMIN_OTP_SESSION_KEY, user.id);
       sessionStorage.removeItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
       onVerified();
