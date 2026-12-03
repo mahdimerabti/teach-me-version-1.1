@@ -248,7 +248,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   return (
     <div className="min-h-[100dvh] w-full tm-canvas flex justify-center">
       <div
-        className="min-h-[100dvh] w-full tm-app-shell flex flex-col justify-between relative overflow-hidden select-none"
+        className="min-h-[100dvh] w-full tm-auth-shell flex flex-col justify-between relative overflow-hidden select-none"
         style={{
           background:
             'radial-gradient(125% 75% at 80% 10%, #2563EB 0%, #1746A2 42%, #0C2358 76%, #091747 100%)',
@@ -313,7 +313,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
 
           {/* 8-Digit OTP Input + Primary Pill CTA */}
           <form onSubmit={handleVerify} className="space-y-5">
-            <div dir="ltr" className="grid grid-cols-8 gap-1.5">
+            <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5">
               {digits.map((digit, idx) => (
                 <input
                   key={idx}
@@ -328,7 +328,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                   onPaste={handlePaste}
                   onKeyDown={(e) => handleKeyDown(idx, e)}
                   aria-label={`Digit ${idx + 1}`}
-                  className="h-12 w-full rounded-xl tm-surface-subtle border tm-border text-center text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
+                  className="h-11 sm:h-12 w-full min-w-0 rounded-xl tm-surface-subtle border tm-border text-center text-[15px] sm:text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
                 />
               ))}
             </div>

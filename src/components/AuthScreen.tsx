@@ -501,7 +501,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
 
   if (mode === 'welcome') {
     return (
-      <div className="min-h-[100dvh] w-full tm-app-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
+      <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
         <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
 
         {/* Centered Top Glass Language Switcher (ONLY on Welcome Screen) */}
@@ -569,7 +569,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   }
 
   return (
-    <div className="min-h-[100dvh] w-full tm-app-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
+    <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
         {/* Soft Blue Top Curve + Glowing Orb behind Glass Sheet (Zero Purple) */}
         <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none" />
         <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none" />

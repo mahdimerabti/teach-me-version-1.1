@@ -514,8 +514,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               )}
             </section>
 
-            {/* 2x2 KPI Grid — Option B Cards + Borderless Phosphor Regular Icons */}
-            <section className="grid grid-cols-2 gap-3.5">
+            {/* 2x2 (Phone) / 4-col (Tablet) KPI Grid — Option B Cards + Borderless Phosphor Regular Icons */}
+            <section className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('tutors')}
@@ -598,7 +598,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 </button>
               </div>
 
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {tutors.slice(0, 4).map(tutor => (
                   <button
                     key={tutor.id}
@@ -693,7 +693,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             </div>
 
             {/* Tutor Cards */}
-            <div className="space-y-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredTutors.map(tutor => (
                 <div
                   key={tutor.id}
@@ -818,7 +818,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               })}
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredSessions.map(session => (
                 <div
                   key={session.id}
@@ -877,7 +877,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             </div>
 
             {/* Transactions List */}
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {transactions.map(tx => (
                 <div
                   key={tx.id}
@@ -915,7 +915,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
         <nav
           aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
-          className="relative grid grid-cols-4 w-full rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
+          className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
         >
           <div
             aria-hidden="true"

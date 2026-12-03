@@ -917,9 +917,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
               </div>
             )}
 
-            {/* Unified 2x2 Hairline-Divided Metrics Surface (Generous Negative Space) */}
+            {/* Unified 2x2 (Phone) / 1x4 (Tablet) Hairline-Divided Metrics Surface */}
             <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
-              <div className="grid grid-cols-2">
+              <div className="grid grid-cols-2 md:grid-cols-4">
                 {[
                   { Icon: PhUsers, label: t('Total Students', 'إجمالي الطلاب', 'Total élèves'), value: String(totalStudents) },
                   { Icon: PhStar, label: t('Rating', 'التقييم', 'Note'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : '—', isAmber: true },
@@ -928,7 +928,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
                 ].map(({ Icon, label, value, isAmber }, idx) => (
                   <div
                     key={label}
-                    className={`p-5 text-start ${idx < 2 ? 'border-b tm-border' : ''} ${idx % 2 === 0 ? 'border-e tm-border' : ''}`}
+                    className={`p-5 text-start ${idx < 2 ? 'border-b md:border-b-0 tm-border' : ''} ${idx % 2 === 0 ? 'border-e tm-border' : ''} ${idx === 1 ? 'md:border-e tm-border' : ''}`}
                   >
                     <Icon
                       size={22}
@@ -1722,7 +1722,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile,
         const isRtl = language === 'ar';
         return (
           <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
-            <div className="relative grid grid-cols-5 w-full rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
+            <div className="relative grid grid-cols-5 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
               <div
                 aria-hidden="true"
                 className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"

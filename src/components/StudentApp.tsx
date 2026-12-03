@@ -3438,7 +3438,7 @@ function BottomNav({ active, onChange, language }: {
 
   return (
     <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
-      <div className="relative grid grid-cols-4 w-full rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
+      <div className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
         {/* Smooth GPU Sliding Active Pill Indicator */}
         <div
           aria-hidden="true"
