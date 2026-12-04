@@ -11,33 +11,26 @@
 1. Pushed `web/desktop` to GitHub (`origin/web/desktop`).
 2. Verified `npm run build` passes cleanly (`dist/`).
 3. Updated `vercel.json` rewrite rule so `/brand/*.svg` brand assets are always served directly on Vercel without SPA fallback interference.
-4. Verified zero modifications to `android/`, `capacitor.config.json`, `supabase/`, RLS policies, or secrets.
+4. Created independent Vercel project **`teach-me-web`** (`prj_o4jP53My4aCQLoiPUvAYdEfWRXgO`) linked to `mahdimerabti/teach-me-version-1.1` (without touching `teach-me`, `teach-me-app`, or `teachmelearn.netlify.app`).
+5. Deployed branch `web/desktop` (`3bc2dfa`) to production (`dpl_AySs5hFVTZHst6hzXecars1uVVBR`, state: `READY`) and disabled SSO protection so visitors can open the site directly:
+   - **Live URL:** `https://teach-me-web.vercel.app`
+   - **Branch URL:** `https://teach-me-web-git-web-desktop-mimimahdi997-5503s-projects.vercel.app`
+6. Verified zero modifications to `android/`, `capacitor.config.json`, `supabase/`, RLS policies, or secrets.
 
 ---
 
-## 2. What Requires User Authorization / Action
+## 2. Post-Deploy Auth Configuration (Required by Owner)
 
-### A. Vercel Authentication (Blocker for Automated Deploy)
-- The `vercel-plugin_vercel` MCP OAuth refresh token returned `invalid_grant (Refresh token is invalid)`, and no local Vercel CLI session (`auth.json`) was found.
-- **Option 1 (Automated):** Reconnect **Vercel** in the Antigravity Plugins/MCP Manager (or run `npx vercel login`) so the agent can create the independent project `teach-me-web` linked to branch `web/desktop` and deploy immediately.
-- **Option 2 (1-Click Manual):**
-  1. Open https://vercel.com/new
-  2. Import `mahdimerabti/teach-me-version-1.1`
-  3. Set **Project Name** to a new independent name (e.g. `teach-me-web`) — do **not** overwrite any existing site
-  4. Under **Settings → Git**, set **Production Branch** to `web/desktop`
-  5. Keep **Framework Preset:** `Vite`, **Build Command:** `npm run build`, **Output Directory:** `dist`
-  6. Add any required `VITE_*` environment variables (if not using defaults in `src/lib/supabase.ts`) and click **Deploy**.
+To enable Google OAuth & email magic-link/confirmation redirects on the new Vercel domain, add **`https://teach-me-web.vercel.app`** to:
 
-### B. Post-Deploy Auth Configuration (Required After Vercel URL Is Live)
-Once Vercel assigns your new domain (e.g. `https://teach-me-web.vercel.app`), add it to:
-
-1. **Supabase Dashboard → Authentication → URL Configuration:**
-   - **Redirect URLs** (append — do not remove existing Android/Netlify URLs):
-     - `https://<your-vercel-domain>.vercel.app`
-     - `https://<your-vercel-domain>.vercel.app/**`
-2. **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID:**
-   - **Authorized JavaScript origins:**
-     - `https://<your-vercel-domain>.vercel.app`
+1. **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs** (append — do not remove existing Android/Netlify URLs):
+   - `https://teach-me-web.vercel.app`
+   - `https://teach-me-web.vercel.app/**`
+2. **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client ID → Authorized JavaScript origins:**
+   - `https://teach-me-web.vercel.app`
    - *(Supabase callback URL `https://<project-ref>.supabase.co/auth/v1/callback` stays unchanged.)*
+
+3. **Vercel Dashboard → `teach-me-web` → Settings → Git:**
+   - Set **Production Branch** to `web/desktop` if you want future pushes to `web/desktop` to auto-promote to `https://teach-me-web.vercel.app`.
 
 > **Security Note:** Do **not** alter any Supabase RLS policy or rotate existing secrets during this rollout.
