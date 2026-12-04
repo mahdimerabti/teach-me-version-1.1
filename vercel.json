@@ -23,7 +23,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|fonts/|sw\\.js|favicon\\.ico).*)",
+      "source": "/((?!assets/|brand/|fonts/|sw\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]
