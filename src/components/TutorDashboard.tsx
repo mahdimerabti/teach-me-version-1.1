@@ -121,11 +121,75 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   const [newSlotEnd, setNewSlotEnd] = useState('10:00');
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [scheduleSuccessMsg, setScheduleSuccessMsg] = useState<string | null>(null);
+  const [activeMeetingRoomId, setActiveMeetingRoomId] = useState<string | null>(null);
+
+  const createFreshLiveRoomId = (seed: string) => {
+    const shortSeed = (seed || 'class').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'class';
+    const stamp = Date.now().toString(36);
+    const rand = Math.random().toString(36).slice(2, 6);
+    return `teachme-live-${shortSeed}-${stamp}-${rand}`;
+  };
+
+  const endTutorLiveBroadcast = useCallback(async () => {
+    setActiveMeetingRoomId(null);
+    setSessions(prev => prev.map(s => (s.status === 'live' ? { ...s, status: 'completed' } : s)));
+
+    try {
+      await supabase.rpc('end_tutor_live_session');
+    } catch (e) {
+      console.warn('Notice ending tutor live session RPC:', e);
+    }
+
+    try {
+      let realId = tutorId;
+      if (!realId && user?.id) {
+        const { data: tData } = await supabase
+          .from('tutors')
+          .select('id')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        realId = tData?.id || null;
+        if (realId) setTutorId(realId);
+      }
+      if (realId) {
+        const { error: sessErr } = await supabase
+          .from('sessions')
+          .update({ status: 'completed' })
+          .eq('tutor_id', realId)
+          .eq('status', 'live');
+        if (sessErr) {
+          console.warn('Notice completing live sessions:', sessErr.message);
+        }
+      }
+    } catch (e) {
+      console.warn('Notice completing live sessions:', e);
+    }
+  }, [tutorId, user?.id]);
+
+  useEffect(() => {
+    if (!activeMeetingRoomId) return;
+    const handlePageExit = () => {
+      void supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
+      if (tutorId) {
+        void supabase
+          .from('sessions')
+          .update({ status: 'completed' })
+          .eq('tutor_id', tutorId)
+          .eq('status', 'live')
+          .then(() => {}, () => {});
+      }
+    };
+    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('pagehide', handlePageExit);
+    return () => {
+      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('pagehide', handlePageExit);
+    };
+  }, [activeMeetingRoomId, tutorId]);
 
   useBackHandler(() => {
     if (activeMeetingRoomId) {
-      setActiveMeetingRoomId(null);
-      supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
+      void endTutorLiveBroadcast();
       return true;
     }
     if (isVideoModalOpen) {
@@ -589,8 +653,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     t('Saturday', 'السبت', 'Samedi')
   ];
  
-  const [activeMeetingRoomId, setActiveMeetingRoomId] = useState<string | null>(null);
-
   const displayName = profile?.name || user.name;
   const unanswered = questions.filter(q => !q.isAnswered).length;
 
@@ -671,7 +733,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     ? status === 'approved'
     : (status === 'approved' || profile?.status === 'approved');
 
-  const handleStartLesson = async (sessionId: string, liveRoomId?: string) => {
+  const handleStartLesson = async (sessionId: string, _liveRoomId?: string) => {
     if (!isApprovedByAdmin) {
       alert(
         t('Sorry, your tutor account is pending approval by administration. Live class creation will be activated once your profile is approved.', 'عذراً، حسابك كأستاذ ما زال قيد المراجعة والتدقيق من طرف الإدارة. سيتم تفعيل ميزة فتح الحصص المباشرة فور موافقة المسؤول على حسابك.', "Désolé, votre compte enseignant est en attente de validation par l'administration. Les cours en direct seront activés dès l'approbation de votre profil.")
@@ -679,29 +741,28 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       return;
     }
 
-    // Preserve the session's UUID live_room_id so student & tutor join the exact same room
-    let roomId = liveRoomId || sessionId;
+    // Always create a brand-new unique live room ID for every broadcast so chat & whiteboard start completely fresh
+    const roomId = createFreshLiveRoomId(sessionId || tutorId || user.id);
     let sessionSubject = profile?.subjects?.[0] || profile?.category || 'Live Lesson';
     try {
       const { data: updatedSess, error: updateErr } = await supabase
         .from('sessions')
-        .update({ status: 'live' })
+        .update({ status: 'live', live_room_id: roomId })
         .eq('id', sessionId)
-        .select('live_room_id, subject')
+        .select('subject')
         .maybeSingle();
 
       if (updateErr) {
         console.warn('Notice updating session status to live:', updateErr.message);
-      } else if (updatedSess?.live_room_id) {
-        roomId = updatedSess.live_room_id;
-        if (updatedSess.subject) sessionSubject = updatedSess.subject;
-        setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live' } : s)));
+      } else {
+        if (updatedSess?.subject) sessionSubject = updatedSess.subject;
+        setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live', live_room_id: roomId } : s)));
       }
     } catch (e) {
       console.warn('Notice updating session status:', e);
     }
 
-    // Broadcast teacher's active live Zoom room on public.tutors so students see LIVE NOW immediately
+    // Broadcast teacher's active live room on public.tutors so booked/following students see LIVE NOW immediately
     try {
       const { data: liveRes } = await supabase.rpc('start_tutor_live_session', {
         p_room_id: roomId,
@@ -737,14 +798,15 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       if (realId) setTutorId(realId);
     }
 
-    let roomId = `teachme-zoom-${realId ? realId.slice(0, 8) : user.id.slice(0, 8)}`;
+    // Always generate a fresh unique room ID for every quick live broadcast
+    const roomId = createFreshLiveRoomId(realId || user.id);
     let liveSubject = profile?.subjects?.[0] || profile?.category || 'Live Zoom Class';
 
     if (realId) {
       try {
         const { data: activeSess } = await supabase
           .from('sessions')
-          .select('id, live_room_id, subject')
+          .select('id, subject')
           .eq('tutor_id', realId)
           .in('status', ['confirmed', 'live'])
           .order('date', { ascending: true })
@@ -754,15 +816,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         if (activeSess?.id) {
           const { error: liveErr } = await supabase
             .from('sessions')
-            .update({ status: 'live' })
+            .update({ status: 'live', live_room_id: roomId })
             .eq('id', activeSess.id);
           if (liveErr) {
             console.warn('Notice setting session live:', liveErr.message);
           } else {
-            setSessions(prev => prev.map(s => (s.id === activeSess.id ? { ...s, status: 'live' } : s)));
-          }
-          if (activeSess.live_room_id) {
-            roomId = activeSess.live_room_id;
+            setSessions(prev => prev.map(s => (s.id === activeSess.id ? { ...s, status: 'live', live_room_id: roomId } : s)));
           }
           if (activeSess.subject) {
             liveSubject = activeSess.subject;
@@ -814,10 +873,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         userId={user.id}
         isTutor={true}
         language={language}
-        onClose={() => {
-          setActiveMeetingRoomId(null);
-          supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
-        }}
+        onClose={endTutorLiveBroadcast}
       />
     );
   }

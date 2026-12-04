@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { makeT, tr as trL, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate, formatDateTime as fmtDateTime, formatTime as fmtTime, formatNumber as fmtNumber } from '../i18n';
 import { BookOpen, Bell, ChevronRight, Video, X, BellRing } from 'lucide-react';
 import {
@@ -62,7 +62,7 @@ import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
 import LiveMeetingRoom from './LiveMeetingRoom';
 import LiveClassCard from './LiveClassCard';
-import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
+import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
@@ -287,6 +287,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
   }, [initialRoomId]);
 
+  const bookedSessionsRef = useRef<BookedSession[]>([]);
+  const followedTutorIdsRef = useRef<string[]>([]);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const refreshStudentBookingsRef = useRef<() => Promise<void>>(async () => {});
+
   useEffect(() => {
     fetchApprovedTutors();
 
@@ -295,13 +301,69 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tutors' },
-        () => {
+        (payload: any) => {
           fetchApprovedTutors();
+          const nextTutor = payload?.new as any;
+          const prevTutor = payload?.old as any;
+          if (!nextTutor?.id) return;
+
+          if (
+            nextTutor.is_live === true &&
+            nextTutor.active_session_url &&
+            (prevTutor?.is_live !== true || prevTutor?.active_session_url !== nextTutor.active_session_url)
+          ) {
+            void refreshStudentBookingsRef.current();
+            const hasBookingWithTutor = bookedSessionsRef.current.some(
+              s => s.tutorId === nextTutor.id && (s.status === 'confirmed' || s.status === 'live')
+            );
+            const isFollowingTutor = followedTutorIdsRef.current.includes(nextTutor.id);
+            if (hasBookingWithTutor || isFollowingTutor) {
+              const freshRoomId = String(nextTutor.active_session_url).trim();
+              const lang = languageRef.current;
+              const tutorDisplayName =
+                lang === 'ar' && nextTutor.name_ar
+                  ? nextTutor.name_ar
+                  : nextTutor.name || trL(lang, 'Your Tutor', 'أستاذك', 'Votre professeur');
+              const subj = nextTutor.active_session_subject || trL(lang, 'Live Class', 'حصة مباشرة', 'Cours en direct');
+              setLiveToast(prev => {
+                if (prev?.roomId === freshRoomId) return prev;
+                return {
+                  id: `tutor-live-${nextTutor.id}-${freshRoomId}`,
+                  title: trL(
+                    lang,
+                    `${tutorDisplayName} is LIVE now!`,
+                    `${tutorDisplayName} فاتح بث مباشر الآن!`,
+                    `${tutorDisplayName} est EN DIRECT !`
+                  ),
+                  body: trL(
+                    lang,
+                    `${subj} — Tap to join the live classroom.`,
+                    `${subj} — اضغط للانضمام إلى الحصة المباشرة الآن.`,
+                    `${subj} — Appuyez pour rejoindre le cours en direct.`
+                  ),
+                  roomId: freshRoomId,
+                  tutorId: nextTutor.id,
+                };
+              });
+            }
+          } else if (nextTutor.is_live === false) {
+            setLiveToast(prev =>
+              prev &&
+              (prev.tutorId === nextTutor.id ||
+                (prevTutor?.active_session_url && prev.roomId === prevTutor.active_session_url))
+                ? null
+                : prev
+            );
+            void refreshStudentBookingsRef.current();
+          }
         }
       )
       .subscribe();
 
-    const onFocus = () => fetchApprovedTutors();
+    const onFocus = () => {
+      fetchApprovedTutors();
+      void refreshStudentBookingsRef.current();
+    };
     window.addEventListener('focus', onFocus);
 
     return () => {
@@ -503,7 +565,140 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [selectedSlots, setSelectedSlots] = useState<SelectedSlot[]>([]);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<BookedSession[]>([]);
-  const bookedSessions = useBookedSessions();
+  const storeBookedSessions = useBookedSessions();
+  const [realtimeBookedSessions, setRealtimeBookedSessions] = useState<BookedSession[] | null>(null);
+  const bookedSessions = realtimeBookedSessions ?? storeBookedSessions;
+  bookedSessionsRef.current = bookedSessions;
+
+  const refreshStudentBookings = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { data, error } = await supabase
+        .from('sessions')
+        .select(`
+          id,
+          booking_group_id,
+          tutor_id,
+          date,
+          start_time,
+          end_time,
+          status,
+          credit_cost,
+          live_room_id,
+          created_at,
+          subject,
+          tutors!inner (name, name_ar, status)
+        `)
+        .eq('student_id', user.id)
+        .eq('tutors.status', 'approved');
+
+      if (error || !data) return;
+
+      const mapped: BookedSession[] = data
+        .map((row: any) => ({
+          id: row.id,
+          bookingGroupId: row.booking_group_id,
+          tutorId: row.tutor_id,
+          tutorName: row.tutors?.name || 'Tutor',
+          subject: row.subject || 'Private lesson',
+          date: row.date,
+          startTime: convertDbTimeToFrontend(row.start_time),
+          endTime: convertDbTimeToFrontend(row.end_time),
+          creditCost: row.credit_cost,
+          status: row.status,
+          liveRoomId: row.live_room_id,
+          createdAt: row.created_at
+        }))
+        .sort((a, b) =>
+          a.date === b.date
+            ? parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
+            : a.date.localeCompare(b.date)
+        );
+      setRealtimeBookedSessions(mapped);
+    } catch (err) {
+      console.warn('Notice refreshing student bookings:', err);
+    }
+  }, [user?.id]);
+
+  refreshStudentBookingsRef.current = refreshStudentBookings;
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void refreshStudentBookings();
+
+    const sessionsChannel = supabase
+      .channel(`student-sessions-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'sessions',
+          filter: `student_id=eq.${user.id}`,
+        },
+        (payload: any) => {
+          const nextRow = payload?.new as any;
+          if (payload?.eventType === 'UPDATE' && nextRow?.id) {
+            setRealtimeBookedSessions(prev =>
+              prev
+                ? prev.map(s =>
+                    s.id === nextRow.id
+                      ? {
+                          ...s,
+                          status: nextRow.status || s.status,
+                          liveRoomId: nextRow.live_room_id || s.liveRoomId,
+                        }
+                      : s
+                  )
+                : prev
+            );
+
+            if (nextRow.status === 'live' && nextRow.live_room_id) {
+              const freshRoomId = String(nextRow.live_room_id).trim();
+              const lang = languageRef.current;
+              const matchedSession = bookedSessionsRef.current.find(s => s.id === nextRow.id);
+              const tutorDisplayName =
+                matchedSession?.tutorName || trL(lang, 'Your Tutor', 'أستاذك', 'Votre professeur');
+              const subj = nextRow.subject || matchedSession?.subject || trL(lang, 'Live Class', 'حصة مباشرة', 'Cours en direct');
+              setLiveToast(prev => {
+                if (prev?.roomId === freshRoomId) return prev;
+                return {
+                  id: `session-live-${nextRow.id}-${freshRoomId}`,
+                  title: trL(
+                    lang,
+                    `${tutorDisplayName} started your live class!`,
+                    `${tutorDisplayName} فتح بث حصتك الآن!`,
+                    `${tutorDisplayName} a lancé votre cours en direct !`
+                  ),
+                  body: trL(
+                    lang,
+                    `${subj} — Tap to join now.`,
+                    `${subj} — اضغط للانضمام الآن.`,
+                    `${subj} — Appuyez pour rejoindre.`
+                  ),
+                  roomId: freshRoomId,
+                  tutorId: nextRow.tutor_id || matchedSession?.tutorId || null,
+                };
+              });
+            } else if (nextRow.status === 'completed' || nextRow.status === 'cancelled') {
+              setLiveToast(prev =>
+                prev &&
+                ((nextRow.live_room_id && prev.roomId === nextRow.live_room_id) ||
+                  (nextRow.tutor_id && prev.tutorId === nextRow.tutor_id))
+                  ? null
+                  : prev
+              );
+            }
+          }
+          void refreshStudentBookings();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(sessionsChannel);
+    };
+  }, [user?.id, refreshStudentBookings]);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'paypal' | 'apple'>('card');
   const [activeNav, setActiveNav] = useState<'home' | 'dashboard' | 'schedule' | 'profile'>('home');
   const [activeCategoryCard, setActiveCategoryCard] = useState('');
@@ -528,6 +723,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     tutorId?: string | null;
   } | null>(null);
   const [followedTutorIds, setFollowedTutorIds] = useState<string[]>([]);
+  followedTutorIdsRef.current = followedTutorIds;
   const [followLoadingId, setFollowLoadingId] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<PushSupportStatus>('supported');
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
@@ -581,13 +777,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           const n = payload.new as any;
           if (!n?.id) return;
           setNotificationsList(prev => (prev.some(x => x.id === n.id) ? prev : [n, ...prev]));
-          setLiveToast({
+          const nextRoomId = n.room_id ? String(n.room_id).trim() : null;
+          setLiveToast(prev => ({
             id: n.id,
             title: language === 'ar' && n.title_ar ? n.title_ar : n.title,
             body: language === 'ar' && n.body_ar ? n.body_ar : n.body,
-            roomId: n.room_id || null,
-            tutorId: n.tutor_id || null,
-          });
+            roomId: nextRoomId || prev?.roomId || null,
+            tutorId: n.tutor_id || prev?.tutorId || null,
+          }));
+          if (n.kind === 'live_class' || nextRoomId) {
+            fetchApprovedTutors();
+            void refreshStudentBookingsRef.current();
+          }
         }
       )
       .subscribe();
@@ -600,6 +801,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const unreadNotifCount = notificationsList.filter(n => !n.is_read).length;
 
   const markNotificationRead = async (notifId: string) => {
+    if (!isValidUuid(notifId)) return;
     setNotificationsList(prev => prev.map(n => (n.id === notifId ? { ...n, is_read: true } : n)));
     await supabase.from('notifications').update({ is_read: true }).eq('id', notifId).eq('user_id', user.id);
   };
@@ -1121,6 +1323,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     setLastBooking(result.sessions);
     setSelectedSlots([]);
     setBookingError(null);
+    void refreshStudentBookings();
     nav('success');
   };
 
@@ -1335,6 +1538,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
   };
 
+  const renderActiveScreen = () => {
   if (activeNav === 'dashboard') {
     const earnedCount = achievements.filter(a => a.earned).length;
     return (
@@ -2417,38 +2621,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           </div>
         </section>
-
-        {/* In-app Realtime Live-Class Toast */}
-        {liveToast && (
-          <div className="mx-4 mt-4 tm-surface border rounded-2xl p-3.5 shadow-sm flex items-center justify-between gap-3 lg:mx-8 xl:mx-10">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
-              <div className="w-9 h-9 rounded-xl tm-surface-subtle text-[#2563EB] flex items-center justify-center flex-shrink-0">
-                <BellRing className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold tm-ink truncate">{liveToast.title}</p>
-                <p className="text-[11px] tm-ink-muted line-clamp-2 mt-0.5">{liveToast.body}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              {liveToast.roomId && (
-                <button
-                  onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
-                  className="h-8 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold transition-transform duration-150"
-                >
-                  {t('Join', 'انضمام', 'Rejoindre')}
-                </button>
-              )}
-              <button
-                onClick={() => setLiveToast(null)}
-                className="p-1.5 tm-ink-muted rounded-lg"
-                aria-label={t('Dismiss notification', 'إغلاق الإشعار', 'Fermer la notification')}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Active Live Classes — Prominent When Live */}
         {liveApprovedTutors.length > 0 && (
@@ -3851,6 +4023,61 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   );
 
   return null;
+  };
+
+  return (
+    <>
+      {renderActiveScreen()}
+      {liveToast && screen !== 'meeting' && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="fixed top-4 inset-x-4 z-50 lg:top-20 lg:start-auto lg:end-8 lg:w-[400px] pt-[env(safe-area-inset-top)] pointer-events-none"
+        >
+          <div className="pointer-events-auto tm-surface border border-emerald-500/40 rounded-2xl p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.22)] ring-1 ring-emerald-500/20 backdrop-blur-xl flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
+              <div className="relative w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center flex-shrink-0">
+                <BellRing className="w-4 h-4" />
+                <span className="absolute -top-1 -end-1 flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    {t('LIVE', 'مباشر الآن', 'EN DIRECT')}
+                  </span>
+                  <p className="text-xs font-extrabold tm-ink truncate">{liveToast.title}</p>
+                </div>
+                <p className="text-[11px] tm-ink-muted line-clamp-2 mt-0.5">{liveToast.body}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              {liveToast.roomId && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
+                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-all duration-150 cursor-pointer"
+                >
+                  {t('Join Live', 'انضم للبث الآن', 'Rejoindre')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setLiveToast(null)}
+                className="p-1.5 tm-ink-muted hover:tm-ink rounded-lg transition-colors cursor-pointer"
+                aria-label={t('Dismiss notification', 'إغلاق الإشعار', 'Fermer la notification')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 function BottomNav({ active, onChange, language, isDark, desktopEndSlot }: {

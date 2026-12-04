@@ -365,7 +365,11 @@ export class LiveRoomController {
   private seenStrokeIds = new Set<string>();
   private localStream: MediaStream | null = null;
   private customVideoTrack: MediaStreamTrack | null = null;
+  private isCustomVideoScreenShare = false;
   private pendingCandidates = new Map<string, RTCIceCandidateInit[]>();
+  private iceRestartCounts = new Map<string, number>();
+  private iceRestartTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private peerOffererFlags = new Map<string, boolean>();
   private isDestroyed = false;
 
   constructor(
@@ -384,6 +388,7 @@ export class LiveRoomController {
     this.callbacks = callbacks;
     if (initialCanDraw) {
       this.allowedDrawers.add(this.localUser.userId);
+      this.verifiedHostIds.add(this.localUser.userId);
     }
     this.participantsMap.set(this.localUser.userId, this.localUser);
   }
@@ -436,6 +441,9 @@ export class LiveRoomController {
         Object.entries(state).forEach(([peerId, presences]) => {
           if (presences && presences.length > 0) {
             const latest = presences[presences.length - 1];
+            if (latest.role === 'host') {
+              this.verifiedHostIds.add(peerId);
+            }
             nextMap.set(peerId, {
               ...latest,
               userId: peerId,
@@ -449,25 +457,40 @@ export class LiveRoomController {
         this.emitParticipants();
         this.emitDrawingPermissions();
 
-        // Initiate WebRTC offer to any newly discovered peers using deterministic tie-breaking
-        for (const [peerId] of nextMap.entries()) {
-          if (peerId !== this.localUser.userId && !this.peers.has(peerId)) {
-            const shouldOffer = this.localUser.userId.localeCompare(peerId) < 0 || this.localUser.role === 'host';
-            this.createPeerConnection(peerId, shouldOffer);
+        // Clean up disconnected peers or student-to-student peers when class grows > 6 (star topology)
+        let peersChanged = false;
+        for (const existingPeerId of Array.from(this.peers.keys())) {
+          const participant = nextMap.get(existingPeerId);
+          if (!participant || !this.shouldConnectToPeer(existingPeerId, participant.role)) {
+            this.closePeer(existingPeerId);
+            peersChanged = true;
           }
         }
 
-        // Clean up disconnected peers
-        for (const existingPeerId of Array.from(this.peers.keys())) {
-          if (!nextMap.has(existingPeerId)) {
-            this.closePeer(existingPeerId);
+        // Initiate WebRTC offer to eligible newly discovered peers using deterministic tie-breaking
+        for (const [peerId, participant] of nextMap.entries()) {
+          if (
+            peerId !== this.localUser.userId &&
+            !this.peers.has(peerId) &&
+            this.shouldConnectToPeer(peerId, participant.role)
+          ) {
+            const shouldOffer = this.localUser.userId.localeCompare(peerId) < 0 || this.localUser.role === 'host';
+            this.createPeerConnection(peerId, shouldOffer);
+            peersChanged = true;
           }
+        }
+
+        if (peersChanged) {
+          this.applyAdaptiveVideoToAllPeers();
         }
       })
       .on('presence', { event: 'join' }, ({ key, newPresences }) => {
         if (this.isDestroyed || key === this.localUser.userId) return;
         if (newPresences && newPresences.length > 0) {
           const joined = newPresences[newPresences.length - 1] as unknown as RoomParticipantState;
+          if (joined.role === 'host') {
+            this.verifiedHostIds.add(key);
+          }
           this.participantsMap.set(key, {
             ...joined,
             userId: key,
@@ -476,17 +499,38 @@ export class LiveRoomController {
           });
           this.emitParticipants();
 
-          // Always greet newly joined peer with an offer if not already connected
-          if (!this.peers.has(key)) {
+          // If class just crossed > 6 participants, drop non-host peer connections for students
+          let peersChanged = false;
+          if (this.localUser.role === 'student' && this.participantsMap.size > 6) {
+            for (const existingPeerId of Array.from(this.peers.keys())) {
+              const p = this.participantsMap.get(existingPeerId);
+              if (!this.shouldConnectToPeer(existingPeerId, p?.role)) {
+                this.closePeer(existingPeerId);
+                peersChanged = true;
+              }
+            }
+          }
+
+          // Greet newly joined eligible peer with an offer if not already connected
+          if (!this.peers.has(key) && this.shouldConnectToPeer(key, joined.role)) {
             this.createPeerConnection(key, true);
+            peersChanged = true;
+          }
+
+          if (peersChanged) {
+            this.applyAdaptiveVideoToAllPeers();
           }
         }
       })
       .on('presence', { event: 'leave' }, ({ key }) => {
         if (this.isDestroyed || key === this.localUser.userId) return;
         this.participantsMap.delete(key);
+        const hadPeer = this.peers.has(key);
         this.closePeer(key);
         this.emitParticipants();
+        if (hadPeer) {
+          this.applyAdaptiveVideoToAllPeers();
+        }
       })
       .on('broadcast', { event: 'webrtc-signal' }, async ({ payload }) => {
         if (this.isDestroyed || !payload) return;
@@ -511,7 +555,7 @@ export class LiveRoomController {
         if (ev.type === 'stroke') {
           if (!this.isUserAllowedToDraw(ev.stroke.senderId)) return;
           if (this.seenStrokeIds.has(ev.stroke.id)) return;
-          this.seenStrokeIds.add(ev.stroke.id);
+          this.markStrokeSeen(ev.stroke.id);
         } else if (ev.type === 'object-upsert') {
           if (!this.isUserAllowedToDraw(ev.object.senderId)) return;
         } else if (ev.type === 'object-delete' || ev.type === 'clear' || ev.type === 'undo' || ev.type === 'redo') {
@@ -552,7 +596,7 @@ export class LiveRoomController {
           if (payload.eventType === 'INSERT' && payload.new) {
             const row = payload.new;
             if (row.sender_id === this.localUser.userId || this.seenStrokeIds.has(row.id)) return;
-            this.seenStrokeIds.add(row.id);
+            this.markStrokeSeen(row.id);
             this.callbacks.onWhiteboardSync({
               type: 'stroke',
               stroke: {
@@ -644,13 +688,176 @@ export class LiveRoomController {
       if (this.isDestroyed) return;
       if (status === 'SUBSCRIBED') {
         this.callbacks.onConnectionStateChanged('connected');
-        await channel.track(this.localUser);
+        try {
+          await channel.track(this.localUser);
+        } catch (err) {
+          console.warn('Presence re-track warning:', err);
+        }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         this.callbacks.onConnectionStateChanged('reconnecting');
       } else if (status === 'CLOSED') {
         this.callbacks.onConnectionStateChanged('disconnected');
       }
     });
+  }
+
+  private shouldConnectToPeer(peerId: string, peerRole?: string): boolean {
+    if (!peerId || peerId === this.localUser.userId) return false;
+    if (this.localUser.role === 'host') return true;
+    const role = peerRole ?? this.participantsMap.get(peerId)?.role;
+    if (role === 'host') return true;
+    // Small group (<= 6): allow student-to-student mesh; large class (> 6): host-centric star topology
+    return this.participantsMap.size <= 6;
+  }
+
+  private async applyAdaptiveVideoParameters(pc: RTCPeerConnection, isScreenShare: boolean): Promise<void> {
+    if (this.isDestroyed || pc.connectionState === 'closed') return;
+    const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    if (
+      !videoSender ||
+      typeof videoSender.getParameters !== 'function' ||
+      typeof videoSender.setParameters !== 'function'
+    ) {
+      return;
+    }
+
+    const peerCount = Math.max(1, this.peers.size);
+    const maxBitrate = isScreenShare
+      ? peerCount <= 2
+        ? 1_800_000
+        : peerCount <= 6
+          ? 1_100_000
+          : peerCount <= 15
+            ? 750_000
+            : 450_000
+      : peerCount <= 2
+        ? 900_000
+        : peerCount <= 6
+          ? 550_000
+          : peerCount <= 15
+            ? 350_000
+            : 220_000;
+
+    try {
+      const params = videoSender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].maxBitrate = maxBitrate;
+      if (isScreenShare) {
+        params.encodings[0].maxFramerate = 20;
+      } else {
+        delete params.encodings[0].maxFramerate;
+      }
+      (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = isScreenShare
+        ? 'maintain-resolution'
+        : 'balanced';
+      await videoSender.setParameters(params);
+    } catch (_) {
+      // Fallback for browsers/WebViews that reject degradationPreference
+      try {
+        const fallbackParams = videoSender.getParameters();
+        if (!fallbackParams.encodings || fallbackParams.encodings.length === 0) {
+          fallbackParams.encodings = [{}];
+        }
+        fallbackParams.encodings[0].maxBitrate = maxBitrate;
+        if (isScreenShare) {
+          fallbackParams.encodings[0].maxFramerate = 20;
+        } else {
+          delete fallbackParams.encodings[0].maxFramerate;
+        }
+        await videoSender.setParameters(fallbackParams);
+      } catch (_) {}
+    }
+  }
+
+  private applyAdaptiveVideoToAllPeers(): void {
+    for (const pc of this.peers.values()) {
+      this.applyAdaptiveVideoParameters(pc, this.isCustomVideoScreenShare).catch(() => {});
+    }
+  }
+
+  private markStrokeSeen(strokeId: string): void {
+    this.seenStrokeIds.add(strokeId);
+    if (this.seenStrokeIds.size > 2000) {
+      const excess = this.seenStrokeIds.size - 2000;
+      let removed = 0;
+      for (const id of this.seenStrokeIds) {
+        this.seenStrokeIds.delete(id);
+        removed += 1;
+        if (removed >= excess) break;
+      }
+    }
+  }
+
+  private clearIceRestartTimer(peerId: string): void {
+    const timer = this.iceRestartTimers.get(peerId);
+    if (timer) {
+      clearTimeout(timer);
+      this.iceRestartTimers.delete(peerId);
+    }
+  }
+
+  private attemptIceRestart(peerId: string, pc: RTCPeerConnection): void {
+    if (this.isDestroyed || this.peers.get(peerId) !== pc || pc.connectionState === 'closed') return;
+    this.clearIceRestartTimer(peerId);
+
+    const attempts = this.iceRestartCounts.get(peerId) || 0;
+    if (attempts >= 2) {
+      this.callbacks.onRemoteStreamChanged(peerId, null);
+      return;
+    }
+
+    this.iceRestartCounts.set(peerId, attempts + 1);
+    const isOfferer =
+      this.peerOffererFlags.get(peerId) ??
+      (this.localUser.role === 'host' || this.localUser.userId.localeCompare(peerId) < 0);
+
+    try {
+      if (typeof pc.restartIce === 'function') {
+        pc.restartIce();
+      }
+    } catch (_) {}
+
+    if (isOfferer) {
+      this.sendOfferToPeer(peerId, pc, {
+        iceRestart: true,
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true
+      }).catch(() => {});
+    }
+  }
+
+  private async sendOfferToPeer(
+    peerId: string,
+    pc: RTCPeerConnection,
+    options?: RTCOfferOptions
+  ): Promise<void> {
+    if (this.isDestroyed || pc.connectionState === 'closed') return;
+    try {
+      const offer = await pc.createOffer(
+        options ?? {
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true
+        }
+      );
+      if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
+      await pc.setLocalDescription(offer);
+      if (this.channel && pc.localDescription) {
+        this.channel.send({
+          type: 'broadcast',
+          event: 'webrtc-signal',
+          payload: {
+            from: this.localUser.userId,
+            to: peerId,
+            signalType: 'offer',
+            sdp: pc.localDescription
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('WebRTC createOffer warning:', err);
+    }
   }
 
   private async loadExistingMessages(): Promise<void> {
@@ -679,6 +886,7 @@ export class LiveRoomController {
   private createPeerConnection(peerId: string, isOfferer: boolean): RTCPeerConnection {
     const existing = this.peers.get(peerId);
     if (existing) {
+      this.clearIceRestartTimer(peerId);
       try {
         existing.close();
       } catch (_) {}
@@ -686,16 +894,20 @@ export class LiveRoomController {
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     this.peers.set(peerId, pc);
+    this.peerOffererFlags.set(peerId, isOfferer);
+    this.iceRestartCounts.set(peerId, 0);
 
-    // Attach local tracks
+    // Attach local audio tracks if localStream exists
     if (this.localStream) {
       const audioTracks = this.localStream.getAudioTracks();
       audioTracks.forEach((track) => pc.addTrack(track, this.localStream!));
+    }
 
-      const videoTrack = this.customVideoTrack || this.localStream.getVideoTracks()[0];
-      if (videoTrack) {
-        pc.addTrack(videoTrack, this.localStream!);
-      }
+    // Attach local video track (supports customVideoTrack/screen-share even when localStream is null)
+    const videoTrack = this.customVideoTrack || this.localStream?.getVideoTracks()[0] || null;
+    if (videoTrack) {
+      const videoStream = this.localStream || new MediaStream([videoTrack]);
+      pc.addTrack(videoTrack, videoStream);
     }
 
     pc.onicecandidate = (event) => {
@@ -725,33 +937,53 @@ export class LiveRoomController {
       this.callbacks.onRemoteStreamChanged(peerId, remoteStream);
     };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+    const handleConnectionState = () => {
+      if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
+      const connState = pc.connectionState;
+      const iceState = pc.iceConnectionState;
+
+      if (connState === 'connected' || iceState === 'connected' || iceState === 'completed') {
+        this.clearIceRestartTimer(peerId);
+        this.iceRestartCounts.set(peerId, 0);
+        this.applyAdaptiveVideoParameters(pc, this.isCustomVideoScreenShare).catch(() => {});
+        return;
+      }
+
+      if (connState === 'closed' || iceState === 'closed') {
+        this.clearIceRestartTimer(peerId);
         this.callbacks.onRemoteStreamChanged(peerId, null);
+        return;
+      }
+
+      if (connState === 'failed' || iceState === 'failed') {
+        this.attemptIceRestart(peerId, pc);
+        return;
+      }
+
+      if (connState === 'disconnected' || iceState === 'disconnected') {
+        if (!this.iceRestartTimers.has(peerId)) {
+          const timer = setTimeout(() => {
+            this.iceRestartTimers.delete(peerId);
+            if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
+            if (
+              pc.connectionState === 'disconnected' ||
+              pc.connectionState === 'failed' ||
+              pc.iceConnectionState === 'disconnected' ||
+              pc.iceConnectionState === 'failed'
+            ) {
+              this.attemptIceRestart(peerId, pc);
+            }
+          }, 4000);
+          this.iceRestartTimers.set(peerId, timer);
+        }
       }
     };
 
+    pc.onconnectionstatechange = handleConnectionState;
+    pc.oniceconnectionstatechange = handleConnectionState;
+
     if (isOfferer) {
-      pc.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: true
-      })
-        .then((offer) => pc.setLocalDescription(offer))
-        .then(() => {
-          if (this.channel && pc.localDescription) {
-            this.channel.send({
-              type: 'broadcast',
-              event: 'webrtc-signal',
-              payload: {
-                from: this.localUser.userId,
-                to: peerId,
-                signalType: 'offer',
-                sdp: pc.localDescription
-              }
-            });
-          }
-        })
-        .catch((err) => console.warn('WebRTC createOffer warning:', err));
+      this.sendOfferToPeer(peerId, pc).catch(() => {});
     }
 
     return pc;
@@ -764,6 +996,11 @@ export class LiveRoomController {
     candidate?: RTCIceCandidateInit
   ): Promise<void> {
     try {
+      const knownPeer = this.participantsMap.get(fromPeerId);
+      if (knownPeer && !this.shouldConnectToPeer(fromPeerId, knownPeer.role)) {
+        return;
+      }
+
       let pc = this.peers.get(fromPeerId);
       if (!pc) {
         pc = this.createPeerConnection(fromPeerId, false);
@@ -822,22 +1059,44 @@ export class LiveRoomController {
     }
   }
 
-  public async replaceOutgoingVideoTrack(newVideoTrack: MediaStreamTrack | null): Promise<void> {
+  public async replaceOutgoingVideoTrack(
+    newVideoTrack: MediaStreamTrack | null,
+    isScreenShare = false
+  ): Promise<void> {
     this.customVideoTrack = newVideoTrack;
+    const effectiveIsScreenShare = Boolean(newVideoTrack && isScreenShare);
+    this.isCustomVideoScreenShare = effectiveIsScreenShare;
     const trackToSend = newVideoTrack || (this.localStream ? this.localStream.getVideoTracks()[0] || null : null);
 
-    for (const [, pc] of this.peers.entries()) {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    for (const [peerId, pc] of this.peers.entries()) {
+      const sender =
+        pc.getSenders().find((s) => s.track?.kind === 'video') ||
+        pc
+          .getTransceivers()
+          .find(
+            (t) =>
+              t.receiver.track?.kind === 'video' &&
+              (t.direction === 'sendrecv' || t.direction === 'sendonly')
+          )?.sender;
+
       if (sender) {
         try {
           await sender.replaceTrack(trackToSend);
+          if (trackToSend) {
+            await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+          }
         } catch (err) {
           console.warn('replaceTrack warning:', err);
         }
-      } else if (trackToSend && this.localStream) {
+      } else if (trackToSend) {
         try {
-          pc.addTrack(trackToSend, this.localStream);
-        } catch (_) {}
+          const streamForTrack = this.localStream || new MediaStream([trackToSend]);
+          pc.addTrack(trackToSend, streamForTrack);
+          await this.sendOfferToPeer(peerId, pc);
+          await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+        } catch (err) {
+          console.warn('addTrack renegotiation warning:', err);
+        }
       }
     }
   }
@@ -1020,7 +1279,7 @@ export class LiveRoomController {
 
     if (error || !strokeRows || this.isDestroyed) return;
     const strokes: WhiteboardStrokePayload[] = strokeRows.map((row: any) => {
-      this.seenStrokeIds.add(row.id);
+      this.markStrokeSeen(row.id);
       return {
         id: row.id,
         mode: row.mode === 'erase' ? 'erase' : 'draw',
@@ -1081,7 +1340,7 @@ export class LiveRoomController {
       }
 
       if (event.type === 'stroke') {
-        this.seenStrokeIds.add(event.stroke.id);
+        this.markStrokeSeen(event.stroke.id);
         const { error } = await supabase.from('whiteboard_strokes').insert({
           id: event.stroke.id,
           room_id: this.roomId,
@@ -1201,6 +1460,36 @@ export class LiveRoomController {
     });
   }
 
+  public async endRoomForAll(): Promise<void> {
+    if (this.localUser.role === 'host') {
+      this.verifiedHostIds.add(this.localUser.userId);
+      if (this.channel) {
+        try {
+          await this.channel.send({
+            type: 'broadcast',
+            event: 'host-command',
+            payload: { type: 'end-room', senderId: this.localUser.userId }
+          });
+        } catch (_) {}
+      }
+
+      try {
+        await supabase
+          .from('rooms')
+          .update({
+            status: 'ended',
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', this.roomId);
+      } catch (_) {}
+
+      // Wait 220ms so the Realtime WebSocket frame flushes reliably to all connected students
+      await new Promise((resolve) => setTimeout(resolve, 220));
+    }
+
+    await this.disconnect();
+  }
+
   public sendReaction(emoji: string): void {
     if (!this.channel) return;
     const reaction = {
@@ -1217,6 +1506,7 @@ export class LiveRoomController {
   }
 
   private closePeer(peerId: string): void {
+    this.clearIceRestartTimer(peerId);
     const pc = this.peers.get(peerId);
     if (pc) {
       try {
@@ -1226,6 +1516,8 @@ export class LiveRoomController {
     }
     this.remoteStreams.delete(peerId);
     this.pendingCandidates.delete(peerId);
+    this.iceRestartCounts.delete(peerId);
+    this.peerOffererFlags.delete(peerId);
     this.callbacks.onRemoteStreamChanged(peerId, null);
   }
 
@@ -1240,9 +1532,26 @@ export class LiveRoomController {
 
   public async disconnect(): Promise<void> {
     this.isDestroyed = true;
+    for (const timer of this.iceRestartTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.iceRestartTimers.clear();
+
     for (const peerId of Array.from(this.peers.keys())) {
       this.closePeer(peerId);
     }
+
+    this.peers.clear();
+    this.remoteStreams.clear();
+    this.pendingCandidates.clear();
+    this.iceRestartCounts.clear();
+    this.peerOffererFlags.clear();
+    this.participantsMap.clear();
+    this.allowedDrawers.clear();
+    this.verifiedHostIds.clear();
+    this.seenStrokeIds.clear();
+    this.customVideoTrack = null;
+    this.isCustomVideoScreenShare = false;
 
     if (this.channel) {
       try {
