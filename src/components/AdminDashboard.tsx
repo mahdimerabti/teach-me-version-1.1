@@ -995,8 +995,16 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                             {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
                           </td>
                           <td className="py-3.5 px-5 text-end whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full ${getSessionStatusPillClass(session.status)}`}>
-                              {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />}
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full ${
+                                (session.status || '').toLowerCase() === 'live'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : getSessionStatusPillClass(session.status)
+                              }`}
+                            >
+                              {(session.status || '').toLowerCase() === 'live' && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              )}
                               <span>{formatSessionStatus(session.status)}</span>
                             </span>
                           </td>
@@ -1358,7 +1366,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'approved')}
                   disabled={selectedTutor.status === 'approved' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[#2563EB] lg:hover:bg-[#1D4ED8] lg:text-white lg:border lg:border-transparent lg:cursor-pointer"
                 >
                   <Check size={15} weight="bold" />
                   <span>{t('Approve', 'موافقة', 'Approuver')}</span>
@@ -1367,7 +1375,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'rejected')}
                   disabled={selectedTutor.status === 'rejected' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-rose-500/12 lg:hover:bg-rose-500/20 lg:text-rose-600 lg:dark:text-rose-400 lg:border lg:border-rose-500/25 lg:cursor-pointer"
                 >
                   <Prohibit size={15} weight="regular" />
                   <span>{t('Reject', 'رفض', 'Refuser')}</span>
@@ -1376,7 +1384,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'info_requested')}
                   disabled={selectedTutor.status === 'info_requested' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[var(--tm-surface-subtle)] lg:hover:bg-[var(--tm-surface)] lg:text-[var(--tm-ink)] lg:border lg:border-[var(--tm-border)] lg:cursor-pointer"
                 >
                   <Info size={15} weight="regular" />
                   <span>{t('Request Info', 'طلب معلومات', 'Infos')}</span>
@@ -1385,7 +1393,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'suspended')}
                   disabled={selectedTutor.status === 'suspended' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-amber-500 hover:bg-amber-600 active:scale-95 text-[#091747] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-amber-500 hover:bg-amber-600 active:scale-95 text-[#091747] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[var(--tm-surface-subtle)] lg:hover:bg-[var(--tm-surface)] lg:text-[var(--tm-ink)] lg:border lg:border-[var(--tm-border)] lg:cursor-pointer"
                 >
                   <PauseCircle size={16} weight="regular" />
                   <span>{t('Suspend', 'إيقاف مؤقت', 'Suspendre')}</span>

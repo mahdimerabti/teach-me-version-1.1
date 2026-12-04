@@ -1176,6 +1176,41 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     setSelectedLevel(null);
   };
 
+  const openNotifications = () => {
+    if (screen === 'home' && activeNav === 'home') {
+      setShowNotifications(true);
+    } else {
+      switchTab('home');
+      setTimeout(() => setShowNotifications(true), 50);
+    }
+  };
+
+  const desktopNavEndSlot = (
+    <>
+      <button
+        type="button"
+        onClick={openNotifications}
+        className="relative w-10 h-10 rounded-full tm-surface-subtle hover:brightness-95 dark:hover:brightness-110 active:scale-95 transition-transform duration-150 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
+      >
+        <PhBell size={20} weight="regular" className="tm-ink" />
+        {unreadNotifCount > 0 && (
+          <span className="absolute top-1.5 end-1.5 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9.5px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+            {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={() => switchTab('profile')}
+        aria-label={t('Profile', 'الملف', 'Profil')}
+        className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+      >
+        {studentName.charAt(0).toUpperCase()}
+      </button>
+    </>
+  );
+
   // Clear the tapped-tile highlight whenever the user comes back to a tile grid
   useEffect(() => {
     if (screen === 'home' || screen === 'categories') setActiveCategoryCard('');
@@ -1595,7 +1630,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         )}
 
-        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
+        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} desktopEndSlot={desktopNavEndSlot} />
       </div>
     );
   }
@@ -1917,7 +1952,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </button>
         </div>
 
-        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
+        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} desktopEndSlot={desktopNavEndSlot} />
 
       {reviewTarget && (
         <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6">
@@ -2174,7 +2209,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </div>
 
-      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
+      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} desktopEndSlot={desktopNavEndSlot} />
     </div>
   );
 
@@ -2224,8 +2259,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
 
-      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 lg:px-8 xl:px-10 lg:py-2.5">
+      {/* Clean Sticky Glass Header — Mobile/Tablet only (on lg+ desktop, Logo + Bell + Avatar live in the top navbar above the upcoming-session banner) */}
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 lg:hidden">
         <div className="flex items-center justify-between gap-6 lg:justify-end">
           <div className="flex items-center select-none shrink-0 lg:hidden">
             <img
@@ -2574,7 +2609,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
       </div>
 
-      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
+      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} desktopEndSlot={desktopNavEndSlot} />
       {showNotifications && (
         <div className="fixed inset-0 z-50 flex justify-center lg:items-center lg:p-6">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setShowNotifications(false)} />
@@ -3818,12 +3853,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   return null;
 }
 
-function BottomNav({ active, onChange, language, isDark }: {
+function BottomNav({ active, onChange, language, isDark, desktopEndSlot }: {
   active: string;
   onChange: (n: 'home' | 'dashboard' | 'schedule' | 'profile') => void;
   language: 'en' | 'ar' | 'fr';
   onLogout?: () => void;
   isDark?: boolean;
+  desktopEndSlot?: React.ReactNode;
 }) {
   const tabs = [
     { id: 'home',      label: 'Home',     labelAr: 'الرئيسية', labelFr: 'Accueil',  Icon: PhHouse },
@@ -3884,7 +3920,12 @@ function BottomNav({ active, onChange, language, isDark }: {
             );
           })}
         </div>
-        <div className="hidden lg:block justify-self-end" aria-hidden="true" />
+        <div
+          className="hidden lg:flex items-center justify-self-end gap-2.5 shrink-0"
+          aria-hidden={!desktopEndSlot || undefined}
+        >
+          {desktopEndSlot}
+        </div>
       </nav>
     </div>
   );

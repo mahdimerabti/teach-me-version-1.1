@@ -868,8 +868,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-7 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6">
             {/* Direct Greeting + Compact Quick Action Pills */}
-            <section className="lg:flex lg:items-center lg:justify-between lg:gap-6">
-              <div className="text-start lg:min-w-0">
+            <section className="lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
+              <div className="text-start lg:min-w-0 lg:max-w-full lg:justify-self-start">
                 <h1 className="text-[24px] font-extrabold leading-[1.3] tm-ink truncate">
                   {t(`Hi, ${displayName.split(' ')[0]}`, `مرحباً، ${displayName.split(' ')[0]}`, `Bonjour, ${displayName.split(' ')[0]}`)}
                 </h1>
@@ -881,7 +881,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 mt-5 lg:mt-0 lg:flex lg:items-center lg:gap-2.5 lg:shrink-0">
+              <div className="grid grid-cols-3 gap-2.5 mt-5 lg:mt-0 lg:flex lg:items-center lg:justify-center lg:gap-2.5 lg:shrink-0 lg:justify-self-center">
                 {[
                   { Icon: PhPencilSimple, label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
                   { Icon: PhQuestion, label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
@@ -898,6 +898,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   </button>
                 ))}
               </div>
+
+              <div className="hidden lg:block lg:justify-self-end" aria-hidden="true" />
             </section>
 
             {/* Account Status Notice (Only if not approved) */}
