@@ -915,22 +915,22 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       <div className="tm-desktop-topnav sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:order-first lg:top-0 lg:bottom-auto lg:p-0 lg:pointer-events-auto lg:shrink-0">
         <nav
           aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
-          className="tm-desktop-topnav-bar relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto lg:flex lg:items-center lg:justify-between lg:gap-6 lg:w-full lg:max-w-none lg:mx-0 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b lg:px-8 lg:py-2.5 lg:shadow-none"
+          className="tm-desktop-topnav-bar relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4 lg:w-full lg:max-w-none lg:mx-0 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b lg:px-8 lg:py-2.5 lg:shadow-none"
         >
           <div
             aria-hidden="true"
             className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none lg:hidden"
             style={{ transform: `translateX(${(isRtl ? -activeTabIdx : activeTabIdx) * 100}%)` }}
           />
-          {/* Desktop Brand Logo (Start side — RTL & Dark Mode aware) */}
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0 select-none">
+          {/* Desktop Brand Logo (Start column — RTL & Dark Mode aware) */}
+          <div className="hidden lg:flex items-center justify-self-start gap-2.5 shrink-0 select-none">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
               alt="Teach Me"
               className="h-7 w-auto block"
             />
           </div>
-          <div className="contents lg:flex lg:items-center lg:gap-1.5">
+          <div className="contents lg:inline-flex lg:items-center lg:justify-self-center lg:gap-1 lg:p-1 lg:rounded-2xl lg:bg-[var(--tm-surface-subtle)]/90 lg:border lg:border-[var(--tm-border)]">
             {navTabs.map(({ id, Icon, label, badge }) => {
               const isActive = activeTab === id;
               return (
@@ -939,7 +939,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveTab(id)}
-                  className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2.5 lg:px-3.5 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
+                  className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
                     isActive ? 'lg:bg-[#2563EB] lg:shadow-[0_4px_12px_rgba(37,99,235,0.24)]' : ''
                   }`}
                 >
@@ -966,6 +966,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               );
             })}
           </div>
+          <div className="hidden lg:block justify-self-end" aria-hidden="true" />
         </nav>
       </div>
 

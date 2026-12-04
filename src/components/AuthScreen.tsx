@@ -523,71 +523,46 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const desktopBrandShowcase = (
     <aside
       aria-hidden="false"
-      className="hidden lg:flex lg:w-[49%] xl:w-[48%] shrink-0 lg:p-4 xl:p-5 lg:bg-[var(--tm-surface)]"
+      className="hidden lg:flex lg:w-[48%] xl:w-[46%] shrink-0 lg:p-4 xl:p-5 lg:bg-[var(--tm-surface)]"
     >
       <div
-        className="relative w-full min-h-full rounded-[28px] overflow-hidden flex flex-col justify-between p-10 xl:p-12 text-white select-none ring-1 ring-inset ring-white/15 shadow-[0_24px_60px_-20px_rgba(9,23,71,0.32)]"
+        className="relative w-full min-h-full rounded-[28px] overflow-hidden flex flex-col justify-between p-10 xl:p-12 text-white select-none"
         style={{
           background:
-            'radial-gradient(ellipse 85% 75% at 14% 10%, rgba(191, 219, 254, 0.85) 0%, rgba(96, 165, 250, 0.42) 34%, transparent 66%), ' +
-            'radial-gradient(ellipse 75% 85% at 92% 48%, rgba(230, 240, 255, 0.90) 0%, rgba(147, 197, 253, 0.48) 32%, transparent 65%), ' +
-            'radial-gradient(ellipse 80% 70% at 18% 82%, rgba(9, 23, 71, 0.96) 0%, rgba(29, 78, 216, 0.72) 48%, transparent 78%), ' +
-            'linear-gradient(155deg, #091747 0%, #1D4ED8 52%, #2563EB 100%)',
+            'radial-gradient(circle at 82% 18%, #93C5FD 0%, rgba(96, 165, 250, 0.35) 36%, transparent 65%), ' +
+            'radial-gradient(circle at 15% 88%, #091747 0%, #0F256E 42%, transparent 74%), ' +
+            'linear-gradient(140deg, #091747 0%, #1D4ED8 54%, #3B82F6 100%)',
         }}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-[#091747]/80 via-[#091747]/28 to-transparent"
-        />
-
-        {/* Top-Start Official White Brand Wordmark */}
-        <div className="relative z-10 flex items-center justify-between">
+        {/* Minimal White Brand Symbol (Top-Start) */}
+        <div className="relative z-10">
           <img
-            src="/brand/teach-me-horizontal-white.svg"
+            src="/brand/teach-me-symbol-white.svg"
             alt="Teach Me"
-            className="h-8 w-auto drop-shadow-xs"
+            className="h-10 w-10 block"
           />
         </div>
 
-        {/* Bottom-Start Editorial Headline & Value Highlights */}
-        <div className="relative z-10 mt-auto max-w-[440px]">
-          <p className="text-sm font-semibold text-blue-100/90 mb-3 tracking-wide">
-            {mode === 'welcome'
-              ? t('Your learning journey', 'رحلتك التعليمية', 'Votre parcours d\'apprentissage')
-              : mode === 'login'
-                ? t('Welcome back', 'أهلاً بعودتك', 'Bon retour')
-                : mode === 'register'
-                  ? t('Get started today', 'ابدأ اليوم', 'Commencez aujourd\'hui')
-                  : t('Account recovery', 'استعادة الحساب', 'Récupération de compte')}
+        {/* Clean, Restrained Editorial Headline (Bottom-Start — Zero Clutter) */}
+        <div className="relative z-10 mt-auto max-w-[400px]">
+          <p className="text-sm font-medium text-blue-100/90 mb-2.5">
+            {mode === 'forgot'
+              ? t('Account recovery', 'استعادة الحساب', 'Récupération du compte')
+              : t('Live online tutoring', 'دروس خصوصية مباشرة', 'Cours particuliers en direct')}
           </p>
-          <h2 className="text-[32px] xl:text-[36px] font-extrabold leading-[1.18] tracking-tight text-white">
+          <h2 className="text-[30px] xl:text-[34px] font-extrabold leading-[1.2] tracking-tight text-white text-balance">
             {mode === 'forgot'
               ? t(
-                  'Regain access to your Teach Me account',
-                  'استعد الوصول إلى حسابك في علمني بسهولة',
-                  'Retrouvez l\'accès à votre compte Teach Me'
+                  'Get back into your learning hub securely.',
+                  'استعد الوصول إلى حسابك التعليمي بأمان.',
+                  'Retrouvez l’accès à votre espace en toute sécurité.'
                 )
               : t(
-                  'Learn faster with verified tutors, live 1-on-1',
-                  'تعلّم أسرع مع أساتذة موثوقين في حصص مباشرة',
-                  'Apprenez plus vite avec des professeurs vérifiés en direct'
+                  'Your personal hub for live learning with verified tutors.',
+                  'مساحتك للتعلّم المباشر مع أفضل الأساتذة المعتمدين.',
+                  'Votre espace pour apprendre en direct avec des professeurs vérifiés.'
                 )}
           </h2>
-          <div className="mt-6 flex flex-wrap gap-2.5">
-            {[
-              t('Verified tutors', 'أساتذة موثوقون', 'Profs vérifiés'),
-              t('Live 1-on-1 sessions', 'حصص مباشرة فردية', 'Cours 1-à-1 en direct'),
-              t('Flexible schedule', 'جدولة مرنة', 'Horaires flexibles'),
-            ].map((label) => (
-              <span
-                key={label}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/12 border border-white/20 backdrop-blur-md text-xs font-semibold text-white/95"
-              >
-                <CheckCircle size={14} weight="fill" className="text-blue-200 shrink-0" />
-                <span>{label}</span>
-              </span>
-            ))}
-          </div>
         </div>
       </div>
     </aside>
@@ -715,14 +690,19 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="w-full lg:max-w-[420px] flex flex-col">
             <div className="lg:hidden w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
             <img
-              src="/brand/teach-me-symbol.svg"
+              src="/brand/teach-me-horizontal.svg"
               alt="Teach Me"
-              className="hidden lg:block w-10 h-10 mb-5 select-none"
+              className="hidden lg:block h-11 w-auto mx-auto mb-6 select-none dark:hidden"
             />
-            <h1 className="text-[26px] lg:text-[28px] font-extrabold leading-[1.3] text-[#091747] lg:text-[var(--tm-ink)] text-center lg:text-start mb-7 lg:mb-2">
+            <img
+              src="/brand/teach-me-horizontal-reversed.svg"
+              alt="Teach Me"
+              className="hidden dark:lg:block h-11 w-auto mx-auto mb-6 select-none"
+            />
+            <h1 className="text-[26px] lg:text-[28px] font-extrabold leading-[1.3] text-[#091747] lg:text-[var(--tm-ink)] text-center mb-7 lg:mb-2">
               {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
             </h1>
-            <p className="hidden lg:block text-sm text-[var(--tm-ink-muted)] leading-relaxed mb-7">
+            <p className="hidden lg:block text-sm text-[var(--tm-ink-muted)] text-center leading-relaxed mb-7">
               {t(
                 'Connect with top tutors for live 1-on-1 lessons, interactive schedules, and personalized learning.',
                 'تواصل مع نخبة الأساتذة لحصص مباشرة فردية، جداول مرنة وتعلّم مخصص يناسب مستواك.',
@@ -795,18 +775,13 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="w-full lg:max-w-[420px] flex-1 lg:flex-none flex flex-col">
             <div className="lg:hidden w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5" />
 
-            {/* Desktop Brand Mark & Contextual Back */}
-            <div className="hidden lg:flex items-center justify-between mb-5">
-              <img
-                src="/brand/teach-me-symbol.svg"
-                alt="Teach Me"
-                className="w-9 h-9 select-none"
-              />
+            {/* Desktop Centered Brand Logo & Contextual Back */}
+            <div className="hidden lg:flex flex-col items-center mb-5 relative">
               {mode === 'forgot' && (
                 <button
                   type="button"
                   onClick={() => switchMode('login', true)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--tm-ink-muted)] hover:text-[#2563EB] transition-colors select-none"
+                  className="self-start mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--tm-ink-muted)] hover:text-[#2563EB] transition-colors select-none"
                 >
                   <svg
                     width="14"
@@ -825,9 +800,19 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   <span>{t('Back to Sign In', 'العودة للدخول', 'Retour')}</span>
                 </button>
               )}
+              <img
+                src="/brand/teach-me-horizontal.svg"
+                alt="Teach Me"
+                className="h-11 w-auto select-none dark:hidden"
+              />
+              <img
+                src="/brand/teach-me-horizontal-reversed.svg"
+                alt="Teach Me"
+                className="hidden dark:block h-11 w-auto select-none"
+              />
             </div>
 
-            <h1 className="text-[28px] lg:text-[26px] font-extrabold leading-tight text-[#0F172A] lg:text-[var(--tm-ink)] mb-5 lg:mb-1.5 text-start">
+            <h1 className="text-[28px] lg:text-[26px] font-extrabold leading-tight text-[#0F172A] lg:text-[var(--tm-ink)] mb-5 lg:mb-1.5 text-start lg:text-center">
               {mode === 'login'
                 ? t('Sign In', 'تسجيل الدخول', 'Connexion')
                 : mode === 'register'
@@ -835,7 +820,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   : t('Reset Password', 'استعادة كلمة المرور', 'Mot de passe oublié')}
             </h1>
 
-            <p className="hidden lg:block text-sm text-[var(--tm-ink-muted)] mb-6">
+            <p className="hidden lg:block text-sm text-[var(--tm-ink-muted)] text-center mb-6">
               {mode === 'login'
                 ? t(
                     'Enter your credentials to access your lessons and messages.',
