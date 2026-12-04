@@ -569,6 +569,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [realtimeBookedSessions, setRealtimeBookedSessions] = useState<BookedSession[] | null>(null);
   const bookedSessions = realtimeBookedSessions ?? storeBookedSessions;
   bookedSessionsRef.current = bookedSessions;
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const refreshStudentBookings = useCallback(async () => {
     if (!user?.id) return;
@@ -2377,42 +2385,83 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     <CreditHistoryScreen language={language} onBack={() => nav('packages')} />
   );
 
-  const upcomingSession =
-    bookedSessions.find(s => s.status === 'live') ||
-    bookedSessions.find(s => s.status === 'confirmed');
+  const getSessionStartMs = (s: BookedSession): number | null => {
+    const datePart = (s.date || '').slice(0, 10);
+    const dm = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!dm) return null;
+    const rawTime = String(s.startTime || (s as unknown as { start_time?: string }).start_time || '').trim();
+    if (!/^\d{1,2}:\d{2}(?::\d{2})?\s*(AM|PM)?$/i.test(rawTime)) return null;
+    const totalMinutes = parseTimeToMinutes(rawTime);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const startDate = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), hours, minutes, 0, 0);
+    const ms = startDate.getTime();
+    return Number.isNaN(ms) ? null : ms;
+  };
+
+  const upcomingBanner: { session: BookedSession; diffMinutes: number } | null = (() => {
+    const liveSession = bookedSessions.find(s => s.status === 'live');
+    if (liveSession) {
+      const startMs = getSessionStartMs(liveSession);
+      const diffMinutes = startMs !== null ? Math.round((startMs - nowTick) / 60000) : 0;
+      return { session: liveSession, diffMinutes };
+    }
+
+    let best: { session: BookedSession; diffMinutes: number; startMs: number } | null = null;
+    for (const s of bookedSessions) {
+      if (s.status !== 'confirmed') continue;
+      const startMs = getSessionStartMs(s);
+      if (startMs === null) continue;
+      const diffMinutes = Math.round((startMs - nowTick) / 60000);
+      if (diffMinutes <= 30 && diffMinutes >= -15) {
+        if (!best || startMs < best.startMs) {
+          best = { session: s, diffMinutes, startMs };
+        }
+      }
+    }
+    return best ? { session: best.session, diffMinutes: best.diffMinutes } : null;
+  })();
 
   if (screen === 'home' && activeNav === 'home') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      {upcomingSession && (
-        <div className="bg-[#2563EB] text-white px-4 py-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
+      {upcomingBanner && (
+        <div className="bg-[#2563EB] text-white px-4 pt-[max(0.625rem,calc(env(safe-area-inset-top,0px)+0.5rem))] pb-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
               <Bell className="w-3.5 h-3.5 text-white" />
             </div>
             <div className="min-w-0 text-start">
               <p className="text-xs font-bold truncate">
-                {t('Upcoming Session', 'حصتك القادمة قريباً')}
+                {upcomingBanner.session.status === 'live'
+                  ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
+                  : upcomingBanner.diffMinutes > 1
+                    ? t(
+                        `Class starts in ${upcomingBanner.diffMinutes} min`,
+                        `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
+                        `Cours dans ${upcomingBanner.diffMinutes} min`
+                      )
+                    : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
               </p>
               <p className="text-[11px] text-[#BFD3FF] truncate">
-                {upcomingSession.tutorName} • {upcomingSession.subject} ({fmtClock(language, upcomingSession.startTime)})
+                {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
               </p>
             </div>
           </div>
           <button
             onClick={() => {
-              const roomId = upcomingSession.liveRoomId || `teachme-room-${upcomingSession.id.slice(0, 8)}`;
-              enterLiveClassroom(roomId, { sessionId: upcomingSession.id, subject: upcomingSession.subject });
+              const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
+              enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
             }}
             className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
           >
             <Video className="w-3.5 h-3.5" />
-            {t('Join', 'انضمام')}
+            {t('Join', 'انضمام', 'Rejoindre')}
           </button>
         </div>
       )}
 
       {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20`}>
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img

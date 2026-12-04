@@ -330,6 +330,9 @@ export type HostCommand = {
     | 'unlock-camera-all'
     | 'lock-camera-user'
     | 'unlock-camera-user'
+    | 'allow-screenshare-user'
+    | 'revoke-screenshare-user'
+    | 'revoke-screenshare-all'
     | 'lower-hand'
     | 'end-room';
   targetUserId?: string;
