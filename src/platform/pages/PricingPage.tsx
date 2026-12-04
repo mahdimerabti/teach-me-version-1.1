@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Check, CreditCard, Info, SealCheck, Sparkle } from '@phosphor-icons/react';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED, formatPrice } from '../../lib/config';
-import { type Lang } from '../router';
+import { href, type Lang } from '../router';
 import { applySeo } from '../seo';
 import { fetchPackages, type PublicPackage } from '../publicData';
 import { Badge, Btn, Container, PageHeading, SectionHead, Skeleton } from '../ui';
@@ -228,7 +228,7 @@ export default function PricingPage({ lang }: { lang: Lang }) {
 
                     <div className="mt-6 flex-1" />
                     <a
-                      href="/signup"
+                      href={href(lang, '/signup')}
                       className={`inline-flex h-11 items-center justify-center gap-2 rounded-[var(--tm-radius-full)] px-5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-brand)] focus-visible:ring-offset-2 ${
                         isMiddle
                           ? 'bg-[var(--tm-brand)] text-white hover:bg-[var(--tm-brand-hover)]'

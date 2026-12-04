@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { ArrowRight, Books, Globe, SealCheck, VideoCamera, Users } from '@phosphor-icons/react';
 import { categories } from '../../lib/db';
-import { type Lang } from '../router';
+import { href, type Lang } from '../router';
 import { applySeo, organizationJsonLd } from '../seo';
 import { Btn, Container, PageHeading, SectionHead } from '../ui';
 
@@ -160,7 +160,7 @@ export default function AboutPage({ lang }: { lang: Lang }) {
                 <ArrowRight size={16} weight="bold" className="rtl:rotate-180" aria-hidden="true" />
               </Btn>
               <a
-                href="/signup"
+                href={href(lang, '/signup')}
                 className="inline-flex h-11 items-center rounded-[var(--tm-radius-full)] px-4 text-[13px] font-semibold text-white/90 transition-colors hover:bg-white/10 hover:text-white"
               >
                 {T(lang, 'teach')}

@@ -36,7 +36,7 @@ const BASE = arg('base', 'http://127.0.0.1:5173').replace(/\/$/, '');
 const OUT = resolve(arg('out', '.artifacts/visual'));
 const ROUTES = arg('routes', '/ar,/ar/tutors,/ar/pricing,/ar/about,/ar/contact,/ar/legal/privacy').split(',');
 const WIDTHS = arg('widths', '390,768,1280,1440').split(',').map(Number);
-const HEIGHTS = { 390: 844, 768: 1024, 1280: 800, 1440: 900 };
+const HEIGHTS = { 390: 844, 768: 1024, 1024: 768, 1280: 800, 1440: 900 };
 const PORT = Number(arg('port', '9333'));
 const SETTLE_MS = Number(arg('settle', '1400'));
 
@@ -126,7 +126,9 @@ async function waitForContent(cdp, sessionId, timeoutMs = 10000) {
           if (!root) return false;
           const text = (root.innerText || '').trim();
           const hasSkeleton = !!root.querySelector('[aria-busy="true"], .animate-pulse');
-          return text.length > 200 && !hasSkeleton;
+          // Auth screens are short on purpose (a single form); 40 chars is enough
+          // to know the app mounted without waiting forever on a marketing page.
+          return text.length > 40 && !hasSkeleton;
         })()`,
         returnByValue: true,
       },
@@ -293,6 +295,30 @@ function collectMetrics() {
 
   /* --------------------------------------------------- section / grid probe */
 
+  /** Auth pages are a single centered card on mobile and a split page on desktop. */
+  const authProbe = (() => {
+    const card = document.querySelector('.tm-auth-card');
+    if (!card) return null;
+    const rect = (node) => {
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    const columns = getComputedStyle(card).gridTemplateColumns.split(' ').map((value) => Math.round(parseFloat(value)));
+    const panel = card.querySelector('aside');
+    const form = card.children[1] ?? null;
+    return {
+      card: rect(card),
+      columns,
+      brandPanel: rect(panel),
+      brandFooter: rect(panel?.lastElementChild ?? null),
+      brandOverflowY: panel ? panel.scrollHeight - panel.clientHeight : null,
+      formPanel: rect(form),
+      h1: rect(document.querySelector('h1')),
+      primaryAction: rect([...document.querySelectorAll('button')].find((b) => b.type === 'submit') ?? null),
+    };
+  })();
+
   const sections = [...document.querySelectorAll('main section')].slice(0, 14).map((section, index) => {
     const rect = section.getBoundingClientRect();
     const grids = [...section.querySelectorAll('*')]
@@ -346,6 +372,7 @@ function collectMetrics() {
     contrastSkipped,
     contrastFailures: contrastFailures.slice(0, 10),
     contrastFailureCount: contrastFailures.length,
+    auth: authProbe,
     sections,
     scroller: root.scrollHeight > root.clientHeight + 1 ? 'document' : 'nested-or-none',
   };
@@ -402,6 +429,10 @@ async function main() {
   await cdp.send('Network.enable', {}, sessionId);
 
   const consoleErrors = [];
+  const requestUrls = new Map();
+  cdp.on('Network.requestWillBeSent', (event) => {
+    requestUrls.set(event.requestId, event.request.url);
+  });
   cdp.on('Runtime.consoleAPICalled', (event) => {
     if (event.type === 'error') {
       consoleErrors.push(event.args.map((argument) => argument.value ?? argument.description ?? '').join(' ').slice(0, 200));
@@ -411,7 +442,9 @@ async function main() {
     consoleErrors.push(String(event.exceptionDetails.exception?.description ?? event.exceptionDetails.text).slice(0, 200));
   });
   cdp.on('Network.loadingFailed', (event) => {
-    if (event.errorText !== 'net::ERR_ABORTED') consoleErrors.push(`network: ${event.errorText} ${event.type}`);
+    if (event.errorText !== 'net::ERR_ABORTED') {
+      consoleErrors.push(`network: ${event.errorText} ${event.type} ${requestUrls.get(event.requestId) ?? ''}`.trim());
+    }
   });
 
   const report = [];

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MagnifyingGlass, SlidersHorizontal, X, ArrowRight, SealCheck } from '@phosphor-icons/react';
 import { categories } from '../../lib/db';
-import { type Lang } from '../router';
+import { href, type Lang } from '../router';
 import { applySeo } from '../seo';
 import { fetchApprovedTutors, type PublicTutor } from '../publicData';
 import { localizeSubject, normalizeSearch, subjectSearchTerms } from '../subjects';
@@ -369,7 +369,7 @@ export default function TutorsPage({ lang, query }: { lang: Lang; query: URLSear
           </p>
         </div>
         <a
-          href="/signup"
+          href={href(lang, '/signup')}
           className="inline-flex h-11 items-center gap-2 rounded-[var(--tm-radius-full)] bg-[var(--tm-brand)] px-5 text-[13px] font-semibold text-white transition-colors hover:bg-[var(--tm-brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-brand)] focus-visible:ring-offset-2"
         >
           {lang === 'ar' ? 'انضم كأستاذ' : lang === 'fr' ? 'Devenir enseignant' : 'Become a tutor'}

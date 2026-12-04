@@ -20,6 +20,8 @@ export type RouteMode = 'public' | 'app';
 export type Route = {
   mode: RouteMode;
   lang: Lang;
+  /** True when the URL itself carried a language segment (`/ar/...`). */
+  hasLangPrefix: boolean;
   /** Path without the language prefix, always starts with "/". */
   path: string;
   segments: string[];
@@ -72,8 +74,10 @@ function looksLikeAuthCallback(url: URL): boolean {
 export function parseRoute(url: URL = new URL(window.location.href)): Route {
   const rawSegments = url.pathname.split('/').filter(Boolean);
   let lang: Lang = defaultLang();
+  let hasLangPrefix = false;
   if (rawSegments.length > 0 && isLang(rawSegments[0])) {
     lang = rawSegments[0];
+    hasLangPrefix = true;
     rawSegments.shift();
   }
 
@@ -84,6 +88,7 @@ export function parseRoute(url: URL = new URL(window.location.href)): Route {
   return {
     mode,
     lang,
+    hasLangPrefix,
     path,
     segments: rawSegments,
     query: url.searchParams,

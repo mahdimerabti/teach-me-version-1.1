@@ -167,7 +167,7 @@ function Header({ route, signedInEmail }: { route: Route; signedInEmail: string 
           ) : (
             <>
               <a
-                href="/login"
+                href={href(lang, '/login')}
                 className="hidden h-11 items-center rounded-[var(--tm-radius-full)] px-4 text-[13px] font-semibold text-[var(--tm-ink)] transition-colors hover:bg-[var(--tm-surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-brand)] sm:inline-flex"
               >
                 {t(lang, 'signIn')}
@@ -219,7 +219,7 @@ function Header({ route, signedInEmail }: { route: Route; signedInEmail: string 
                 ) : (
                   <>
                     <a
-                      href="/login"
+                      href={href(lang, '/login')}
                       className="inline-flex h-11 items-center rounded-[var(--tm-radius-full)] px-3 text-sm font-semibold text-[var(--tm-ink)]"
                     >
                       {t(lang, 'signIn')}
@@ -294,7 +294,7 @@ function Footer({ lang }: { lang: Lang }) {
                 </Link>
               </li>
               <li>
-                <a href="/signup" className="inline-flex min-h-7 items-center text-[13px] font-medium text-[var(--tm-ink)] hover:text-[var(--tm-brand-hover)]">
+                <a href={href(lang, '/signup')} className="inline-flex min-h-7 items-center text-[13px] font-medium text-[var(--tm-ink)] hover:text-[var(--tm-brand-hover)]">
                   {t(lang, 'become')}
                 </a>
               </li>

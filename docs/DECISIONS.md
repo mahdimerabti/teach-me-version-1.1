@@ -104,3 +104,20 @@ are not indexed, we add build-time prerendering for those two route families.
 `apps/web-v2` from the previous attempt remains on disk for archaeology, and the branch
 `upgrade/teach-blue-a01` stays in his repo as a historical branch. Neither is part of the
 product going forward.
+
+---
+
+## D10 — Auth pages obey the URL, and get a desktop layout
+**Date:** 2026-12-04
+**Status:** accepted
+
+`/signup`, `/login` and `/forgot-password` previously mounted the app and showed its generic
+welcome screen, whatever the URL said. The router already stripped the language segment, so
+`/ar/signup` also ignored the URL language and used `localStorage.tm_lang` instead.
+
+**Decision:** the route decides the initial auth form (`register`, `login`, `forgot`), the
+language segment wins over stored preference on first mount, and switching form or language
+rewrites the auth URL with `replaceState`. Desktop (≥1024 px) uses a two-column card: navy
+brand panel (logo, promise, three proof points, language switcher) and a white form column.
+Below 1024 px the leader's original full-bleed glass card is untouched. No auth, Supabase or
+business logic changed.

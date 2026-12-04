@@ -14,7 +14,7 @@ import {
   WhatsappLogo,
 } from '@phosphor-icons/react';
 import { formatPrice } from '../../lib/config';
-import { Link, type Lang } from '../router';
+import { href, Link, type Lang } from '../router';
 import { absoluteUrl, applySeo, SITE_URL } from '../seo';
 import { fetchTutor, tutorDisplayBio, tutorDisplayName, type PublicTutor } from '../publicData';
 import { localizeSubject, localizeSubjects } from '../subjects';
@@ -370,14 +370,14 @@ export default function TutorProfilePage({ lang, id }: { lang: Lang; id: string 
 
             <div className="mt-6 flex flex-col gap-2">
               <a
-                href="/login"
+                href={href(lang, '/login')}
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-[var(--tm-radius-full)] bg-[var(--tm-brand)] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[var(--tm-brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-brand)] focus-visible:ring-offset-2"
               >
                 <CalendarCheck size={18} weight="duotone" aria-hidden="true" />
                 {T(lang, 'book')}
               </a>
               <a
-                href="/login"
+                href={href(lang, '/login')}
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-[var(--tm-radius-full)] border border-[var(--tm-border)] bg-[var(--tm-surface)] px-5 text-[14px] font-semibold text-[var(--tm-ink)] transition-colors hover:border-[var(--tm-brand)] hover:text-[var(--tm-brand-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tm-brand)] focus-visible:ring-offset-2"
               >
                 <VideoCamera size={18} weight="duotone" aria-hidden="true" />

@@ -6,7 +6,7 @@
  * Best-effort by design: if the network or Supabase is unavailable the sitemap
  * still lists every public page, so a build never fails because of this script.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const SITE = process.env.SITE_URL || 'https://teachmelearn.netlify.app';
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://priqushrcnedrtkpmbzu.supabase.co';
@@ -36,22 +36,49 @@ function alternates(path) {
   ].join('\n');
 }
 
+async function fetchApprovedTutorIds() {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/approved_tutors_public?select=id`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`Supabase responded ${response.status}`);
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error('Unexpected Supabase payload');
+  return rows.map((row) => row.id).filter(Boolean);
+}
+
+/** Three attempts, then keep whatever the previous sitemap already listed. */
 async function approvedTutorIds() {
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await fetchApprovedTutorIds();
+    } catch (error) {
+      if (attempt === 3) {
+        console.warn(`Tutor list unavailable (${error.message}); keeping previously listed profiles.`);
+        return null;
+      }
+      await new Promise((done) => setTimeout(done, 500 * attempt));
+    }
+  }
+  return null;
+}
+
+function previouslyListedTutorIds() {
   try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/approved_tutors_public?select=id`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return [];
-    const rows = await response.json();
-    return Array.isArray(rows) ? rows.map((row) => row.id).filter(Boolean) : [];
+    const xml = readFileSync('public/sitemap.xml', 'utf8');
+    const profileUrls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+    const ids = profileUrls
+      .map((url) => url.match(/\/tutors\/([^/]+)$/)?.[1])
+      .filter(Boolean);
+    return [...new Set(ids)];
   } catch {
     return [];
   }
 }
 
 const today = new Date().toISOString().slice(0, 10);
-const tutorIds = await approvedTutorIds();
+const fetchedTutorIds = await approvedTutorIds();
+const tutorIds = fetchedTutorIds ?? previouslyListedTutorIds();
 const allPages = [...PAGES, ...tutorIds.map((id) => ({ path: `/tutors/${id}`, priority: '0.7', changefreq: 'weekly' }))];
 
 const entries = [];

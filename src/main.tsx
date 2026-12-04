@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy } from 'react';
+import { StrictMode, Suspense, lazy, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -14,6 +14,16 @@ import PublicSite from './platform/PublicSite';
  */
 const App = lazy(() => import('./App'));
 
+type AppAuthMode = 'login' | 'register' | 'forgot';
+
+/** Deep links like `/ar/signup` must open that form, not the generic welcome screen. */
+function authModeForPath(path: string): AppAuthMode | undefined {
+  if (path === '/signup') return 'register';
+  if (path === '/forgot-password') return 'forgot';
+  if (path === '/login') return 'login';
+  return undefined;
+}
+
 function AppFallback() {
   return (
     <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--tm-canvas)]" role="status" aria-live="polite">
@@ -26,10 +36,28 @@ function AppFallback() {
 function Root() {
   const route = useRoute();
 
+  // Auth/app screens are private and must never compete with the marketing pages
+  // in search results. Public pages set their own robots meta via applySeo().
+  useEffect(() => {
+    if (route.mode !== 'app') return;
+    let robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (!robots) {
+      robots = document.createElement('meta');
+      robots.name = 'robots';
+      document.head.appendChild(robots);
+    }
+    robots.content = 'noindex,follow';
+    document.querySelector('link[rel="canonical"]')?.remove();
+    document.title = 'Teach Me';
+  }, [route.mode]);
+
   if (route.mode === 'app') {
     return (
       <Suspense fallback={<AppFallback />}>
-        <App />
+        <App
+          initialAuthMode={authModeForPath(route.path)}
+          initialLang={route.hasLangPrefix ? route.lang : undefined}
+        />
       </Suspense>
     );
   }
