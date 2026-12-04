@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+
+# Private application areas - no value in search results.
+Disallow: /app
+Disallow: /tutor
+Disallow: /admin
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+
+Sitemap: https://teachmelearn.netlify.app/sitemap.xml

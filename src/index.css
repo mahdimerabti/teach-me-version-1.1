@@ -188,7 +188,11 @@ body.theme-dark {
 html, body, #root {
   width: 100%;
   max-width: 100%;
+  /* `hidden` on one axis turns the element into a scroll container on both,
+     which broke document scrolling (and position: sticky) on the public site.
+     `clip` keeps the horizontal guard without creating a vertical scroller. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
