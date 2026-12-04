@@ -41,4 +41,32 @@
   .pb-safe {
     padding-bottom: 0;
   }
+
+  /* Agent 3: Desktop Top Navigation */
+  .tm-app-shell {
+    overflow-x: clip;
+  }
+
+  /* Prevent secondary page headers from sticking behind the sticky desktop top navbar */
+  .tm-app-shell:has(> .tm-desktop-topnav) > header.sticky {
+    position: static;
+  }
+
+  /* Remove mobile bottom-nav clearance spacers on desktop */
+  .tm-app-shell > .pb-24,
+  .tm-app-shell > .pb-28,
+  .tm-app-shell > .pb-36 {
+    padding-bottom: 1.5rem;
+  }
+
+  /* Crisp pointer-only hover feedback on inactive desktop top-nav items */
+  @media (hover: hover) and (pointer: fine) {
+    .tm-desktop-topnav-item:not([aria-current="page"]):hover {
+      background-color: var(--tm-surface-subtle);
+    }
+
+    .tm-desktop-topnav-item:not([aria-current="page"]):hover .tm-ink-muted {
+      color: var(--tm-ink);
+    }
+  }
 }
