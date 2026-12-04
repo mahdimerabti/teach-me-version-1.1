@@ -529,28 +529,31 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         className="relative w-full min-h-full rounded-[28px] overflow-hidden flex flex-col justify-between p-10 xl:p-12 text-white select-none"
         style={{
           background:
-            'radial-gradient(circle at 82% 18%, #93C5FD 0%, rgba(96, 165, 250, 0.35) 36%, transparent 65%), ' +
-            'radial-gradient(circle at 15% 88%, #091747 0%, #0F256E 42%, transparent 74%), ' +
-            'linear-gradient(140deg, #091747 0%, #1D4ED8 54%, #3B82F6 100%)',
+            'radial-gradient(circle at 80% 18%, #93C5FD 0%, rgba(96, 165, 250, 0.32) 34%, transparent 62%), ' +
+            'radial-gradient(circle at 18% 85%, #091747 0%, #0F256E 44%, transparent 74%), ' +
+            'linear-gradient(145deg, #091747 0%, #1D4ED8 54%, #2563EB 100%)',
         }}
       >
-        {/* Minimal White Brand Symbol (Top-Start) */}
-        <div className="relative z-10">
+        {/* Top spacer for vertical optical balance */}
+        <div className="h-4 shrink-0" aria-hidden="true" />
+
+        {/* Centered Large Official White Brand Logo */}
+        <div className="relative z-10 flex-1 flex items-center justify-center py-6">
           <img
-            src="/brand/teach-me-symbol-white.svg"
+            src="/brand/teach-me-stacked-reversed.svg"
             alt="Teach Me"
-            className="h-10 w-10 block"
+            className="w-[210px] xl:w-[240px] h-auto block drop-shadow-[0_12px_32px_rgba(9,23,71,0.35)]"
           />
         </div>
 
-        {/* Clean, Restrained Editorial Headline (Bottom-Start — Zero Clutter) */}
-        <div className="relative z-10 mt-auto max-w-[400px]">
-          <p className="text-sm font-medium text-blue-100/90 mb-2.5">
+        {/* Clean, Restrained Editorial Headline (Bottom-Center) */}
+        <div className="relative z-10 text-center max-w-[420px] mx-auto">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-blue-100/85 mb-2">
             {mode === 'forgot'
               ? t('Account recovery', 'استعادة الحساب', 'Récupération du compte')
               : t('Live online tutoring', 'دروس خصوصية مباشرة', 'Cours particuliers en direct')}
           </p>
-          <h2 className="text-[30px] xl:text-[34px] font-extrabold leading-[1.2] tracking-tight text-white text-balance">
+          <h2 className="text-[24px] xl:text-[26px] font-bold leading-[1.3] tracking-tight text-white text-balance">
             {mode === 'forgot'
               ? t(
                   'Get back into your learning hub securely.',
@@ -569,36 +572,38 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   );
 
   const desktopLanguageSwitcher = (
-    <div
-      dir="ltr"
-      role="group"
-      aria-label={t('Select language', 'اختر اللغة', 'Choisir la langue')}
-      className="hidden lg:inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--tm-canvas)] border border-[var(--tm-border)] absolute top-6 end-6 z-20"
-    >
-      {(
-        [
-          { code: 'ar', label: 'AR' },
-          { code: 'en', label: 'EN' },
-          { code: 'fr', label: 'FR' },
-        ] as const
-      ).map((item) => {
-        const isSelected = language === item.code;
-        return (
-          <button
-            key={item.code}
-            type="button"
-            onClick={() => onChangeLanguage(item.code)}
-            aria-pressed={isSelected}
-            className={`h-7 px-2.5 rounded-full text-[11px] font-bold tracking-wide transition-colors duration-150 active:scale-[0.97] select-none ${
-              isSelected
-                ? 'bg-[var(--tm-surface)] text-[#2563EB] shadow-xs'
-                : 'text-[var(--tm-ink-muted)] hover:text-[var(--tm-ink)]'
-            }`}
-          >
-            {item.label}
-          </button>
-        );
-      })}
+    <div className="hidden lg:block absolute top-6 end-6 z-20">
+      <div
+        dir="ltr"
+        role="group"
+        aria-label={t('Select language', 'اختر اللغة', 'Choisir la langue')}
+        className="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--tm-canvas)] border border-[var(--tm-border)]"
+      >
+        {(
+          [
+            { code: 'ar', label: 'AR' },
+            { code: 'en', label: 'EN' },
+            { code: 'fr', label: 'FR' },
+          ] as const
+        ).map((item) => {
+          const isSelected = language === item.code;
+          return (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => onChangeLanguage(item.code)}
+              aria-pressed={isSelected}
+              className={`h-7 px-2.5 rounded-full text-[11px] font-bold tracking-wide transition-colors duration-150 active:scale-[0.97] select-none ${
+                isSelected
+                  ? 'bg-[var(--tm-surface)] text-[#2563EB] shadow-xs'
+                  : 'text-[var(--tm-ink-muted)] hover:text-[var(--tm-ink)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 
