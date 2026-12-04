@@ -113,14 +113,14 @@ function VideoStreamTile({
     .toUpperCase();
 
   return (
-    <div className="relative w-full h-full min-h-[160px] bg-slate-900 rounded-2xl overflow-hidden border border-slate-200 shadow-sm group flex items-center justify-center">
+    <div className="relative w-full h-full min-h-[160px] bg-slate-900 rounded-2xl overflow-hidden border border-slate-200 lg:dark:border-white/10 shadow-sm group flex items-center justify-center">
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted={muted}
         className={`w-full h-full ${
-          participant.isSharingScreen ? 'object-contain bg-slate-950' : 'object-cover'
+          participant.isSharingScreen ? 'object-contain bg-slate-950' : 'object-cover lg:object-contain lg:bg-slate-950'
         } ${mirror && !participant.isSharingScreen ? '-scale-x-100' : ''} ${
           hasLiveVideo ? 'block' : 'hidden'
         }`}
@@ -220,7 +220,9 @@ export default function LiveMeetingRoom({
   );
 
   const [activeTab, setActiveTab] = useState<'video' | 'zoom-tool'>('video');
-  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('none');
+  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'chat' : 'none'
+  );
   const [connectionState, setConnectionState] = useState<
     'connecting' | 'connected' | 'reconnecting' | 'disconnected'
   >('connecting');
@@ -283,7 +285,7 @@ export default function LiveMeetingRoom({
   const canvasStreamRef = useRef<MediaStream | null>(null);
   const startTimeMsRef = useRef<number>(Date.now());
   const historyIdRef = useRef<string | null>(null);
-  const sidePanelRef = useRef<'none' | 'chat' | 'participants'>('none');
+  const sidePanelRef = useRef<'none' | 'chat' | 'participants'>(sidePanel);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const localCanDraw = isTutor || allowedDrawers.includes(localUserId);
@@ -874,7 +876,7 @@ export default function LiveMeetingRoom({
       )}
 
       {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 lg:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 lg:py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src={isDarkTheme ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
@@ -966,36 +968,38 @@ export default function LiveMeetingRoom({
       )}
 
       {/* Main Stage + Optional Side Drawer */}
-      <div className="flex-1 flex overflow-hidden relative min-h-0">
+      <div className="flex-1 flex lg:flex-row overflow-hidden relative min-h-0">
         {/* Stage Area */}
-        <div className="flex-1 flex flex-col overflow-hidden relative min-h-0 p-2 sm:p-4">
+        <div className="flex-1 lg:flex-1 lg:min-w-0 flex flex-col overflow-hidden relative min-h-0 p-2 sm:p-4 lg:p-5">
           {activeTab === 'video' ? (
             <div className="flex-1 flex flex-col gap-3 min-h-0">
               {pinnedParticipant ? (
-                <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
-                  <div className="flex-1 min-h-[240px]">
-                    <VideoStreamTile
-                      stream={
-                        pinnedParticipant.userId === localUserId
-                          ? screenStream || localStream
-                          : remoteStreams[pinnedParticipant.userId] || null
-                      }
-                      muted={pinnedParticipant.userId === localUserId}
-                      mirror={
-                        pinnedParticipant.userId === localUserId && facingMode === 'user'
-                      }
-                      participant={pinnedParticipant}
-                      isLocal={pinnedParticipant.userId === localUserId}
-                      isPinned={true}
-                      onTogglePin={() => setPinnedUserId(null)}
-                      language={language}
-                    />
+                <div className="flex-1 flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-0">
+                  <div className="flex-1 min-h-[240px] lg:min-w-0 lg:flex lg:items-center lg:justify-center">
+                    <div className="w-full h-full lg:h-auto lg:w-full lg:max-w-[calc((100dvh-11rem)*16/9)] lg:max-h-full lg:aspect-video">
+                      <VideoStreamTile
+                        stream={
+                          pinnedParticipant.userId === localUserId
+                            ? screenStream || localStream
+                            : remoteStreams[pinnedParticipant.userId] || null
+                        }
+                        muted={pinnedParticipant.userId === localUserId}
+                        mirror={
+                          pinnedParticipant.userId === localUserId && facingMode === 'user'
+                        }
+                        participant={pinnedParticipant}
+                        isLocal={pinnedParticipant.userId === localUserId}
+                        isPinned={true}
+                        onTogglePin={() => setPinnedUserId(null)}
+                        language={language}
+                      />
+                    </div>
                   </div>
-                  <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-64 h-36 lg:h-full">
+                  <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-56 xl:w-64 lg:shrink-0 h-36 lg:h-full">
                     {allParticipants
                       .filter((p) => p.userId !== pinnedParticipant.userId)
                       .map((p) => (
-                        <div key={p.userId} className="w-48 lg:w-full h-full lg:h-44 flex-shrink-0">
+                        <div key={p.userId} className="w-48 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                           <VideoStreamTile
                             stream={
                               p.userId === localUserId
@@ -1016,52 +1020,55 @@ export default function LiveMeetingRoom({
                 </div>
               ) : (
                 <div
-                  className={`flex-1 grid gap-3 min-h-0 ${
+                  className={`flex-1 grid gap-3 lg:gap-4 min-h-0 lg:content-center lg:items-center lg:overflow-y-auto ${
                     remoteParticipants.length === 0
                       ? 'grid-cols-1 md:grid-cols-2'
                       : remoteParticipants.length === 1
                       ? 'grid-cols-1 md:grid-cols-2'
-                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3'
                   }`}
                 >
                   {/* Local Video Tile */}
-                  <VideoStreamTile
-                    stream={screenStream || localStream}
-                    muted={true}
-                    mirror={facingMode === 'user' && !screenStream}
-                    participant={localParticipant}
-                    isLocal={true}
-                    onTogglePin={() => setPinnedUserId(localUserId)}
-                    language={language}
-                  />
+                  <div className="w-full h-full lg:h-auto lg:aspect-video lg:max-h-[calc(100dvh-11rem)]">
+                    <VideoStreamTile
+                      stream={screenStream || localStream}
+                      muted={true}
+                      mirror={facingMode === 'user' && !screenStream}
+                      participant={localParticipant}
+                      isLocal={true}
+                      onTogglePin={() => setPinnedUserId(localUserId)}
+                      language={language}
+                    />
+                  </div>
 
                   {/* Remote Participant Tiles */}
                   {remoteParticipants.map((remote) => (
-                    <VideoStreamTile
-                      key={remote.userId}
-                      stream={remoteStreams[remote.userId] || null}
-                      muted={false}
-                      mirror={false}
-                      participant={remote}
-                      isLocal={false}
-                      onTogglePin={() => setPinnedUserId(remote.userId)}
-                      language={language}
-                    />
+                    <div key={remote.userId} className="w-full h-full lg:h-auto lg:aspect-video lg:max-h-[calc(100dvh-11rem)]">
+                      <VideoStreamTile
+                        stream={remoteStreams[remote.userId] || null}
+                        muted={false}
+                        mirror={false}
+                        participant={remote}
+                        isLocal={false}
+                        onTogglePin={() => setPinnedUserId(remote.userId)}
+                        language={language}
+                      />
+                    </div>
                   ))}
 
                   {/* Clean White Waiting Card when Alone */}
                   {remoteParticipants.length === 0 && (
-                    <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
-                        <Users className="w-7 h-7 text-blue-600" />
+                    <div className="bg-white lg:bg-[var(--tm-surface)] border border-slate-200 lg:border-[var(--tm-border)] shadow-sm rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-4 lg:aspect-video lg:h-auto lg:max-h-[calc(100dvh-11rem)]">
+                      <div className="w-14 h-14 rounded-2xl bg-blue-50 lg:bg-[var(--tm-icon-well)] border border-blue-100 lg:border-[var(--tm-icon-well-border)] flex items-center justify-center">
+                        <Users className="w-7 h-7 text-blue-600 lg:text-[var(--tm-brand-text)]" />
                       </div>
                       <div className="space-y-1.5 max-w-sm">
-                        <h3 className="text-base font-bold text-slate-900">
+                        <h3 className="text-base font-bold text-slate-900 lg:text-[var(--tm-ink)]">
                           {isTutor
                             ? t('Waiting for students to join...', 'بانتظار انضمام الطلاب إلى الحصة...', 'En attente des étudiants...')
                             : t('Waiting for teacher to join...', 'بانتظار انضمام الأستاذ إلى الحصة...', 'En attente du professeur...')}
                         </h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">
+                        <p className="text-xs text-slate-500 lg:text-[var(--tm-ink-muted)] leading-relaxed">
                           {t(
                             'Your camera, microphone, and interactive whiteboard are ready. Audio and video connect automatically once another participant enters.',
                             'الكاميرا والميكروفون والسبورة التفاعلية جاهزة. سيتم الربط الصوتي والمرئي تلقائياً بمجرد دخول الطرف الآخر.'
@@ -1075,7 +1082,7 @@ export default function LiveMeetingRoom({
                             setActiveTab('zoom-tool');
                             if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
                           }}
-                          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+                          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 lg:active:scale-[0.97] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
                         >
                           <PenTool className="w-4 h-4" />
                           <span>{t('Open Whiteboard', 'فتح السبورة التفاعلية', 'Ouvrir le tableau')}</span>
@@ -1083,9 +1090,9 @@ export default function LiveMeetingRoom({
                         <button
                           type="button"
                           onClick={copyRoomCode}
-                          className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 transition-all"
+                          className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 lg:bg-[var(--tm-surface-subtle)] lg:hover:opacity-90 lg:active:scale-[0.97] text-slate-700 lg:text-[var(--tm-ink)] text-xs font-semibold flex items-center gap-1.5 border border-slate-200 lg:border-[var(--tm-border)] transition-all"
                         >
-                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          <Copy className="w-3.5 h-3.5 text-slate-500 lg:text-[var(--tm-ink-muted)]" />
                           <span>{t('Copy Invite Link', 'نسخ رابط الغرفة', 'Copier le lien')}</span>
                         </button>
                       </div>
@@ -1143,8 +1150,8 @@ export default function LiveMeetingRoom({
                 </div>
               )}
 
-              <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 relative">
-                <div className="flex-1 min-h-0 h-full">
+              <div className="flex-1 flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-0 relative">
+                <div className="flex-1 min-h-0 h-full lg:min-w-0">
                   <ZoomViewerWidget
                     roomId={roomId}
                     language={language}
@@ -1168,8 +1175,8 @@ export default function LiveMeetingRoom({
                 </div>
 
                 {/* Picture-in-Picture Cameras (compact on phones so infinite whiteboard gets max space) */}
-                <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
-                  <div className="w-32 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+                <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-56 xl:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
+                  <div className="w-32 sm:w-44 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                     <VideoStreamTile
                       stream={localStream}
                       muted={true}
@@ -1180,7 +1187,7 @@ export default function LiveMeetingRoom({
                     />
                   </div>
                   {remoteParticipants.map((remote) => (
-                    <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+                    <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                       <VideoStreamTile
                         stream={remoteStreams[remote.userId] || null}
                         muted={false}
@@ -1198,7 +1205,7 @@ export default function LiveMeetingRoom({
 
         {/* Collapsible Side Drawer: Participants & Full Teacher Permissions OR Live Chat */}
         {sidePanel !== 'none' && (
-          <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl">
+          <aside className="w-full sm:w-80 md:w-96 lg:w-[340px] xl:w-[360px] lg:shrink-0 lg:static lg:inset-auto lg:h-full lg:border-s lg:shadow-none tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl">
             <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
@@ -1472,7 +1479,7 @@ export default function LiveMeetingRoom({
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t('Type a message...', 'اكتب رسالة في الغرفة...', 'Écrivez un message...')}
-                    className="flex-1 h-10 tm-surface-subtle border tm-border focus:border-[#2563EB] rounded-full px-4 text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] outline-none transition-colors"
+                    className="flex-1 h-10 tm-surface-subtle border tm-border focus:border-[#2563EB] rounded-full px-4 text-[16px] lg:text-xs tm-ink placeholder:text-[var(--tm-ink-muted)] outline-none transition-colors"
                   />
                   <button
                     type="submit"
@@ -1489,13 +1496,13 @@ export default function LiveMeetingRoom({
       </div>
 
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
-      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30">
+      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 lg:max-w-none lg:px-6 lg:py-3 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between lg:justify-center gap-2 lg:gap-4 overflow-x-auto lg:overflow-visible z-30">
         {/* Left: Audio & Video Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={toggleMute}
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isMuted
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
                 : 'tm-surface-subtle tm-ink tm-border'
@@ -1517,7 +1524,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleCamera}
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isCameraOff
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
                 : 'tm-surface-subtle tm-ink tm-border'
@@ -1543,29 +1550,32 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={flipCamera}
-            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
+            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700 lg:active:scale-[0.97] transition-all flex items-center justify-center"
             title={t('Switch Front/Back Camera', 'تبديل الكاميرا')}
           >
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Desktop Subtle Group Divider */}
+        <div className="hidden lg:block h-6 w-px bg-[var(--tm-border)] shrink-0" aria-hidden="true" />
+
         {/* Center: Screen Share, Raise Hand, Vector Reactions, Participants, Chat */}
         <div className="flex items-center gap-1.5 sm:gap-2 relative flex-shrink-0">
           <button
             type="button"
             onClick={toggleScreenShare}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isSharingScreen
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700'
             }`}
             title={t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة')}
           >
             {isSharingScreen ? (
               <MonitorOff className="w-4 h-4" />
             ) : (
-              <Monitor className="w-4 h-4 text-blue-600" />
+              <Monitor className="w-4 h-4 text-blue-600 lg:dark:text-blue-400" />
             )}
             <span className="hidden sm:inline">
               {isSharingScreen
@@ -1577,10 +1587,10 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleRaiseHand}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isHandRaised
-                ? 'bg-amber-100 text-amber-800 border-amber-300'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                ? 'bg-amber-100 text-amber-800 border-amber-300 lg:dark:bg-amber-500/20 lg:dark:text-amber-300 lg:dark:border-amber-500/40'
+                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700'
             }`}
             title={t('Raise Hand', 'رفع اليد', 'Lever la main')}
           >
@@ -1595,13 +1605,13 @@ export default function LiveMeetingRoom({
             <button
               type="button"
               onClick={() => setShowReactionsMenu((prev) => !prev)}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
+              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700 lg:active:scale-[0.97] transition-all flex items-center justify-center"
               title={t('Reactions', 'تفاعلات', 'Réactions')}
             >
-              <Smile className="w-4 h-4 text-blue-600" />
+              <Smile className="w-4 h-4 text-blue-600 lg:dark:text-blue-400" />
             </button>
             {showReactionsMenu && (
-              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-2xl px-2.5 py-2 flex items-center gap-1 shadow-xl z-50">
+              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-white lg:dark:bg-slate-900 border border-slate-200 lg:dark:border-slate-700 rounded-2xl px-2.5 py-2 flex items-center gap-1 shadow-xl z-50">
                 {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
                   <button
                     key={id}
@@ -1611,7 +1621,7 @@ export default function LiveMeetingRoom({
                       controllerRef.current?.sendReaction(id);
                       setShowReactionsMenu(false);
                     }}
-                    className="w-10 h-10 rounded-xl hover:bg-slate-100 transition-colors flex items-center justify-center"
+                    className="w-10 h-10 rounded-xl hover:bg-slate-100 lg:dark:hover:bg-slate-800 lg:active:scale-95 transition-colors flex items-center justify-center"
                   >
                     <Icon className={`w-4 h-4 ${color}`} />
                   </button>
@@ -1625,10 +1635,10 @@ export default function LiveMeetingRoom({
             onClick={() =>
               setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
             }
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               sidePanel === 'participants'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700'
             }`}
           >
             <Users className="w-4 h-4" />
@@ -1638,10 +1648,10 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+            className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               sidePanel === 'chat'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700'
             }`}
           >
             <MessageSquare className="w-4 h-4" />
@@ -1654,13 +1664,16 @@ export default function LiveMeetingRoom({
           </button>
         </div>
 
+        {/* Desktop Subtle Group Divider */}
+        <div className="hidden lg:block h-6 w-px bg-[var(--tm-border)] shrink-0" aria-hidden="true" />
+
         {/* Right: Leave / End Meeting */}
         <div className="flex items-center gap-1.5 flex-shrink-0">
           {isTutor && (
             <button
               type="button"
               onClick={handleEndRoomForAll}
-              className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold rounded-xl text-xs transition-all"
+              className="hidden sm:flex min-h-[44px] lg:w-auto items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 lg:dark:bg-rose-500/15 lg:dark:hover:bg-rose-500/25 lg:dark:text-rose-300 lg:dark:border-rose-500/30 lg:active:scale-[0.97] font-semibold rounded-xl text-xs transition-all"
               title={t('End session for all participants', 'إنهاء الحصة للجميع')}
             >
               <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
@@ -1669,7 +1682,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={handleLeaveRoom}
-            className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
+            className="min-h-[44px] lg:w-auto flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
           >
             <PhoneOff className="w-4 h-4" />
             <span className="hidden sm:inline">{t('Leave', 'مغادرة', 'Quitter')}</span>
