@@ -1,0 +1,304 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/tutors</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/tutors</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/tutors</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/pricing</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/pricing"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/pricing"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/pricing"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/pricing"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/pricing</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/pricing"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/pricing"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/pricing"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/pricing"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/pricing</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/pricing"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/pricing"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/pricing"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/pricing"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/about</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/about"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/about"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/about"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/about"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/about</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/about"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/about"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/about"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/about"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/about</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.6</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/about"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/about"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/about"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/about"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/contact</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/contact"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/contact"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/contact"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/contact"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/contact</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/contact"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/contact"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/contact"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/contact"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/contact</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/contact"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/contact"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/contact"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/contact"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/legal/privacy</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/legal/privacy</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/legal/privacy</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/privacy"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/privacy"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/legal/terms</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/legal/terms</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/legal/terms</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/legal/terms"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/legal/terms"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/d1a5f10c-9e96-4228-ae1a-d3146e9bacaa"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/5c4fb154-d38b-4e6b-a927-8b47c384d769"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/fr/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+  </url>
+  <url>
+    <loc>https://teachmelearn.netlify.app/en/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://teachmelearn.netlify.app/fr/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://teachmelearn.netlify.app/en/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://teachmelearn.netlify.app/ar/tutors/dc0df6da-77b5-40c4-834e-d1f65e796b38"/>
+  </url>
+</urlset>

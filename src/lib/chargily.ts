@@ -18,6 +18,8 @@ export interface ChargilyCheckoutResponse {
 
 const CHARGILY_TEST_API_URL = 'https://pay.chargily.net/test/api/v2';
 const CHARGILY_LIVE_API_URL = 'https://pay.chargily.net/api/v2';
+void CHARGILY_TEST_API_URL;
+void CHARGILY_LIVE_API_URL;
 
 export async function createChargilyCheckout(
   params: ChargilyCheckoutParams
