@@ -5,3 +5,41 @@
    and be strictly scoped inside `@media (min-width: 1024px)` (or wider).
    Nothing below 1024px (phones and portrait tablets) may be altered here.
    ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Desktop Shell Layout Layer (>= 1024px)
+   Expands app & auth shells for desktop viewports and eliminates dead mobile
+   safe-area spacing so desktop screens have zero wasted negative space.
+   -------------------------------------------------------------------------- */
+@media (min-width: 1024px) {
+  .tm-app-shell {
+    max-width: 1200px;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .tm-auth-shell {
+    max-width: 1040px;
+  }
+
+  /* Strip mobile notch / home-indicator safe-area spacing on desktop */
+  .pt-safe {
+    padding-top: 0;
+  }
+
+  .pb-safe {
+    padding-bottom: 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Wide Desktop Shell Expansion (>= 1440px)
+   Uses wider desktop canvas cleanly without excessive side gutters.
+   -------------------------------------------------------------------------- */
+@media (min-width: 1440px) {
+  .tm-app-shell {
+    max-width: 1280px;
+  }
+}
