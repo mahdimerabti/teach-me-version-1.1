@@ -1,0 +1,7 @@
+/* ==========================================================================
+   Teach Me — Web Desktop Stylesheet (src/styles/web.css)
+   --------------------------------------------------------------------------
+   ALL desktop web layout and presentation overrides MUST live in this file
+   and be strictly scoped inside `@media (min-width: 1024px)` (or wider).
+   Nothing below 1024px (phones and portrait tablets) may be altered here.
+   ========================================================================== */

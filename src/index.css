@@ -997,3 +997,5 @@ body.theme-dark .glass-nav-bar {
   stroke-dashoffset: 28;
   opacity: 0;
 }
+
+@import "./styles/web.css";
