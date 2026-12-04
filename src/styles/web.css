@@ -7,13 +7,18 @@
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
-   Desktop Shell Layout Layer (>= 1024px)
-   Expands app & auth shells for desktop viewports and eliminates dead mobile
-   safe-area spacing so desktop screens have zero wasted negative space.
+   Desktop Full-Bleed Web Shell (>= 1024px)
+   Fills 100% of the browser viewport edge-to-edge (no boxed mobile frame,
+   no artificial side borders/shadows, no wasted negative space) while keeping
+   all base font sizes and icon sizes unchanged.
    -------------------------------------------------------------------------- */
 @media (min-width: 1024px) {
   .tm-app-shell {
-    max-width: 1200px;
+    width: 100%;
+    max-width: 100%;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
     padding-top: 0;
     padding-bottom: 0;
     padding-left: 0;
@@ -21,7 +26,11 @@
   }
 
   .tm-auth-shell {
-    max-width: 1040px;
+    width: 100%;
+    max-width: 100%;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
   }
 
   /* Strip mobile notch / home-indicator safe-area spacing on desktop */
@@ -31,15 +40,5 @@
 
   .pb-safe {
     padding-bottom: 0;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Wide Desktop Shell Expansion (>= 1440px)
-   Uses wider desktop canvas cleanly without excessive side gutters.
-   -------------------------------------------------------------------------- */
-@media (min-width: 1440px) {
-  .tm-app-shell {
-    max-width: 1280px;
   }
 }
