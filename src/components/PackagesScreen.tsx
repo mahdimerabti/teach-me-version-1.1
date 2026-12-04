@@ -97,7 +97,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
 
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
           onClick={onBack}
@@ -121,87 +121,89 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10">
-        {/* Clean Solid Teach Blue Balance Card */}
-        <section className="bg-[#2563EB] rounded-[20px] p-5 flex items-center gap-4 text-start text-white">
-          {!PAID_PLANS_ENABLED ? (
-            <Gift size={28} weight="regular" className="text-white shrink-0" />
-          ) : (
-            <Wallet size={28} weight="regular" className="text-white shrink-0" />
-          )}
-          <div className="min-w-0">
-            <p className="text-[#DBEAFE] text-xs font-medium">
-              {!PAID_PLANS_ENABLED
-                ? t('Remaining Free Trial Credits', 'رصيدك التجريبي المجاني المتبقي', 'Crédits d\'essai restants')
-                : t('Current Balance', 'رصيدك الحالي', 'Solde actuel')}
-            </p>
-            <p className="text-white font-extrabold text-2xl leading-tight mt-0.5 tabular-nums">
-              {balance} <span className="text-sm font-semibold text-[#DBEAFE]">{t('credits', 'رصيد', 'crédits')}</span>
-            </p>
-          </div>
-        </section>
-
-        {/* Free Trial Credits Card */}
-        {!PAID_PLANS_ENABLED && (
-          <section className="tm-surface border border-emerald-500/30 rounded-[20px] p-5 space-y-3.5 text-start">
-            <div className="flex items-start gap-3">
-              <Sparkle size={22} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <h2 className="font-extrabold tm-ink text-[15.5px] leading-snug">
-                  {t('Join Live Teacher Sessions for Free', 'انضم لحصص الأساتذة المباشرة مجاناً', 'Rejoignez les cours en direct gratuitement')}
-                </h2>
-                <p className="text-xs tm-ink-muted mt-1.5 leading-relaxed">
-                  {t(
-                    'Paid subscriptions are temporarily disabled while we offer free trial access. Each live session uses 1 free trial credit — claim more anytime when you run low!',
-                    'تم إيقاف الباقات المدفوعة مؤقتاً وإتاحة التجربة المجانية بالكامل. كل حصة مباشرة تستهلك رصيداً تجريبياً واحداً، ويمكنك المطالبة برصيد مجاني إضافي عند الحاجة!',
-                    'Les paiements sont temporairement désactivés pendant la période d\'essai. Chaque session utilise 1 crédit d\'essai gratuit.'
-                  )}
-                </p>
-              </div>
-            </div>
-
-            {trialBanner && (
-              <div className={`rounded-2xl p-3 text-xs font-semibold border ${
-                trialBanner.type === 'success'
-                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
-                  : trialBanner.type === 'info'
-                  ? 'bg-blue-500/10 tm-brand-text border-blue-500/25'
-                  : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25'
-              }`}>
-                {trialBanner.message}
-              </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
+        <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-stretch lg:max-w-[1280px]">
+          {/* Clean Solid Teach Blue Balance Card */}
+          <section className="bg-[#2563EB] rounded-[20px] p-5 flex items-center gap-4 text-start text-white lg:col-span-4 lg:p-6">
+            {!PAID_PLANS_ENABLED ? (
+              <Gift size={28} weight="regular" className="text-white shrink-0" />
+            ) : (
+              <Wallet size={28} weight="regular" className="text-white shrink-0" />
             )}
-
-            <button
-              type="button"
-              onClick={handleClaimFreeTrial}
-              disabled={claimingTrial}
-              className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-full font-bold text-sm transition-transform duration-150 flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {claimingTrial ? (
-                <><CircleNotch size={17} weight="bold" className="animate-spin" /> {t('Adding Free Credits...', 'جاري إضافة الأرصدة...')}</>
-              ) : (
-                <><Gift size={17} weight="regular" /> {t(`Claim +${FREE_TRIAL_INITIAL_CREDITS} Free Credits`, `استلام +${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`, `Réclamer +${FREE_TRIAL_INITIAL_CREDITS} crédits`)}</>
-              )}
-            </button>
+            <div className="min-w-0">
+              <p className="text-[#DBEAFE] text-xs font-medium">
+                {!PAID_PLANS_ENABLED
+                  ? t('Remaining Free Trial Credits', 'رصيدك التجريبي المجاني المتبقي', 'Crédits d\'essai restants')
+                  : t('Current Balance', 'رصيدك الحالي', 'Solde actuel')}
+              </p>
+              <p className="text-white font-extrabold text-2xl leading-tight mt-0.5 tabular-nums">
+                {balance} <span className="text-sm font-semibold text-[#DBEAFE]">{t('credits', 'رصيد', 'crédits')}</span>
+              </p>
+            </div>
           </section>
-        )}
 
-        {PAID_PLANS_ENABLED && (
-          <div className="tm-surface-subtle border tm-border rounded-[16px] p-3.5 flex items-center gap-3 text-start">
-            <CreditCard size={20} weight="regular" className="tm-brand-text shrink-0" />
-            <p className="text-xs tm-ink-muted leading-snug">
-              <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:')}</strong>{' '}
-              {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو الكارت البنكي CIB.')}
-            </p>
-          </div>
-        )}
+          {/* Free Trial Credits Card */}
+          {!PAID_PLANS_ENABLED && (
+            <section className="tm-surface border border-emerald-500/30 rounded-[20px] p-5 space-y-3.5 text-start lg:col-span-8 lg:p-6 lg:flex lg:flex-col lg:justify-between">
+              <div className="flex items-start gap-3">
+                <Sparkle size={22} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <h2 className="font-extrabold tm-ink text-[15.5px] leading-snug">
+                    {t('Join Live Teacher Sessions for Free', 'انضم لحصص الأساتذة المباشرة مجاناً', 'Rejoignez les cours en direct gratuitement')}
+                  </h2>
+                  <p className="text-xs tm-ink-muted mt-1.5 leading-relaxed lg:max-w-[68ch]">
+                    {t(
+                      'Paid subscriptions are temporarily disabled while we offer free trial access. Each live session uses 1 free trial credit — claim more anytime when you run low!',
+                      'تم إيقاف الباقات المدفوعة مؤقتاً وإتاحة التجربة المجانية بالكامل. كل حصة مباشرة تستهلك رصيداً تجريبياً واحداً، ويمكنك المطالبة برصيد مجاني إضافي عند الحاجة!',
+                      'Les paiements sont temporairement désactivés pendant la période d\'essai. Chaque session utilise 1 crédit d\'essai gratuit.'
+                    )}
+                  </p>
+                </div>
+              </div>
 
-        <div className="space-y-3">
+              {trialBanner && (
+                <div className={`rounded-2xl p-3 text-xs font-semibold border ${
+                  trialBanner.type === 'success'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                    : trialBanner.type === 'info'
+                    ? 'bg-blue-500/10 tm-brand-text border-blue-500/25'
+                    : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/25'
+                }`}>
+                  {trialBanner.message}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleClaimFreeTrial}
+                disabled={claimingTrial}
+                className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-full font-bold text-sm transition-transform duration-150 flex items-center justify-center gap-2 disabled:opacity-60 lg:w-auto lg:self-start lg:px-6"
+              >
+                {claimingTrial ? (
+                  <><CircleNotch size={17} weight="bold" className="animate-spin" /> {t('Adding Free Credits...', 'جاري إضافة الأرصدة...')}</>
+                ) : (
+                  <><Gift size={17} weight="regular" /> {t(`Claim +${FREE_TRIAL_INITIAL_CREDITS} Free Credits`, `استلام +${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`, `Réclamer +${FREE_TRIAL_INITIAL_CREDITS} crédits`)}</>
+                )}
+              </button>
+            </section>
+          )}
+
+          {PAID_PLANS_ENABLED && (
+            <div className="tm-surface-subtle border tm-border rounded-[16px] p-3.5 flex items-center gap-3 text-start lg:col-span-8 lg:rounded-[20px] lg:p-6">
+              <CreditCard size={20} weight="regular" className="tm-brand-text shrink-0" />
+              <p className="text-xs tm-ink-muted leading-snug lg:max-w-[68ch]">
+                <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:')}</strong>{' '}
+                {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو الكارت البنكي CIB.')}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-3 lg:gap-5 xl:gap-6 lg:max-w-[1280px]">
           {CREDIT_PACKAGES.map(pkg => (
             <div
               key={pkg.id}
-              className={`tm-surface rounded-[20px] p-5 border relative text-start ${
+              className={`tm-surface rounded-[20px] p-5 border relative text-start lg:flex lg:flex-col lg:justify-between ${
                 !PAID_PLANS_ENABLED
                   ? 'tm-border opacity-80'
                   : pkg.highlight
@@ -272,9 +274,9 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
 
       {/* Payment Modal */}
       {PAID_PLANS_ENABLED && selectedPkg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:p-6">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedPkg(null)} />
-          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-md shadow-2xl animate-slide-up text-start">
+          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-md shadow-2xl animate-slide-up text-start lg:max-w-lg lg:rounded-[28px]">
             <div className="flex items-center gap-3 border-b tm-border pb-4 mb-4">
               <ShieldCheck size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div>
@@ -360,7 +362,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       {justPurchased && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setJustPurchased(null)} />
-          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-sm text-center animate-slide-up shadow-2xl">
+          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-sm text-center animate-slide-up shadow-2xl lg:max-w-md lg:rounded-[28px]">
             <Sparkle size={40} weight="regular" className="text-emerald-500 mx-auto mb-3" />
             <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful!', 'تم الدفع بنجاح!')}</h3>
             <p className="text-sm tm-ink-muted mt-2">

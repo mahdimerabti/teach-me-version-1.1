@@ -39,10 +39,12 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
   const history = useCreditHistory();
   const balance = useCreditBalance();
   const dateLocale = language === 'ar' ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US';
+  const totalEarned = history.reduce((sum, e) => (e.amount > 0 ? sum + e.amount : sum), 0);
+  const totalSpent = history.reduce((sum, e) => (e.amount < 0 ? sum + Math.abs(e.amount) : sum), 0);
 
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
           onClick={onBack}
@@ -59,9 +61,29 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10">
+      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
+        {/* Desktop Summary Metrics Row */}
+        <section className="hidden lg:grid lg:grid-cols-4 lg:gap-4 lg:max-w-[1280px]">
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Current Balance', 'الرصيد الحالي', 'Solde actuel')}</p>
+            <p className="text-xl font-extrabold tm-brand-text mt-1 tabular-nums">{balance}</p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Total Earned', 'إجمالي المكتسب', 'Total reçu')}</p>
+            <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums"><span dir="ltr">+{totalEarned}</span></p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Total Spent', 'إجمالي المستهلك', 'Total utilisé')}</p>
+            <p className="text-xl font-extrabold text-red-600 dark:text-red-400 mt-1 tabular-nums"><span dir="ltr">-{totalSpent}</span></p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Transactions', 'عدد العمليات', 'Opérations')}</p>
+            <p className="text-xl font-extrabold tm-ink mt-1 tabular-nums">{history.length}</p>
+          </div>
+        </section>
+
         {history.length === 0 ? (
-          <div className="tm-surface rounded-[20px] border p-8 text-center flex flex-col items-center">
+          <div className="tm-surface rounded-[20px] border p-8 text-center flex flex-col items-center lg:py-16">
             <Wallet size={32} weight="regular" className="tm-brand-text mb-3" />
             <p className="text-sm font-bold tm-ink">
               {t('No credit activity yet', 'لا يوجد نشاط للرصيد بعد', 'Aucune activité de crédit')}
@@ -71,12 +93,12 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
             </p>
           </div>
         ) : (
-          <div className="tm-surface rounded-[20px] border overflow-hidden tm-divider">
+          <div className="tm-surface rounded-[20px] border overflow-hidden tm-divider lg:bg-transparent lg:border-0 lg:rounded-none lg:overflow-visible lg:divide-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:max-w-[1280px]">
             {history.map(entry => {
               const Icon = ICONS[entry.type];
               const style = STYLES[entry.type];
               return (
-                <div key={entry.id} className="p-4 flex items-center gap-3.5 text-start">
+                <div key={entry.id} className="p-4 flex items-center gap-3.5 text-start lg:bg-[var(--tm-surface)] lg:rounded-[20px] lg:border lg:border-[var(--tm-border)]">
                   <Icon size={22} weight="regular" className={`${style} shrink-0`} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold tm-ink truncate">
