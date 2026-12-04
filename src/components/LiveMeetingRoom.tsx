@@ -30,6 +30,7 @@ import {
   VolumeX,
   X
 } from 'lucide-react';
+import { CornersIn, CornersOut } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
 import {
   LiveRoomController,
@@ -74,7 +75,9 @@ function VideoStreamTile({
   participant,
   isLocal = false,
   isPinned = false,
+  isFullscreen = false,
   onTogglePin,
+  onToggleFullscreen,
   language
 }: {
   stream: MediaStream | null;
@@ -83,7 +86,9 @@ function VideoStreamTile({
   participant: RoomParticipantState;
   isLocal?: boolean;
   isPinned?: boolean;
+  isFullscreen?: boolean;
   onTogglePin?: () => void;
+  onToggleFullscreen?: () => void;
   language: 'en' | 'ar' | 'fr';
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -113,14 +118,22 @@ function VideoStreamTile({
     .toUpperCase();
 
   return (
-    <div className="relative w-full h-full min-h-[160px] bg-slate-900 rounded-2xl overflow-hidden border border-slate-200 shadow-sm group flex items-center justify-center">
+    <div
+      className={`relative w-full h-full ${
+        isFullscreen
+          ? 'bg-slate-950 rounded-none border-0'
+          : 'min-h-[160px] bg-slate-900 rounded-2xl border border-slate-200 shadow-sm'
+      } overflow-hidden group flex items-center justify-center`}
+    >
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted={muted}
         className={`w-full h-full ${
-          participant.isSharingScreen ? 'object-contain bg-slate-950' : 'object-cover'
+          isFullscreen || participant.isSharingScreen
+            ? 'object-contain bg-slate-950'
+            : 'object-cover'
         } ${mirror && !participant.isSharingScreen ? '-scale-x-100' : ''} ${
           hasLiveVideo ? 'block' : 'hidden'
         }`}
@@ -147,8 +160,8 @@ function VideoStreamTile({
         </div>
       )}
 
-      {/* Top Badges */}
-      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+      {/* Top Badges & Stage Actions */}
+      <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span
             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md border ${
@@ -175,20 +188,46 @@ function VideoStreamTile({
           )}
         </div>
 
-        {onTogglePin && (
-          <button
-            type="button"
-            onClick={onTogglePin}
-            className="pointer-events-auto p-1.5 rounded-xl bg-slate-900/70 hover:bg-blue-600 text-white border border-white/15 transition-all opacity-90 group-hover:opacity-100"
-            title={t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
-          >
-            <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current text-blue-300' : ''}`} />
-          </button>
+        {!isFullscreen && (onToggleFullscreen || onTogglePin) && (
+          <div className="flex items-center gap-1.5 pointer-events-auto">
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                className={`min-h-[32px] px-2.5 py-1.5 rounded-xl text-white border transition-all active:scale-95 flex items-center gap-1.5 text-[11px] font-bold shadow-md ${
+                  participant.isSharingScreen
+                    ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-blue-300/40 opacity-100'
+                    : 'bg-slate-900/75 hover:bg-[#2563EB] border-white/15 opacity-95 group-hover:opacity-100'
+                }`}
+                title={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
+                aria-label={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
+              >
+                <CornersOut weight="bold" className="w-3.5 h-3.5 shrink-0" />
+                {(participant.isSharingScreen || isPinned) && (
+                  <span className="hidden sm:inline whitespace-nowrap">
+                    {t('Fullscreen', 'تكبير', 'Plein écran')}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                className="min-h-[32px] min-w-[32px] p-1.5 rounded-xl bg-slate-900/75 hover:bg-blue-600 text-white border border-white/15 transition-all opacity-90 group-hover:opacity-100 flex items-center justify-center"
+                title={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
+                aria-label={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
+              >
+                <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-current text-blue-300' : ''}`} />
+              </button>
+            )}
+          </div>
         )}
       </div>
 
       {/* Bottom Name & Mic Bar */}
-      <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
+      <div className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between pointer-events-none">
         <div className="flex items-center gap-2 bg-slate-950/75 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-xl max-w-[85%]">
           {participant.isMuted ? (
             <MicOff className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
@@ -234,6 +273,7 @@ export default function LiveMeetingRoom({
   const [isSharingScreen, setIsSharingScreen] = useState(false);
   const [isStreamingCanvas, setIsStreamingCanvas] = useState(false);
   const [pinnedUserId, setPinnedUserId] = useState<string | null>(null);
+  const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [showReactionsMenu, setShowReactionsMenu] = useState(false);
   const [copiedRoomId, setCopiedRoomId] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -285,6 +325,107 @@ export default function LiveMeetingRoom({
   const historyIdRef = useRef<string | null>(null);
   const sidePanelRef = useRef<'none' | 'chat' | 'participants'>('none');
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const rootContainerRef = useRef<HTMLDivElement>(null);
+  const wasNativeFullscreenRef = useRef<boolean>(false);
+  const prevSharerIdRef = useRef<string | null>(null);
+  const isLeavingRef = useRef<boolean>(false);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const stopAllMediaTracks = useCallback(() => {
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current = null;
+    }
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      screenStreamRef.current = null;
+    }
+    if (canvasStreamRef.current) {
+      canvasStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      canvasStreamRef.current = null;
+    }
+  }, []);
+
+  const replaceOutgoingVideoTrack = useCallback(
+    async (track: MediaStreamTrack | null, isScreenShare = false) => {
+      const fn = controllerRef.current?.replaceOutgoingVideoTrack as
+        | ((t: MediaStreamTrack | null, isScreen?: boolean) => Promise<void>)
+        | undefined;
+      if (fn) {
+        await fn.call(controllerRef.current, track, isScreenShare);
+      }
+    },
+    []
+  );
+
+  const enterStageFullscreen = useCallback((targetUserId: string) => {
+    setPinnedUserId(targetUserId);
+    setIsStageFullscreen(true);
+    const el = rootContainerRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    try {
+      if (el?.requestFullscreen) {
+        el.requestFullscreen().catch(() => {});
+      } else if (el?.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+    } catch (_) {
+      // Graceful fallback to CSS fixed inset-0 fullscreen (Android WebView / iOS)
+    }
+  }, []);
+
+  const exitStageFullscreen = useCallback(() => {
+    setIsStageFullscreen(false);
+    wasNativeFullscreenRef.current = false;
+    try {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      if (doc.fullscreenElement && doc.exitFullscreen) {
+        doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
+    } catch (_) {}
+  }, []);
+
+  // Sync Escape key & native fullscreenchange when exiting Cinema Fullscreen Mode
+  useEffect(() => {
+    if (!isStageFullscreen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        exitStageFullscreen();
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
+      if (activeEl) {
+        wasNativeFullscreenRef.current = true;
+      } else if (wasNativeFullscreenRef.current) {
+        wasNativeFullscreenRef.current = false;
+        setIsStageFullscreen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+    };
+  }, [isStageFullscreen, exitStageFullscreen]);
 
   const localCanDraw = isTutor || allowedDrawers.includes(localUserId);
 
@@ -446,7 +587,8 @@ export default function LiveMeetingRoom({
           if (!mounted) return;
           setMessages((prev) => {
             if (prev.some((m) => m.id === msg.id)) return prev;
-            return [...prev, msg];
+            const capped = prev.length >= 250 ? prev.slice(-249) : prev;
+            return [...capped, msg];
           });
           if (sidePanelRef.current !== 'chat' && msg.senderId !== localUserId) {
             setUnreadCount((c) => c + 1);
@@ -471,7 +613,27 @@ export default function LiveMeetingRoom({
           if (isTutor) return;
 
           if (cmd.type === 'end-room') {
-            handleLeaveRoom();
+            if (isLeavingRef.current) return;
+            isLeavingRef.current = true;
+            exitStageFullscreen();
+            showToast(
+              t(
+                'Session ended by tutor.',
+                'انتهت الحصة من طرف الأستاذ.',
+                'La séance a été terminée par le professeur.'
+              )
+            );
+            window.setTimeout(async () => {
+              try {
+                if (historyIdRef.current) {
+                  await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
+                }
+                await controllerRef.current?.disconnect();
+              } finally {
+                stopAllMediaTracks();
+                onCloseRef.current();
+              }
+            }, 900);
             return;
           }
 
@@ -559,12 +721,7 @@ export default function LiveMeetingRoom({
     return () => {
       mounted = false;
       controller.disconnect();
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((tr) => tr.stop());
-      }
-      if (screenStreamRef.current) {
-        screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
-      }
+      stopAllMediaTracks();
     };
   }, [roomId, localUserId]);
 
@@ -623,7 +780,7 @@ export default function LiveMeetingRoom({
         localStreamRef.current.addTrack(newVideoTrack);
         setFacingMode(nextFacing);
         setIsCameraOff(false);
-        await controllerRef.current?.replaceOutgoingVideoTrack(newVideoTrack);
+        await replaceOutgoingVideoTrack(newVideoTrack, false);
         controllerRef.current?.updateLocalState({ isCameraOff: false });
       }
     } catch (_) {
@@ -639,9 +796,9 @@ export default function LiveMeetingRoom({
     setScreenStream(null);
     setIsSharingScreen(false);
     setIsStreamingCanvas(false);
-    await controllerRef.current?.replaceOutgoingVideoTrack(null);
+    await replaceOutgoingVideoTrack(null, false);
     controllerRef.current?.updateLocalState({ isSharingScreen: false });
-  }, []);
+  }, [replaceOutgoingVideoTrack]);
 
   const startCanvasBoardStream = useCallback(async () => {
     setActiveTab('zoom-tool');
@@ -652,12 +809,15 @@ export default function LiveMeetingRoom({
     const cStream = canvasStreamRef.current;
     const videoTrack = cStream?.getVideoTracks()[0] || null;
     if (videoTrack) {
+      if ('contentHint' in videoTrack) {
+        videoTrack.contentHint = 'detail';
+      }
       setIsSharingScreen(true);
       setIsStreamingCanvas(true);
-      await controllerRef.current?.replaceOutgoingVideoTrack(videoTrack);
+      await replaceOutgoingVideoTrack(videoTrack, true);
       controllerRef.current?.updateLocalState({ isSharingScreen: true });
     }
-  }, [isTutor]);
+  }, [isTutor, replaceOutgoingVideoTrack]);
 
   const toggleScreenShare = async () => {
     if (isSharingScreen) {
@@ -668,18 +828,25 @@ export default function LiveMeetingRoom({
     if (isNativeDisplayMediaSupported()) {
       try {
         const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 25, max: 30 } },
+          video: {
+            width: { ideal: 1920, max: 1920 },
+            height: { ideal: 1080, max: 1080 },
+            frameRate: { ideal: 15, max: 20 }
+          },
           audio: true
         });
         const screenTrack = displayStream.getVideoTracks()[0];
         if (screenTrack) {
+          if ('contentHint' in screenTrack) {
+            screenTrack.contentHint = 'detail';
+          }
           screenStreamRef.current = displayStream;
           setScreenStream(displayStream);
           setIsSharingScreen(true);
           screenTrack.onended = () => {
             stopScreenSharing();
           };
-          await controllerRef.current?.replaceOutgoingVideoTrack(screenTrack);
+          await replaceOutgoingVideoTrack(screenTrack, true);
           controllerRef.current?.updateLocalState({ isSharingScreen: true });
           if (isTutor) {
             controllerRef.current?.broadcastActiveMode('screenshare');
@@ -801,22 +968,78 @@ export default function LiveMeetingRoom({
     if (!trimmed || !controllerRef.current) return;
     setChatInput('');
     const sent = await controllerRef.current.sendChatMessage(trimmed, 'text');
-    setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
+    setMessages((prev) => {
+      if (prev.some((m) => m.id === sent.id)) return prev;
+      const capped = prev.length >= 250 ? prev.slice(-249) : prev;
+      return [...capped, sent];
+    });
     setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
 
-  const handleLeaveRoom = async () => {
-    if (historyIdRef.current) {
-      await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
+  const handleEndRoomForAll = useCallback(async () => {
+    if (isLeavingRef.current) return;
+    isLeavingRef.current = true;
+    exitStageFullscreen();
+    try {
+      if (historyIdRef.current) {
+        await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
+      }
+      const ctrl = controllerRef.current as
+        | (LiveRoomController & { endRoomForAll?: () => Promise<void> })
+        | null;
+      if (ctrl?.endRoomForAll) {
+        await ctrl.endRoomForAll();
+      } else if (ctrl) {
+        ctrl.broadcastHostCommand({ type: 'end-room' });
+        await new Promise((resolve) => window.setTimeout(resolve, 200));
+        await ctrl.disconnect();
+      }
+    } finally {
+      stopAllMediaTracks();
+      onCloseRef.current();
     }
-    await controllerRef.current?.disconnect();
-    onClose();
-  };
+  }, [exitStageFullscreen, stopAllMediaTracks]);
 
-  const handleEndRoomForAll = async () => {
-    controllerRef.current?.broadcastHostCommand({ type: 'end-room' });
-    await handleLeaveRoom();
-  };
+  const handleLeaveRoom = useCallback(async () => {
+    if (isTutor) {
+      await handleEndRoomForAll();
+      return;
+    }
+    if (isLeavingRef.current) return;
+    isLeavingRef.current = true;
+    exitStageFullscreen();
+    try {
+      if (historyIdRef.current) {
+        await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
+      }
+      await controllerRef.current?.disconnect();
+    } finally {
+      stopAllMediaTracks();
+      onCloseRef.current();
+    }
+  }, [isTutor, handleEndRoomForAll, exitStageFullscreen, stopAllMediaTracks]);
+
+  // Best-effort end-room broadcast when the tutor closes the tab/window
+  useEffect(() => {
+    if (!isTutor) return;
+    const handlePageExit = () => {
+      if (isLeavingRef.current) return;
+      isLeavingRef.current = true;
+      try {
+        controllerRef.current?.broadcastHostCommand({ type: 'end-room' });
+      } catch (_) {}
+      stopAllMediaTracks();
+      try {
+        onCloseRef.current();
+      } catch (_) {}
+    };
+    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('pagehide', handlePageExit);
+    return () => {
+      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('pagehide', handlePageExit);
+    };
+  }, [isTutor, stopAllMediaTracks]);
 
   const copyRoomCode = () => {
     const shareUrl =
@@ -850,29 +1073,92 @@ export default function LiveMeetingRoom({
   const pinnedParticipant = allParticipants.find((p) => p.userId === pinnedUserId) || null;
   const isDarkTheme = typeof document !== 'undefined' && document.body.classList.contains('theme-dark');
 
+  // Auto-pin active remote screen sharer (prioritizing host) so students immediately see screen share large
+  useEffect(() => {
+    const activeSharer =
+      remoteParticipants.find((p) => p.role === 'host' && p.isSharingScreen) ||
+      remoteParticipants.find((p) => p.isSharingScreen) ||
+      null;
+    const activeSharerId = activeSharer?.userId || null;
+
+    if (activeSharerId && activeSharerId !== prevSharerIdRef.current) {
+      setPinnedUserId(activeSharerId);
+      setActiveTab('video');
+    } else if (!activeSharerId && prevSharerIdRef.current) {
+      const stoppedId = prevSharerIdRef.current;
+      setPinnedUserId((prev) => (prev === stoppedId ? null : prev));
+    }
+    prevSharerIdRef.current = activeSharerId;
+  }, [remoteParticipants]);
+
+  // Exit fullscreen gracefully if the pinned participant leaves the room
+  useEffect(() => {
+    if (isStageFullscreen && !pinnedParticipant) {
+      exitStageFullscreen();
+    }
+  }, [isStageFullscreen, pinnedParticipant, exitStageFullscreen]);
+
+  const showCinemaFullscreen = isStageFullscreen && Boolean(pinnedParticipant);
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden">
+    <div
+      ref={rootContainerRef}
+      className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden"
+    >
       {/* Floating Vector Reactions */}
-      <div className="fixed bottom-24 start-4 sm:start-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
-        {floatingReactions.map((rx) => (
-          <div
-            key={rx.id}
-            className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg animate-bounce"
-          >
-            {renderReactionIcon(rx.emoji)}
-            <span className="text-xs font-bold tm-ink">{rx.senderName}</span>
-          </div>
-        ))}
-      </div>
+      {!showCinemaFullscreen && (
+        <div className="fixed bottom-24 start-4 sm:start-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
+          {floatingReactions.map((rx) => (
+            <div
+              key={rx.id}
+              className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg animate-bounce"
+            >
+              {renderReactionIcon(rx.emoji)}
+              <span className="text-xs font-bold tm-ink">{rx.senderName}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Live Permission Toast Notification */}
       {permissionToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 tm-surface border border-[#2563EB]/30 tm-ink px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold whitespace-nowrap max-w-[92vw]">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[75] tm-surface border border-[#2563EB]/30 tm-ink px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold whitespace-nowrap max-w-[92vw]">
           <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
           <span className="truncate">{permissionToast}</span>
         </div>
       )}
 
+      {/* Cinema Fullscreen Mode — 100% Viewport Screen Share / Video Stage */}
+      {showCinemaFullscreen && pinnedParticipant ? (
+        <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh]">
+          <VideoStreamTile
+            stream={
+              pinnedParticipant.userId === localUserId
+                ? screenStream || localStream
+                : remoteStreams[pinnedParticipant.userId] || null
+            }
+            muted={pinnedParticipant.userId === localUserId}
+            mirror={pinnedParticipant.userId === localUserId && facingMode === 'user'}
+            participant={pinnedParticipant}
+            isLocal={pinnedParticipant.userId === localUserId}
+            isPinned={true}
+            isFullscreen={true}
+            language={language}
+          />
+          <div className="fixed top-4 end-4 pt-[env(safe-area-inset-top)] z-[70] flex items-center gap-2">
+            <button
+              type="button"
+              onClick={exitStageFullscreen}
+              className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-all"
+              title={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
+            >
+              <CornersIn weight="bold" className="w-4 h-4 text-blue-400 shrink-0" />
+              <span>{t('Exit Fullscreen', 'تصغير', 'Réduire')}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
       <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-3 min-w-0">
@@ -988,6 +1274,7 @@ export default function LiveMeetingRoom({
                       isLocal={pinnedParticipant.userId === localUserId}
                       isPinned={true}
                       onTogglePin={() => setPinnedUserId(null)}
+                      onToggleFullscreen={() => enterStageFullscreen(pinnedParticipant.userId)}
                       language={language}
                     />
                   </div>
@@ -1008,6 +1295,7 @@ export default function LiveMeetingRoom({
                             isLocal={p.userId === localUserId}
                             isPinned={false}
                             onTogglePin={() => setPinnedUserId(p.userId)}
+                            onToggleFullscreen={() => enterStageFullscreen(p.userId)}
                             language={language}
                           />
                         </div>
@@ -1032,6 +1320,7 @@ export default function LiveMeetingRoom({
                     participant={localParticipant}
                     isLocal={true}
                     onTogglePin={() => setPinnedUserId(localUserId)}
+                    onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                     language={language}
                   />
 
@@ -1045,6 +1334,7 @@ export default function LiveMeetingRoom({
                       participant={remote}
                       isLocal={false}
                       onTogglePin={() => setPinnedUserId(remote.userId)}
+                      onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                       language={language}
                     />
                   ))}
@@ -1176,6 +1466,7 @@ export default function LiveMeetingRoom({
                       mirror={facingMode === 'user'}
                       participant={localParticipant}
                       isLocal={true}
+                      onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                       language={language}
                     />
                   </div>
@@ -1186,6 +1477,7 @@ export default function LiveMeetingRoom({
                         muted={false}
                         participant={remote}
                         isLocal={false}
+                        onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                         language={language}
                       />
                     </div>
@@ -1676,6 +1968,8 @@ export default function LiveMeetingRoom({
           </button>
         </div>
       </footer>
+        </>
+      )}
     </div>
   );
 }
