@@ -537,23 +537,23 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         {/* Top spacer for vertical optical balance */}
         <div className="h-4 shrink-0" aria-hidden="true" />
 
-        {/* Centered Large Official White Brand Logo */}
+        {/* Centered Large White Brand Symbol Only (Soft Luminous Glow) */}
         <div className="relative z-10 flex-1 flex items-center justify-center py-6">
           <img
-            src="/brand/teach-me-stacked-reversed.svg"
+            src="/brand/teach-me-symbol-white.svg"
             alt="Teach Me"
-            className="w-[210px] xl:w-[240px] h-auto block drop-shadow-[0_12px_32px_rgba(9,23,71,0.35)]"
+            className="w-[180px] xl:w-[210px] h-auto block drop-shadow-[0_0_48px_rgba(255,255,255,0.30)]"
           />
         </div>
 
-        {/* Clean, Restrained Editorial Headline (Bottom-Center) */}
-        <div className="relative z-10 text-center max-w-[420px] mx-auto">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-blue-100/85 mb-2">
+        {/* Clean Centered Eyebrow Pill & Editorial Headline */}
+        <div className="relative z-10 text-center max-w-[420px] mx-auto pb-2">
+          <span className="inline-flex items-center justify-center px-4 py-1 rounded-full bg-white/10 border border-white/25 backdrop-blur-sm text-xs font-medium text-white/95 mb-4">
             {mode === 'forgot'
               ? t('Account recovery', 'استعادة الحساب', 'Récupération du compte')
               : t('Live online tutoring', 'دروس خصوصية مباشرة', 'Cours particuliers en direct')}
-          </p>
-          <h2 className="text-[24px] xl:text-[26px] font-bold leading-[1.3] tracking-tight text-white text-balance">
+          </span>
+          <h2 className="text-[26px] xl:text-[28px] font-bold leading-[1.35] tracking-tight text-white text-balance">
             {mode === 'forgot'
               ? t(
                   'Get back into your learning hub securely.',
