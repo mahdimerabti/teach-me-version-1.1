@@ -59,7 +59,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10">
+      <div className="flex-1 overflow-y-auto p-4 pb-10 tm-stagger">
         {history.length === 0 ? (
           <div className="tm-surface rounded-[20px] border p-8 text-center flex flex-col items-center">
             <Wallet size={32} weight="regular" className="tm-brand-text mb-3" />

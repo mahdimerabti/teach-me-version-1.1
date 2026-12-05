@@ -1525,7 +1525,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </span>
         </header>
 
-        <div className="flex-1 overflow-y-auto pb-28 px-5 pt-6 space-y-7">
+        <div key="dashboard" className="flex-1 overflow-y-auto pb-28 px-5 pt-6 space-y-7 tm-stagger">
           {/* Interactive 2x2 (Phone) / 1x4 (Tablet) Connected Metrics Surface */}
           <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
             <div className="grid grid-cols-2 md:grid-cols-4">
@@ -1854,7 +1854,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
-        <div className="flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))]">
+        <div key="schedule" className="flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] tm-stagger">
           {/* Minimal Editorial Top Header (Matches Reference 99%) */}
           <header className="text-start">
             <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
@@ -2186,7 +2186,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-24 px-4 pt-5">
+      <div key="profile" className="flex-1 overflow-y-auto pb-24 px-4 pt-5 tm-stagger">
         {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
         <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
           <div className="relative shrink-0">
@@ -2424,44 +2424,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   if (screen === 'home' && activeNav === 'home') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      {upcomingBanner && (
-        <div className="bg-[#2563EB] text-white px-4 pt-[max(0.625rem,calc(env(safe-area-inset-top,0px)+0.5rem))] pb-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-              <Bell className="w-3.5 h-3.5 text-white" />
-            </div>
-            <div className="min-w-0 text-start">
-              <p className="text-xs font-bold truncate">
-                {upcomingBanner.session.status === 'live'
-                  ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
-                  : upcomingBanner.diffMinutes > 1
-                    ? t(
-                        `Class starts in ${upcomingBanner.diffMinutes} min`,
-                        `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
-                        `Cours dans ${upcomingBanner.diffMinutes} min`
-                      )
-                    : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
-              </p>
-              <p className="text-[11px] text-[#BFD3FF] truncate">
-                {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
-              enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
-            }}
-            className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
-          >
-            <Video className="w-3.5 h-3.5" />
-            {t('Join', 'انضمام', 'Rejoindre')}
-          </button>
-        </div>
-      )}
-
       {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20`}>
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-[var(--tm-safe-top,0px)] z-20">
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
@@ -2496,9 +2460,45 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div key="home" className="flex-1 overflow-y-auto pb-24 tm-stagger">
         {/* Direct Greeting + 48px Pill Search (4/8px Grid, Zero Eyebrow, Zero Generic Metric Box) */}
         <section className="px-4 pt-5 pb-2 relative">
+          {upcomingBanner && (
+            <div className="rounded-2xl bg-[#2563EB] text-white px-4 py-3 mb-4 flex items-center justify-between gap-3 shadow-[0_8px_20px_rgba(37,99,235,0.22)]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                  <Bell className="w-3.5 h-3.5 text-white" />
+                </div>
+                <div className="min-w-0 text-start">
+                  <p className="text-xs font-bold truncate">
+                    {upcomingBanner.session.status === 'live'
+                      ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
+                      : upcomingBanner.diffMinutes > 1
+                        ? t(
+                            `Class starts in ${upcomingBanner.diffMinutes} min`,
+                            `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
+                            `Cours dans ${upcomingBanner.diffMinutes} min`
+                          )
+                        : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
+                  </p>
+                  <p className="text-[11px] text-[#BFD3FF] truncate">
+                    {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
+                  enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
+                }}
+                className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
+              >
+                <Video className="w-3.5 h-3.5" />
+                {t('Join', 'انضمام', 'Rejoindre')}
+              </button>
+            </div>
+          )}
+
           <h1 className="text-[22px] font-extrabold leading-[1.3] tm-ink text-start mb-3.5">
             {t(`Hi, ${studentName.split(' ')[0]}`, `مرحباً، ${studentName.split(' ')[0]}`, `Bonjour, ${studentName.split(' ')[0]}`)}
           </h1>
@@ -3156,7 +3156,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3">
+      <div key="tutors" className="flex-1 overflow-y-auto p-4 pb-8 space-y-3 tm-stagger">
         {filteredTutors.length === 0 ? (
           <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4">
             <PhUsers size={34} weight="regular" className="tm-brand-text mx-auto" />
@@ -3376,7 +3376,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-5 pb-6">
+      <div key={`tutor-${selectedTutor.id}`} className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-5 pb-6 tm-stagger">
         {/* Clean Identity Card */}
         <section className="tm-surface rounded-[20px] border p-4 text-start">
           <div className="flex items-start gap-3.5">

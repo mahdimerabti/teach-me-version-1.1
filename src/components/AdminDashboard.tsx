@@ -441,7 +441,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       </header>
 
       {/* Main Scrollable Content */}
-      <main className="flex-1 overflow-y-auto pb-28">
+      <main key={activeTab} className="flex-1 overflow-y-auto pb-28 tm-stagger">
         {(fetchError || actionError) && (
           <div className="px-5 pt-5">
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">

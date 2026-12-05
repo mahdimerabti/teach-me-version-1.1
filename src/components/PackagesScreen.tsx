@@ -121,7 +121,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10 tm-stagger">
         {/* Clean Solid Teach Blue Balance Card */}
         <section className="bg-[#2563EB] rounded-[20px] p-5 flex items-center gap-4 text-start text-white">
           {!PAID_PLANS_ENABLED ? (

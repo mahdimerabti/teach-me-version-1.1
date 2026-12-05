@@ -920,7 +920,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-28">
+      <main key={tab} className="flex-1 overflow-y-auto pb-28 tm-stagger">
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-7">
             {/* Direct Greeting + Compact Quick Action Pills */}
@@ -1775,7 +1775,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             )}
           </div>
         )}
-      </div>
+      </main>
 
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (Matches StudentApp) */}
       {(() => {
