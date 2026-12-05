@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Tutor } from './db';
+import { invalidateAvailableSlotsCache } from './api';
 import { supabase } from './supabase';
 
 export type SelectedSlot = {
@@ -30,7 +31,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(fn => fn());
 
 let globalSessions: BookedSession[] = [];
-let isFetching = false;
+let inFlightFetch: Promise<void> | null = null;
 
 export function parseTimeToMinutes(value: string): number {
   if (!value) return 0;
@@ -63,74 +64,107 @@ export function convertDbTimeToFrontend(timeStr: string): string {
   return `${h}:${String(min).padStart(2, '0')} ${mer}`;
 }
 
-async function fetchSessions() {
-  if (isFetching) return;
-  const sessionResult = await supabase.auth.getSession();
-  if (!sessionResult.data.session) {
-    globalSessions = [];
-    notify();
-    return;
+async function fetchSessions(force = false): Promise<void> {
+  if (inFlightFetch) {
+    if (!force) return inFlightFetch;
+    await inFlightFetch;
   }
-  isFetching = true;
-  try {
-    const { data, error } = await supabase
-      .from('sessions')
-      .select(`
-        id,
-        booking_group_id,
-        tutor_id,
-        date,
-        start_time,
-        end_time,
-        status,
-        credit_cost,
-        live_room_id,
-        created_at,
-        subject,
-        tutors!inner (name, name_ar, status)
-      `)
-      .eq('tutors.status', 'approved');
 
-    if (error) throw error;
+  const run = (async () => {
+    const sessionResult = await supabase.auth.getSession();
+    if (!sessionResult.data.session) {
+      globalSessions = [];
+      notify();
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from('sessions')
+        .select(`
+          id,
+          booking_group_id,
+          tutor_id,
+          date,
+          start_time,
+          end_time,
+          status,
+          credit_cost,
+          live_room_id,
+          created_at,
+          subject,
+          tutors!inner (name, status)
+        `)
+        .eq('tutors.status', 'approved')
+        .order('date', { ascending: true })
+        .order('start_time', { ascending: true })
+        .limit(200);
 
-    globalSessions = (data || []).map((row: any) => ({
-      id: row.id,
-      bookingGroupId: row.booking_group_id,
-      tutorId: row.tutor_id,
-      tutorName: row.tutors?.name || 'Tutor',
-      subject: row.subject || 'Private lesson',
-      date: row.date,
-      startTime: convertDbTimeToFrontend(row.start_time),
-      endTime: convertDbTimeToFrontend(row.end_time),
-      creditCost: row.credit_cost,
-      status: row.status,
-      liveRoomId: row.live_room_id,
-      createdAt: row.created_at
-    })).sort((a, b) =>
-      a.date === b.date
-        ? parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
-        : a.date.localeCompare(b.date)
-    );
+      if (error) throw error;
 
-    notify();
-  } catch (err) {
-    console.error('Error fetching sessions:', err);
-  } finally {
-    isFetching = false;
-  }
+      globalSessions = (data || []).map((row: any) => ({
+        id: row.id,
+        bookingGroupId: row.booking_group_id,
+        tutorId: row.tutor_id,
+        tutorName: row.tutors?.name || 'Tutor',
+        subject: row.subject || 'Private lesson',
+        date: row.date,
+        startTime: convertDbTimeToFrontend(row.start_time),
+        endTime: convertDbTimeToFrontend(row.end_time),
+        creditCost: row.credit_cost,
+        status: row.status,
+        liveRoomId: row.live_room_id,
+        createdAt: row.created_at
+      })).sort((a, b) =>
+        a.date === b.date
+          ? parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
+          : a.date.localeCompare(b.date)
+      );
+
+      notify();
+    } catch (err) {
+      console.error('Error fetching sessions:', err);
+    } finally {
+      inFlightFetch = null;
+    }
+  })();
+
+  inFlightFetch = run;
+  return run;
 }
 
-let activeSessionsChannel: any = null;
+let activeSessionsChannel: ReturnType<typeof supabase.channel> | null = null;
+let pendingChannelTimer: ReturnType<typeof setTimeout> | null = null;
+let realtimeRefetchTimer: ReturnType<typeof setTimeout> | null = null;
+let authStateVersion = 0;
 
-supabase.auth.onAuthStateChange((_event, session) => {
+function cleanupSessionsChannel() {
+  if (pendingChannelTimer) {
+    clearTimeout(pendingChannelTimer);
+    pendingChannelTimer = null;
+  }
+  if (realtimeRefetchTimer) {
+    clearTimeout(realtimeRefetchTimer);
+    realtimeRefetchTimer = null;
+  }
   if (activeSessionsChannel) {
     supabase.removeChannel(activeSessionsChannel);
     activeSessionsChannel = null;
   }
+}
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  const version = ++authStateVersion;
+  cleanupSessionsChannel();
 
   if (session?.user) {
     // Defer DB calls outside onAuthStateChange so GoTrue releases its auth lock first
-    setTimeout(() => {
+    pendingChannelTimer = setTimeout(() => {
+      pendingChannelTimer = null;
+      if (version !== authStateVersion) return;
+      if (activeSessionsChannel) {
+        supabase.removeChannel(activeSessionsChannel);
+        activeSessionsChannel = null;
+      }
       void fetchSessions();
       activeSessionsChannel = supabase
         .channel('sessions-channel')
@@ -138,7 +172,11 @@ supabase.auth.onAuthStateChange((_event, session) => {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'sessions' },
           () => {
-            void fetchSessions();
+            if (realtimeRefetchTimer) clearTimeout(realtimeRefetchTimer);
+            realtimeRefetchTimer = setTimeout(() => {
+              realtimeRefetchTimer = null;
+              void fetchSessions();
+            }, 250);
           }
         )
         .subscribe();
@@ -196,7 +234,8 @@ export async function addSessionsRemote(
     return { ok: false, error: 'insufficient_credits' };
   }
 
-  await fetchSessions();
+  invalidateAvailableSlotsCache(tutorId);
+  await fetchSessions(true);
   
   const newSessions = globalSessions.filter(s => s.bookingGroupId === result.booking_group_id);
   return { ok: true, sessions: newSessions };

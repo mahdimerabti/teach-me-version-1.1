@@ -23,6 +23,30 @@ export default defineConfig({
   ],
   build: {
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (!normalized.includes("/node_modules/")) return;
+          if (
+            normalized.includes("/node_modules/react/") ||
+            normalized.includes("/node_modules/react-dom/") ||
+            normalized.includes("/node_modules/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (normalized.includes("/node_modules/@supabase/")) {
+            return "vendor-supabase";
+          }
+          if (
+            normalized.includes("/node_modules/@phosphor-icons/") ||
+            normalized.includes("/node_modules/lucide-react/")
+          ) {
+            return "vendor-icons";
+          }
+        },
+      },
+    },
   },
   server: {
     port: 5173,

@@ -58,20 +58,116 @@ export type WhiteboardSyncEvent =
   | { type: 'viewport'; scale: number; position: { x: number; y: number }; senderId: string }
   | { type: 'laser'; x: number; y: number; visible: boolean; senderName: string; senderId: string };
 
+const WHITEBOARD_SIGNED_URL_TTL_MS = 45 * 60 * 1000; // 45 min (under 60 min signature expiry)
+const WHITEBOARD_SIGNED_URL_CACHE_MAX = 500;
+const whiteboardSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const whiteboardSignedUrlInflight = new Map<string, Promise<string | null>>();
+
+function getCachedWhiteboardSignedUrl(storagePath: string): string | null {
+  const entry = whiteboardSignedUrlCache.get(storagePath);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    whiteboardSignedUrlCache.delete(storagePath);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedWhiteboardSignedUrl(storagePath: string, url: string): void {
+  if (whiteboardSignedUrlCache.size >= WHITEBOARD_SIGNED_URL_CACHE_MAX && !whiteboardSignedUrlCache.has(storagePath)) {
+    const oldestKey = whiteboardSignedUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      whiteboardSignedUrlCache.delete(oldestKey);
+    }
+  }
+  whiteboardSignedUrlCache.set(storagePath, {
+    url,
+    expiresAt: Date.now() + WHITEBOARD_SIGNED_URL_TTL_MS
+  });
+}
+
 /**
- * Generates a short-lived signed URL for a private whiteboard-media image.
+ * Generates a short-lived signed URL for a private whiteboard-media image,
+ * using an in-memory 45-min TTL cache and in-flight deduplication.
  */
 export async function getWhiteboardMediaSignedUrl(storagePath: string): Promise<string | null> {
   if (!storagePath) return null;
+
+  const cached = getCachedWhiteboardSignedUrl(storagePath);
+  if (cached) return cached;
+
+  const inflight = whiteboardSignedUrlInflight.get(storagePath);
+  if (inflight) return inflight;
+
+  const request = (async (): Promise<string | null> => {
+    try {
+      const { data, error } = await supabase.storage
+        .from('whiteboard-media')
+        .createSignedUrl(storagePath, 3600);
+      if (error || !data?.signedUrl) return null;
+      setCachedWhiteboardSignedUrl(storagePath, data.signedUrl);
+      return data.signedUrl;
+    } catch (_) {
+      return null;
+    } finally {
+      whiteboardSignedUrlInflight.delete(storagePath);
+    }
+  })();
+
+  whiteboardSignedUrlInflight.set(storagePath, request);
+  return request;
+}
+
+/**
+ * Batch-signs multiple whiteboard-media storage paths in a single Storage API call,
+ * serving hits from the 45-min in-memory signed URL cache.
+ */
+export async function getWhiteboardMediaSignedUrlsBatch(
+  storagePaths: string[]
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  const seen = new Set<string>();
+
+  for (const path of storagePaths) {
+    if (!path || seen.has(path)) continue;
+    seen.add(path);
+    const cached = getCachedWhiteboardSignedUrl(path);
+    if (cached) {
+      result.set(path, cached);
+    } else {
+      missing.push(path);
+    }
+  }
+
+  if (missing.length === 0) return result;
+
   try {
     const { data, error } = await supabase.storage
       .from('whiteboard-media')
-      .createSignedUrl(storagePath, 3600);
-    if (error || !data?.signedUrl) return null;
-    return data.signedUrl;
+      .createSignedUrls(missing, 3600);
+
+    if (!error && Array.isArray(data)) {
+      for (const item of data) {
+        if (item?.path && item?.signedUrl) {
+          setCachedWhiteboardSignedUrl(item.path, item.signedUrl);
+          result.set(item.path, item.signedUrl);
+        }
+      }
+      return result;
+    }
   } catch (_) {
-    return null;
+    // Fall back below if batch signing fails
   }
+
+  // Fallback: sign individually in parallel if createSignedUrls errored
+  const fallbackEntries = await Promise.all(
+    missing.map(async (path) => [path, await getWhiteboardMediaSignedUrl(path)] as const)
+  );
+  for (const [path, url] of fallbackEntries) {
+    if (url) result.set(path, url);
+  }
+  return result;
 }
 
 /**
@@ -287,9 +383,12 @@ export async function fetchMeetingHistory(userId: string): Promise<any[]> {
   try {
     const { data, error } = await supabase
       .from('meeting_history')
-      .select('*, sessions(*)')
+      .select(
+        'id, session_id, user_id, role, joined_at, ended_at, duration_seconds, status, sessions(id, tutor_id, subject, date, start_time, end_time, status, live_room_id)'
+      )
       .eq('user_id', userId)
-      .order('joined_at', { ascending: false });
+      .order('joined_at', { ascending: false })
+      .limit(100);
 
     if (error) {
       console.warn('Notice fetching meeting history:', error.message);
@@ -422,6 +521,13 @@ export class LiveRoomController {
       });
 
     // 2. Subscribe to Supabase Realtime Channel for Presence + Broadcast Signaling + Server DB Changes
+    if (this.channel) {
+      try {
+        supabase.removeChannel(this.channel);
+      } catch (_) {}
+      this.channel = null;
+    }
+
     const channel = supabase.channel(`room:${this.roomId}`, {
       config: {
         presence: { key: this.localUser.userId },
@@ -866,7 +972,7 @@ export class LiveRoomController {
   private async loadExistingMessages(): Promise<void> {
     const { data, error } = await supabase
       .from('room_messages')
-      .select('*')
+      .select('id, room_id, sender_id, sender_name, sender_role, content, kind, created_at')
       .eq('room_id', this.roomId)
       .order('created_at', { ascending: true })
       .limit(100);
@@ -1071,37 +1177,39 @@ export class LiveRoomController {
     this.isCustomVideoScreenShare = effectiveIsScreenShare;
     const trackToSend = newVideoTrack || (this.localStream ? this.localStream.getVideoTracks()[0] || null : null);
 
-    for (const [peerId, pc] of this.peers.entries()) {
-      const sender =
-        pc.getSenders().find((s) => s.track?.kind === 'video') ||
-        pc
-          .getTransceivers()
-          .find(
-            (t) =>
-              t.receiver.track?.kind === 'video' &&
-              (t.direction === 'sendrecv' || t.direction === 'sendonly')
-          )?.sender;
+    await Promise.all(
+      Array.from(this.peers.entries()).map(async ([peerId, pc]) => {
+        const sender =
+          pc.getSenders().find((s) => s.track?.kind === 'video') ||
+          pc
+            .getTransceivers()
+            .find(
+              (t) =>
+                t.receiver.track?.kind === 'video' &&
+                (t.direction === 'sendrecv' || t.direction === 'sendonly')
+            )?.sender;
 
-      if (sender) {
-        try {
-          await sender.replaceTrack(trackToSend);
-          if (trackToSend) {
-            await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+        if (sender) {
+          try {
+            await sender.replaceTrack(trackToSend);
+            if (trackToSend) {
+              await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+            }
+          } catch (err) {
+            console.warn('replaceTrack warning:', err);
           }
-        } catch (err) {
-          console.warn('replaceTrack warning:', err);
+        } else if (trackToSend) {
+          try {
+            const streamForTrack = this.localStream || new MediaStream([trackToSend]);
+            pc.addTrack(trackToSend, streamForTrack);
+            await this.sendOfferToPeer(peerId, pc);
+            await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+          } catch (err) {
+            console.warn('addTrack renegotiation warning:', err);
+          }
         }
-      } else if (trackToSend) {
-        try {
-          const streamForTrack = this.localStream || new MediaStream([trackToSend]);
-          pc.addTrack(trackToSend, streamForTrack);
-          await this.sendOfferToPeer(peerId, pc);
-          await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
-        } catch (err) {
-          console.warn('addTrack renegotiation warning:', err);
-        }
-      }
-    }
+      })
+    );
   }
 
   public async updateLocalState(patch: Partial<Pick<RoomParticipantState, 'isMuted' | 'isCameraOff' | 'isHandRaised' | 'isSharingScreen'>>): Promise<void> {
@@ -1204,37 +1312,39 @@ export class LiveRoomController {
   }
 
   private async loadInitialWhiteboardState(): Promise<void> {
-    // 1. Hydrate server-side drawing permissions from public.room_participants
-    const { data: partRows } = await supabase
-      .from('room_participants')
-      .select('user_id, role, can_draw')
-      .eq('room_id', this.roomId);
+    // Hydrate drawing permissions, strokes, and objects in parallel (no sequential waterfall)
+    const loadPermissions = async () => {
+      const { data: partRows } = await supabase
+        .from('room_participants')
+        .select('user_id, role, can_draw')
+        .eq('room_id', this.roomId);
 
-    if (partRows && !this.isDestroyed) {
-      for (const row of partRows) {
-        if (row.role === 'host') {
-          this.verifiedHostIds.add(row.user_id);
+      if (partRows && !this.isDestroyed) {
+        for (const row of partRows) {
+          if (row.role === 'host') {
+            this.verifiedHostIds.add(row.user_id);
+          }
+          const allowed = row.role === 'host' || Boolean(row.can_draw);
+          if (allowed) {
+            this.allowedDrawers.add(row.user_id);
+          } else {
+            this.allowedDrawers.delete(row.user_id);
+          }
+          const existing = this.participantsMap.get(row.user_id);
+          if (existing) {
+            this.participantsMap.set(row.user_id, { ...existing, canDraw: allowed });
+          }
+          if (row.user_id === this.localUser.userId) {
+            this.localUser = { ...this.localUser, canDraw: allowed };
+          }
         }
-        const allowed = row.role === 'host' || Boolean(row.can_draw);
-        if (allowed) {
-          this.allowedDrawers.add(row.user_id);
-        } else {
-          this.allowedDrawers.delete(row.user_id);
-        }
-        const existing = this.participantsMap.get(row.user_id);
-        if (existing) {
-          this.participantsMap.set(row.user_id, { ...existing, canDraw: allowed });
-        }
-        if (row.user_id === this.localUser.userId) {
-          this.localUser = { ...this.localUser, canDraw: allowed };
-        }
+        this.emitParticipants();
+        this.emitDrawingPermissions();
       }
-      this.emitParticipants();
-      this.emitDrawingPermissions();
-    }
+    };
 
-    // 2. Hydrate persisted non-undone strokes & objects from Supabase
     await Promise.all([
+      loadPermissions(),
       this.loadExistingWhiteboardStrokes(),
       this.loadExistingWhiteboardObjects()
     ]);
@@ -1250,24 +1360,29 @@ export class LiveRoomController {
       .limit(200);
 
     if (error || !rows || this.isDestroyed) return;
-    const objects: WhiteboardObjectPayload[] = await Promise.all(
-      rows.map(async (row: any) => ({
-        id: row.id,
-        kind: (row.kind === 'text' ? 'text' : 'image') as 'image' | 'text',
-        storagePath: row.storage_path || null,
-        signedUrl: row.storage_path ? await getWhiteboardMediaSignedUrl(row.storage_path) : null,
-        textContent: row.text_content || '',
-        color: row.color || '#0F172A',
-        fontSize: Number(row.font_size || 22),
-        x: Number(row.x || 0),
-        y: Number(row.y || 0),
-        width: Number(row.width || 320),
-        height: Number(row.height || 240),
-        rotation: Number(row.rotation || 0),
-        zIndex: Number(row.z_index || 1),
-        senderId: row.sender_id
-      }))
-    );
+
+    const storagePaths = rows
+      .map((row: any) => row.storage_path)
+      .filter((p: unknown): p is string => typeof p === 'string' && p.length > 0);
+    const signedUrlMap = await getWhiteboardMediaSignedUrlsBatch(storagePaths);
+    if (this.isDestroyed) return;
+
+    const objects: WhiteboardObjectPayload[] = rows.map((row: any) => ({
+      id: row.id,
+      kind: (row.kind === 'text' ? 'text' : 'image') as 'image' | 'text',
+      storagePath: row.storage_path || null,
+      signedUrl: row.storage_path ? signedUrlMap.get(row.storage_path) ?? null : null,
+      textContent: row.text_content || '',
+      color: row.color || '#0F172A',
+      fontSize: Number(row.font_size || 22),
+      x: Number(row.x || 0),
+      y: Number(row.y || 0),
+      width: Number(row.width || 320),
+      height: Number(row.height || 240),
+      rotation: Number(row.rotation || 0),
+      zIndex: Number(row.z_index || 1),
+      senderId: row.sender_id
+    }));
     this.callbacks.onWhiteboardSync({ type: 'sync-objects', objects });
   }
 
@@ -1466,25 +1581,29 @@ export class LiveRoomController {
   public async endRoomForAll(): Promise<void> {
     if (this.localUser.role === 'host') {
       this.verifiedHostIds.add(this.localUser.userId);
+      const tasks: Promise<unknown>[] = [
+        Promise.resolve(
+          supabase
+            .from('rooms')
+            .update({
+              status: 'ended',
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', this.roomId)
+        )
+      ];
       if (this.channel) {
-        try {
-          await this.channel.send({
-            type: 'broadcast',
-            event: 'host-command',
-            payload: { type: 'end-room', senderId: this.localUser.userId }
-          });
-        } catch (_) {}
+        tasks.push(
+          Promise.resolve(
+            this.channel.send({
+              type: 'broadcast',
+              event: 'host-command',
+              payload: { type: 'end-room', senderId: this.localUser.userId }
+            })
+          )
+        );
       }
-
-      try {
-        await supabase
-          .from('rooms')
-          .update({
-            status: 'ended',
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', this.roomId);
-      } catch (_) {}
+      await Promise.allSettled(tasks);
 
       // Wait 220ms so the Realtime WebSocket frame flushes reliably to all connected students
       await new Promise((resolve) => setTimeout(resolve, 220));

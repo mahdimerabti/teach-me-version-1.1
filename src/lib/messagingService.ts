@@ -102,6 +102,9 @@ export async function getOrCreateConversation(studentId: string, tutorUserIdOrId
   }
 }
 
+const CONVERSATION_COLUMNS = 'id, student_id, tutor_id, last_message, last_message_at, created_at';
+const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, receiver_id, content, status, is_read, created_at';
+
 /**
  * Fetches all conversations for the active user with metadata and unread count.
  */
@@ -112,64 +115,75 @@ export async function fetchUserConversations(userId: string, isTutor: boolean): 
     const filterField = isTutor ? 'tutor_id' : 'student_id';
     const { data: convs, error } = await supabase
       .from('conversations')
-      .select('*')
+      .select(CONVERSATION_COLUMNS)
       .eq(filterField, userId)
-      .order('last_message_at', { ascending: false });
+      .order('last_message_at', { ascending: false })
+      .limit(100);
 
     if (error || !convs) {
       console.warn('Notice fetching user conversations:', error?.message);
       return [];
     }
 
-    // Batch-fetch participant names/avatars safely via SECURITY DEFINER RPC
+    if (convs.length === 0) return [];
+
+    const convIds = convs.map((c) => c.id);
     const otherIds = Array.from(
       new Set(convs.map((c) => (isTutor ? c.student_id : c.tutor_id)).filter(Boolean))
     );
+
     const profileMap: Record<string, { full_name?: string; avatar_url?: string }> = {};
-    if (otherIds.length > 0) {
-      try {
-        const { data: partProfs } = await supabase.rpc('get_participant_profiles', {
-          p_user_ids: otherIds
-        });
-        if (Array.isArray(partProfs)) {
-          partProfs.forEach((p: any) => {
-            if (p?.user_id) profileMap[p.user_id] = p;
-          });
-        }
-      } catch (_) {}
-    }
+    const unreadCountMap = new Map<string, number>();
 
-    // Fetch unread message count for each conversation
-    const enriched = await Promise.all(
-      convs.map(async (conv) => {
-        const otherUserId = isTutor ? conv.student_id : conv.tutor_id;
-        const prof = profileMap[otherUserId];
-        const pName = prof?.full_name || (isTutor ? 'Student' : 'Tutor');
-        const pAvatar = prof?.avatar_url || '';
-
-        // Fetch unread count
-        let unread = 0;
+    // Batch-fetch participant profiles and unread message counts in parallel (eliminates N+1 & waterfall)
+    await Promise.all([
+      otherIds.length > 0
+        ? (async () => {
+            try {
+              const { data: partProfs } = await supabase.rpc('get_participant_profiles', {
+                p_user_ids: otherIds
+              });
+              if (Array.isArray(partProfs)) {
+                partProfs.forEach((p: any) => {
+                  if (p?.user_id) profileMap[p.user_id] = p;
+                });
+              }
+            } catch (_) {}
+          })()
+        : Promise.resolve(),
+      (async () => {
         try {
-          const { count } = await supabase
+          const { data: unreadRows } = await supabase
             .from('messages')
-            .select('id', { count: 'exact', head: true })
-            .eq('conversation_id', conv.id)
+            .select('conversation_id')
+            .in('conversation_id', convIds)
             .eq('receiver_id', userId)
             .eq('is_read', false);
 
-          unread = count || 0;
+          if (Array.isArray(unreadRows)) {
+            for (const row of unreadRows) {
+              if (row.conversation_id) {
+                unreadCountMap.set(
+                  row.conversation_id,
+                  (unreadCountMap.get(row.conversation_id) || 0) + 1
+                );
+              }
+            }
+          }
         } catch (_) {}
+      })()
+    ]);
 
-        return {
-          ...conv,
-          participantName: pName,
-          participantAvatar: pAvatar,
-          unreadCount: unread
-        };
-      })
-    );
-
-    return enriched;
+    return convs.map((conv) => {
+      const otherUserId = isTutor ? conv.student_id : conv.tutor_id;
+      const prof = profileMap[otherUserId];
+      return {
+        ...conv,
+        participantName: prof?.full_name || (isTutor ? 'Student' : 'Tutor'),
+        participantAvatar: prof?.avatar_url || '',
+        unreadCount: unreadCountMap.get(conv.id) || 0
+      };
+    });
   } catch (err) {
     console.warn('Exception in fetchUserConversations:', err);
     return [];
@@ -177,7 +191,7 @@ export async function fetchUserConversations(userId: string, isTutor: boolean): 
 }
 
 /**
- * Fetches all messages in a conversation thread.
+ * Fetches recent messages in a conversation thread (bounded to latest 200, returned chronologically).
  */
 export async function fetchMessages(conversationId: string): Promise<DBMessage[]> {
   if (!conversationId) return [];
@@ -185,9 +199,10 @@ export async function fetchMessages(conversationId: string): Promise<DBMessage[]
   try {
     const { data, error } = await supabase
       .from('messages')
-      .select('*')
+      .select(MESSAGE_COLUMNS)
       .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: false })
+      .limit(200);
 
     if (error) {
       console.warn('Notice fetching messages from DB:', error.message);
@@ -195,10 +210,11 @@ export async function fetchMessages(conversationId: string): Promise<DBMessage[]
       const cached = localStorage.getItem(`tm_messages_${conversationId}`);
       return cached ? JSON.parse(cached) : [];
     }
+    const ordered = data ? [...data].reverse() : [];
     if (data) {
-      localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(data));
+      localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(ordered));
     }
-    return data || [];
+    return ordered;
   } catch (err) {
     console.warn('Exception in fetchMessages:', err);
     const cached = localStorage.getItem(`tm_messages_${conversationId}`);
@@ -248,7 +264,7 @@ export async function sendChatMessage({
         is_read: false,
         created_at: now
       })
-      .select()
+      .select(MESSAGE_COLUMNS)
       .maybeSingle();
 
     if (error) {
