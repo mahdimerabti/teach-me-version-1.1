@@ -441,7 +441,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       </header>
 
       {/* Main Scrollable Content */}
-      <main className="flex-1 overflow-y-auto pb-28 lg:pb-10">
+      <main key={activeTab} className="flex-1 overflow-y-auto pb-28 lg:pb-10">
         {(fetchError || actionError) && (
           <div className="px-5 pt-5 lg:px-8 xl:px-10 lg:pt-4">
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">
@@ -466,7 +466,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="px-5 pt-6 pb-8 space-y-7 animate-fade-in lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-7 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-6">
             {/* Greeting + Admin Identity */}
             <section className="text-start">
               <div className="flex items-center justify-between gap-3">
@@ -644,7 +644,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 2: TUTORS MANAGEMENT */}
         {activeTab === 'tutors' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -902,7 +902,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 3: SESSIONS AUDIT */}
         {activeTab === 'sessions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="space-y-6 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
               <div className="flex items-center justify-between gap-3 lg:justify-start">
                 <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
@@ -1025,7 +1025,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 4: SALES & FINANCE */}
         {activeTab === 'finance' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
               <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>

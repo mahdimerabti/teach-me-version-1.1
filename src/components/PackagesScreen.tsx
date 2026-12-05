@@ -121,7 +121,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6 tm-stagger">
         <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-stretch lg:max-w-[1280px]">
           {/* Clean Solid Teach Blue Balance Card */}
           <section className="bg-[#2563EB] rounded-[20px] p-5 flex items-center gap-4 text-start text-white lg:col-span-4 lg:p-6">

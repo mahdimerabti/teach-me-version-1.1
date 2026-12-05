@@ -61,7 +61,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6 tm-stagger">
         {/* Desktop Summary Metrics Row */}
         <section className="hidden lg:grid lg:grid-cols-4 lg:gap-4 lg:max-w-[1280px]">
           <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">

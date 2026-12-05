@@ -920,9 +920,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-28 lg:pb-10">
+      <div key={tab} className="flex-1 overflow-y-auto pb-28 lg:pb-10">
         {tab === 'home' && (
-          <div className="px-5 pt-6 pb-8 space-y-7 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-7 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
             {/* Direct Greeting + Compact Quick Action Pills */}
             <section className="lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
               <div className="text-start lg:min-w-0 lg:max-w-full lg:justify-self-start">
@@ -1166,7 +1166,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         )}
 
         {tab === 'questions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -1310,7 +1310,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           };
 
           return (
-            <div className="px-5 pt-6 pb-20 space-y-2 relative lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6">
+            <div className="px-5 pt-6 pb-20 space-y-2 relative lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
               {/* Minimal Editorial Top Header (Matches Student Schedule 99%) */}
               <div className="text-start lg:flex lg:items-end lg:justify-between lg:gap-4">
                 <div>
@@ -1549,7 +1549,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         })()}
 
         {tab === 'profile' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 text-start lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-6 text-start lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
             <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
               {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
@@ -1682,7 +1682,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           </div>
         )}
         {tab === 'messages' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start tm-stagger">
             {/* Conversation List Pane (Mobile: shown when !selectedConv; Desktop: persistent left/start pane) */}
             <div className={`space-y-5 lg:col-span-5 xl:col-span-4 ${selectedConv ? 'hidden lg:block' : 'block'}`}>
               <div className="flex items-center justify-between gap-3">
