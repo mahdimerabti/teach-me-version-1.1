@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
+import { sanitizeExternalUrl } from '../lib/security';
 import {
   LiveRoomController,
   isNativeDisplayMediaSupported,
@@ -141,17 +142,20 @@ function VideoStreamTile({
 
       {!hasLiveVideo && (
         <div className="flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-          {participant.avatarUrl ? (
-            <img
-              src={participant.avatarUrl}
-              alt={participant.displayName}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
-            />
-          ) : (
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
-              {initials}
-            </div>
-          )}
+          {(() => {
+            const safeAvatarUrl = sanitizeExternalUrl(participant.avatarUrl);
+            return safeAvatarUrl ? (
+              <img
+                src={safeAvatarUrl}
+                alt={participant.displayName}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
+              />
+            ) : (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
+                {initials}
+              </div>
+            );
+          })()}
           <span className="text-xs text-slate-300 font-medium">
             {participant.isCameraOff
               ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
@@ -409,6 +413,9 @@ export default function LiveMeetingRoom({
   useEffect(() => {
     if (!isStageFullscreen) return;
 
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    wasNativeFullscreenRef.current = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         exitStageFullscreen();
@@ -416,7 +423,6 @@ export default function LiveMeetingRoom({
     };
 
     const handleFullscreenChange = () => {
-      const doc = document as Document & { webkitFullscreenElement?: Element | null };
       const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
       if (activeEl) {
         wasNativeFullscreenRef.current = true;
@@ -805,20 +811,22 @@ export default function LiveMeetingRoom({
         audio: false
       });
       const newVideoTrack = newStream.getVideoTracks()[0];
-      if (newVideoTrack && localStreamRef.current) {
-        const oldVideoTracks = localStreamRef.current.getVideoTracks();
-        oldVideoTracks.forEach((tr) => {
-          localStreamRef.current?.removeTrack(tr);
-          tr.stop();
-        });
-        localStreamRef.current.addTrack(newVideoTrack);
-        setFacingMode(nextFacing);
-        setIsCameraOff(false);
-        await replaceOutgoingVideoTrack(newVideoTrack, false);
-        controllerRef.current?.updateLocalState({ isCameraOff: false });
+      if (!newVideoTrack || !localStreamRef.current) {
+        newStream.getTracks().forEach((tr) => tr.stop());
+        return;
       }
-    } catch (_) {
+      const oldVideoTracks = localStreamRef.current.getVideoTracks();
+      oldVideoTracks.forEach((tr) => {
+        localStreamRef.current?.removeTrack(tr);
+        tr.stop();
+      });
+      localStreamRef.current.addTrack(newVideoTrack);
       setFacingMode(nextFacing);
+      setIsCameraOff(false);
+      await replaceOutgoingVideoTrack(newVideoTrack, false);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+    } catch (_) {
+      // Camera switch unavailable on this device; preserve current facingMode
     }
   };
 
@@ -902,7 +910,11 @@ export default function LiveMeetingRoom({
           }
           return;
         }
-      } catch (_) {}
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+          return;
+        }
+      }
     }
 
     await startCanvasBoardStream();
@@ -1109,10 +1121,8 @@ export default function LiveMeetingRoom({
       } catch (_) {}
     };
     window.addEventListener('beforeunload', handlePageExit);
-    window.addEventListener('pagehide', handlePageExit);
     return () => {
       window.removeEventListener('beforeunload', handlePageExit);
-      window.removeEventListener('pagehide', handlePageExit);
     };
   }, [isTutor, stopAllMediaTracks]);
 
@@ -1178,7 +1188,7 @@ export default function LiveMeetingRoom({
   return (
     <div
       ref={rootContainerRef}
-      className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased w-screen h-[100dvh] overflow-hidden"
     >
       {/* Floating Vector Reactions */}
       {!showCinemaFullscreen && (
@@ -1203,8 +1213,8 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Cinema Fullscreen Mode — 100% Viewport Screen Share / Video Stage */}
-      {showCinemaFullscreen && pinnedParticipant ? (
+      {/* Cinema Fullscreen Mode Overlay — keeps normal stage, remote audio & whiteboard mounted underneath */}
+      {showCinemaFullscreen && pinnedParticipant && (
         <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh]">
           <VideoStreamTile
             stream={
@@ -1212,7 +1222,7 @@ export default function LiveMeetingRoom({
                 ? screenStream || localStream
                 : remoteStreams[pinnedParticipant.userId] || null
             }
-            muted={pinnedParticipant.userId === localUserId}
+            muted={true}
             mirror={pinnedParticipant.userId === localUserId && facingMode === 'user'}
             participant={pinnedParticipant}
             isLocal={pinnedParticipant.userId === localUserId}
@@ -1226,14 +1236,15 @@ export default function LiveMeetingRoom({
               onClick={exitStageFullscreen}
               className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-all"
               title={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
+              aria-label={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
             >
               <CornersIn weight="bold" className="w-4 h-4 text-blue-400 shrink-0" />
               <span>{t('Exit Fullscreen', 'تصغير', 'Réduire')}</span>
             </button>
           </div>
         </div>
-      ) : (
-        <>
+      )}
+
       {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
       <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 lg:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 lg:py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-3 min-w-0">
@@ -1892,12 +1903,19 @@ export default function LiveMeetingRoom({
       </div>
 
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
-      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 lg:max-w-none lg:px-6 lg:py-3 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between lg:justify-center gap-2 lg:gap-4 overflow-x-auto lg:overflow-visible z-30">
+      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 lg:max-w-none lg:px-6 lg:py-3 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between lg:justify-center gap-2 lg:gap-4 overflow-x-auto lg:overflow-visible z-30 select-none">
         {/* Left: Audio & Video Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={toggleMute}
+            aria-label={
+              !isTutor && isMicLockedByHost
+                ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
+                : isMuted
+                ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
+                : t('Mute', 'كتم الصوت', 'Couper le micro')
+            }
             className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isMuted
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
@@ -1920,6 +1938,13 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleCamera}
+            aria-label={
+              !isTutor && isCameraLockedByHost
+                ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
+                : isCameraOff
+                ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
+                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
+            }
             className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isCameraOff
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
@@ -1946,8 +1971,9 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={flipCamera}
+            aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
             className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700 lg:active:scale-[0.97] transition-all flex items-center justify-center"
-            title={t('Switch Front/Back Camera', 'تبديل الكاميرا')}
+            title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
           >
             <RefreshCw className="w-4 h-4" />
           </button>
@@ -1961,6 +1987,11 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleScreenShare}
+            aria-label={
+              isSharingScreen
+                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
+                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
+            }
             className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isSharingScreen
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
@@ -1996,6 +2027,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleRaiseHand}
+            aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
             className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               isHandRaised
                 ? 'bg-amber-100 text-amber-800 border-amber-300 lg:dark:bg-amber-500/20 lg:dark:text-amber-300 lg:dark:border-amber-500/40'
@@ -2014,6 +2046,7 @@ export default function LiveMeetingRoom({
             <button
               type="button"
               onClick={() => setShowReactionsMenu((prev) => !prev)}
+              aria-label={t('Reactions', 'تفاعلات', 'Réactions')}
               className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 lg:dark:bg-slate-800/90 lg:dark:hover:bg-slate-700/90 lg:dark:text-slate-100 lg:dark:border-slate-700 lg:active:scale-[0.97] transition-all flex items-center justify-center"
               title={t('Reactions', 'تفاعلات', 'Réactions')}
             >
@@ -2044,6 +2077,7 @@ export default function LiveMeetingRoom({
             onClick={() =>
               setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
             }
+            aria-label={t('Participants', 'المشاركون', 'Participants')}
             className={`min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               sidePanel === 'participants'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
@@ -2057,6 +2091,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
+            aria-label={t('Chat', 'الدردشة', 'Chat')}
             className={`relative min-h-[44px] min-w-[44px] lg:w-auto px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all lg:active:scale-[0.97] border ${
               sidePanel === 'chat'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
@@ -2091,6 +2126,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={handleLeaveRoom}
+            aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
             className="min-h-[44px] lg:w-auto flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
           >
             <PhoneOff className="w-4 h-4" />
@@ -2098,8 +2134,6 @@ export default function LiveMeetingRoom({
           </button>
         </div>
       </footer>
-        </>
-      )}
     </div>
   );
 }

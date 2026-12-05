@@ -550,9 +550,6 @@ export class LiveRoomController {
         Object.entries(state).forEach(([peerId, presences]) => {
           if (presences && presences.length > 0) {
             const latest = presences[presences.length - 1];
-            if (latest.role === 'host') {
-              this.verifiedHostIds.add(peerId);
-            }
             nextMap.set(peerId, {
               ...latest,
               userId: peerId,
@@ -583,7 +580,7 @@ export class LiveRoomController {
             !this.peers.has(peerId) &&
             this.shouldConnectToPeer(peerId, participant.role)
           ) {
-            const shouldOffer = this.localUser.userId.localeCompare(peerId) < 0 || this.localUser.role === 'host';
+            const shouldOffer = this.isOffererForPeer(peerId);
             this.createPeerConnection(peerId, shouldOffer);
             peersChanged = true;
           }
@@ -597,9 +594,6 @@ export class LiveRoomController {
         if (this.isDestroyed || key === this.localUser.userId) return;
         if (newPresences && newPresences.length > 0) {
           const joined = newPresences[newPresences.length - 1] as unknown as RoomParticipantState;
-          if (joined.role === 'host') {
-            this.verifiedHostIds.add(key);
-          }
           this.participantsMap.set(key, {
             ...joined,
             userId: key,
@@ -620,9 +614,9 @@ export class LiveRoomController {
             }
           }
 
-          // Greet newly joined eligible peer with an offer if not already connected
+          // Greet newly joined eligible peer using deterministic offerer tie-breaking if not already connected
           if (!this.peers.has(key) && this.shouldConnectToPeer(key, joined.role)) {
-            this.createPeerConnection(key, true);
+            this.createPeerConnection(key, this.isOffererForPeer(key));
             peersChanged = true;
           }
 
@@ -810,11 +804,18 @@ export class LiveRoomController {
     });
   }
 
+  private isOffererForPeer(peerId: string): boolean {
+    return this.localUser.userId.localeCompare(peerId) < 0;
+  }
+
   private shouldConnectToPeer(peerId: string, peerRole?: string): boolean {
     if (!peerId || peerId === this.localUser.userId) return false;
     if (this.localUser.role === 'host') return true;
-    const role = peerRole ?? this.participantsMap.get(peerId)?.role;
+    if (this.localUser.isSharingScreen) return true;
+    const participant = this.participantsMap.get(peerId);
+    const role = peerRole ?? participant?.role;
     if (role === 'host') return true;
+    if (participant?.isSharingScreen) return true;
     // Small group (<= 6): allow student-to-student mesh; large class (> 6): host-centric star topology
     return this.participantsMap.size <= 6;
   }
@@ -918,9 +919,7 @@ export class LiveRoomController {
     }
 
     this.iceRestartCounts.set(peerId, attempts + 1);
-    const isOfferer =
-      this.peerOffererFlags.get(peerId) ??
-      (this.localUser.role === 'host' || this.localUser.userId.localeCompare(peerId) < 0);
+    const isOfferer = this.peerOffererFlags.get(peerId) ?? this.isOffererForPeer(peerId);
 
     try {
       if (typeof pc.restartIce === 'function') {
@@ -1040,10 +1039,10 @@ export class LiveRoomController {
         remoteStream = event.streams[0] || new MediaStream();
         this.remoteStreams.set(peerId, remoteStream);
       }
-      if (!event.streams[0]) {
+      if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
         remoteStream.addTrack(event.track);
       }
-      this.callbacks.onRemoteStreamChanged(peerId, remoteStream);
+      this.callbacks.onRemoteStreamChanged(peerId, new MediaStream(remoteStream.getTracks()));
     };
 
     const handleConnectionState = () => {
@@ -1117,7 +1116,7 @@ export class LiveRoomController {
 
       if (signalType === 'offer' && sdp) {
         if (pc.signalingState !== 'stable') {
-          const isPolite = this.localUser.userId.localeCompare(fromPeerId) > 0;
+          const isPolite = !this.isOffererForPeer(fromPeerId);
           if (!isPolite) return;
           await pc.setLocalDescription({ type: 'rollback' });
         }
@@ -1280,14 +1279,12 @@ export class LiveRoomController {
 
   public isUserAllowedToDraw(userId: string): boolean {
     if (!userId) return false;
-    if (this.allowedDrawers.has(userId)) return true;
-    const p = this.participantsMap.get(userId);
-    return p?.role === 'host' || Boolean(p?.canDraw);
+    return this.allowedDrawers.has(userId) || this.verifiedHostIds.has(userId);
   }
 
   private applyDrawPermissionLocal(targetUserId: string, canDraw: boolean): void {
     const existing = this.participantsMap.get(targetUserId);
-    const effective = existing?.role === 'host' ? true : Boolean(canDraw);
+    const effective = this.verifiedHostIds.has(targetUserId) ? true : Boolean(canDraw);
 
     if (effective) {
       this.allowedDrawers.add(targetUserId);

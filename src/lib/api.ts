@@ -14,6 +14,12 @@ const SLOTS_CACHE_MAX = 60;
 type AvailableSlotsResult = Awaited<ReturnType<typeof requestAvailableSlots>>;
 const availableSlotsCache = new Map<string, { value: AvailableSlotsResult; expiresAt: number }>();
 const availableSlotsInflight = new Map<string, Promise<AvailableSlotsResult>>();
+const slotsVersionByTutor = new Map<string, number>();
+let globalSlotsVersion = 0;
+
+function getSlotsVersion(tutorId: string): number {
+  return globalSlotsVersion + (slotsVersionByTutor.get(tutorId) ?? 0);
+}
 
 function requestAvailableSlots(tutorId: string, from: string, to: string) {
   return supabase.rpc('get_available_slots', { p_tutor_id: tutorId, p_from: from, p_to: to });
@@ -21,13 +27,21 @@ function requestAvailableSlots(tutorId: string, from: string, to: string) {
 
 export function invalidateAvailableSlotsCache(tutorId?: string): void {
   if (!tutorId) {
+    globalSlotsVersion += 1;
     availableSlotsCache.clear();
+    availableSlotsInflight.clear();
     return;
   }
+  slotsVersionByTutor.set(tutorId, (slotsVersionByTutor.get(tutorId) ?? 0) + 1);
   const prefix = `${tutorId}|`;
   for (const key of Array.from(availableSlotsCache.keys())) {
     if (key.startsWith(prefix)) {
       availableSlotsCache.delete(key);
+    }
+  }
+  for (const key of Array.from(availableSlotsInflight.keys())) {
+    if (key.startsWith(prefix)) {
+      availableSlotsInflight.delete(key);
     }
   }
 }
@@ -45,10 +59,12 @@ export async function fetchAvailableSlots(tutorId: string, from: string, to: str
   const inflight = availableSlotsInflight.get(cacheKey);
   if (inflight) return inflight;
 
-  const promise = (async () => {
+  const requestVersion = getSlotsVersion(tutorId);
+  let promise: Promise<AvailableSlotsResult> | null = null;
+  promise = (async () => {
     try {
       const result = await requestAvailableSlots(tutorId, from, to);
-      if (!result.error) {
+      if (!result.error && getSlotsVersion(tutorId) === requestVersion) {
         if (availableSlotsCache.size >= SLOTS_CACHE_MAX) {
           const oldestKey = availableSlotsCache.keys().next().value;
           if (oldestKey !== undefined) availableSlotsCache.delete(oldestKey);
@@ -60,7 +76,9 @@ export async function fetchAvailableSlots(tutorId: string, from: string, to: str
       }
       return result;
     } finally {
-      availableSlotsInflight.delete(cacheKey);
+      if (availableSlotsInflight.get(cacheKey) === promise) {
+        availableSlotsInflight.delete(cacheKey);
+      }
     }
   })();
 

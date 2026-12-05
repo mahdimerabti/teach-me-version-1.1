@@ -54,6 +54,7 @@ svg.lucide {
 }
 
 body.theme-dark {
+  color-scheme: dark;
   --tm-accent: #FBBF24;
   --tm-canvas: #070C18;
   --tm-surface: #0F172A;
@@ -451,7 +452,7 @@ span, button, a, label {
   content: '';
   position: absolute;
   bottom: 1px;
-  right: 1px;
+  inset-inline-end: 1px;
   width: 12px;
   height: 12px;
   background: #10B981;
@@ -465,11 +466,6 @@ span, button, a, label {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 2px; }
 ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
-
-/* Input styles */
-input:focus, textarea:focus, select:focus {
-  outline: none;
-}
 
 /* Glass morphism */
 .glass {
@@ -1020,6 +1016,12 @@ body.theme-dark .glass-nav-bar {
 .tm-stagger > *:nth-child(7) { animation-delay: 210ms; }
 .tm-stagger > *:nth-child(n + 8) { animation-delay: 240ms; }
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .tm-stagger > * {
     animation: none !important;
   }

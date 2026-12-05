@@ -180,10 +180,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       }
     };
     window.addEventListener('beforeunload', handlePageExit);
-    window.addEventListener('pagehide', handlePageExit);
     return () => {
       window.removeEventListener('beforeunload', handlePageExit);
-      window.removeEventListener('pagehide', handlePageExit);
     };
   }, [activeMeetingRoomId, tutorId]);
 
@@ -461,25 +459,34 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   useEffect(() => {
     if (!selectedConv?.id || !user?.id) return;
 
+    let cancelled = false;
     let unsub: (() => void) | null = null;
 
     const loadThread = async () => {
       const msgs = await fetchMessages(selectedConv.id);
+      if (cancelled) return;
       setActiveMessages(msgs);
       await markMessagesAsRead(selectedConv.id, user.id);
+      if (cancelled) return;
 
-      unsub = subscribeToConversationMessages(selectedConv.id, (newMsg) => {
+      const sub = subscribeToConversationMessages(selectedConv.id, (newMsg) => {
         setActiveMessages(prev => {
           if (prev.some(m => m.id === newMsg.id)) return prev;
           return [...prev, newMsg];
         });
         markMessagesAsRead(selectedConv.id, user.id);
       });
+      if (cancelled) {
+        sub();
+      } else {
+        unsub = sub;
+      }
     };
 
     loadThread();
 
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, [selectedConv?.id, user?.id]);
@@ -808,6 +815,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           .from('sessions')
           .select('id, subject')
           .eq('tutor_id', realId)
+          .eq('date', todayStr)
           .in('status', ['confirmed', 'live'])
           .order('date', { ascending: true })
           .limit(1)

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="ltr" class="h-full">
+<html lang="ar" dir="rtl" class="h-full">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -13,15 +13,15 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
 
     <title>علمني - Teach Me | المنصة التعليمية الجزائرية الأولى للدروس الخصوصية</title>
-    <meta name="description" content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساذة والأساتذة المعتمدين." />
+    <meta name="description" content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساتذة المعتمدين." />
     <meta name="keywords" content="علمني, دروس خصوصية, الجزائر, تعليم مباشر, أساتذة, بكالوريا, بيام, رياضيات, فيزياء" />
 
     <!-- Open Graph / Facebook / WhatsApp -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://teachmelearn.netlify.app" />
+    <meta property="og:url" content="https://teach-me-web.vercel.app" />
     <meta property="og:title" content="علمني - Teach Me | المنصة التعليمية الأولى" />
     <meta property="og:description" content="احجز دروسك الخصوصية المباشرة عبر الإنترنت مع أفضل الأساتذة المعتمدين في الجزائر." />
-    <meta property="og:image" content="https://teachmelearn.netlify.app/assets/og-image.png" />
+    <meta property="og:image" content="https://teach-me-web.vercel.app/brand/teach-me-stacked-reversed.svg" />
 
     <!-- Immediate zero-FOUC white splash styles (rendered before JS/CSS bundles execute) -->
     <style>
@@ -85,17 +85,7 @@
     <div id="tm-initial-splash" role="status" aria-label="Loading Teach Me">
       <img src="/brand/teach-me-stacked-reversed.svg" alt="Teach Me" class="tm-splash-logo" />
       <div class="tm-splash-spinner"></div>
-      <script>
-        (function() {
-          setTimeout(function() {
-            var splash = document.getElementById('tm-initial-splash');
-            if (splash && !splash.classList.contains('tm-splash-hidden')) {
-              splash.classList.add('tm-splash-hidden');
-              setTimeout(function() { if (splash && splash.parentNode) splash.remove(); }, 260);
-            }
-          }, 3000);
-        })();
-      </script>
+      <script src="/splash-failsafe.js" defer></script>
     </div>
     <div id="root" class="h-full flex flex-col"></div>
     <script type="module" src="/src/main.tsx"></script>
