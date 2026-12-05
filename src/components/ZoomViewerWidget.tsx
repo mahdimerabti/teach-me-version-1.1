@@ -55,12 +55,12 @@ interface Props {
 type ToolMode = 'select' | 'hand' | 'draw' | 'erase' | 'text';
 
 const PRESET_COLORS = [
-  { hex: '#0F172A', label: 'Ink Black' },
+  { hex: '#091747', label: 'Ink Navy' },
   { hex: '#2563EB', label: 'Primary Blue' },
   { hex: '#DC2626', label: 'Crimson Red' },
   { hex: '#059669', label: 'Emerald Green' },
-  { hex: '#D97706', label: 'Amber' },
-  { hex: '#7C3AED', label: 'Violet' },
+  { hex: '#F59E0B', label: 'Amber' },
+  { hex: '#0EA5E9', label: 'Sky Blue' },
   { hex: '#DB2777', label: 'Rose' },
   { hex: '#0D9488', label: 'Teal' }
 ];
@@ -144,7 +144,7 @@ export default function ZoomViewerWidget({
 
   // Active tool & styling
   const [tool, setTool] = useState<ToolMode>(canDraw ? 'draw' : 'hand');
-  const [penColor, setPenColor] = useState('#0F172A');
+  const [penColor, setPenColor] = useState('#091747');
   const [penWidth, setPenWidth] = useState(4);
   const [eraserWidth, setEraserWidth] = useState(22);
   const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'size'>('none');

@@ -5,6 +5,7 @@ import TutorDashboard from './components/TutorDashboard';
 import StudentApp from './components/StudentApp';
 import type { TutorProfile } from './components/TutorRegisterScreen';
 import AdminDashboard from './components/AdminDashboard';
+import AdminOtpGate, { ADMIN_OTP_SESSION_KEY } from './components/AdminOtpGate';
 import SetPasswordModal from './components/SetPasswordModal';
 import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
@@ -19,7 +20,7 @@ type User = {
   id: string;
 };
 
-type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-dashboard';
+type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
 
 type AppProps = {
   /** Set when the URL is `/signup`, `/login` or `/forgot-password`. */
@@ -103,6 +104,24 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       /* restricted history context (webview) */
     }
   }, [user]);
+
+  // Sync native Android status/nav bar icon contrast with current screen & Dark Mode
+  useEffect(() => {
+    const syncSystemBars = () => {
+      const plugins = (window as any).Capacitor?.Plugins;
+      if (!plugins) return;
+      const isDarkSurface =
+        appState === 'admin-verify' || document.body.classList.contains('theme-dark');
+      const style = isDarkSurface ? 'DARK' : 'LIGHT';
+      plugins.SystemBars?.setStyle?.({ style }).catch?.(() => {});
+      plugins.StatusBar?.setStyle?.({ style }).catch?.(() => {});
+    };
+
+    syncSystemBars();
+    const observer = new MutationObserver(syncSystemBars);
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [appState]);
 
   // Global Android edge-swipe / hardware back button & browser popstate handler
   useEffect(() => {
@@ -263,6 +282,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
+        sessionStorage.removeItem(ADMIN_OTP_SESSION_KEY);
         inFlightUserId = null;
         if (isMounted) {
           setUser(null);
@@ -308,7 +328,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         authLog('Awaiting supabase.auth.getSession() (allows detectSessionInUrl PKCE exchange to finish)...');
         let { data: { session }, error: sessionError } = await Promise.race([
           supabase.auth.getSession(),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AUTH_SESSION_TIMEOUT')), 1800))
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AUTH_SESSION_TIMEOUT')), 5000))
         ]);
         if (sessionError) {
           authLog(`getSession notice: ${sessionError.message}`);
@@ -382,7 +402,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       authUser.email?.split('@')[0] ||
       'User';
 
-    const fastFetch = <T,>(p: PromiseLike<T>, ms = 2000): Promise<T> => {
+    const fastFetch = <T,>(p: PromiseLike<T>, ms = 6000): Promise<T> => {
       return Promise.race([
         Promise.resolve(p),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), ms))
@@ -393,7 +413,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     let tutorRow: any = null;
 
     try {
-      const [{ data: profData, error: profErr }, { data: tutData }] = await Promise.all([
+      const [{ data: profData, error: profErr }, { data: tutData }, { data: isAdminRpc }] = await Promise.all([
         fastFetch(
           supabase
             .from('profiles')
@@ -407,7 +427,10 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
             .select('*')
             .eq('user_id', authUser.id)
             .maybeSingle()
-        ).catch(() => ({ data: null } as any))
+        ).catch(() => ({ data: null } as any)),
+        fastFetch(
+          supabase.rpc('is_admin')
+        ).catch(() => ({ data: false } as any))
       ]);
       if (profErr) {
         authLog(`Profile query notice: ${profErr?.message || profErr}`);
@@ -415,9 +438,14 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       profile = profData;
       tutorRow = tutData;
 
-      // Determine authoritative role strictly from server profile / tutor records (never client email matching)
+      // Determine authoritative role strictly from server profile / is_admin() RPC / app_metadata / tutor records
+      const isServerAdmin =
+        profile?.role === 'admin' ||
+        isAdminRpc === true ||
+        authUser.app_metadata?.role === 'admin';
+
       let resolvedRole: 'student' | 'tutor' | 'admin';
-      if (profile?.role === 'admin') {
+      if (isServerAdmin) {
         resolvedRole = 'admin';
       } else if (tutorRow?.id || profile?.role === 'tutor') {
         resolvedRole = 'tutor';
@@ -427,8 +455,8 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         resolvedRole = 'student';
       }
 
-      // Ensure profiles row exists (never hang on upsert — bounded by fastFetch)
-      if (!profile || (pendingRole === 'tutor' && profile.role === 'student' && !tutorRow?.id)) {
+      // Ensure profiles row exists — NEVER overwrite an existing row if the profile SELECT errored/timed out
+      if ((!profErr && !profile) || (pendingRole === 'tutor' && profile?.role === 'student' && !tutorRow?.id)) {
         try {
           await fastFetch(
             supabase.from('profiles').upsert(
@@ -490,7 +518,8 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       setUser(updatedUser);
 
       if (resolvedRole === 'admin') {
-        setAppState('admin-dashboard');
+        const alreadyVerified = sessionStorage.getItem(ADMIN_OTP_SESSION_KEY) === authUser.id;
+        setAppState(alreadyVerified ? 'admin-dashboard' : 'admin-verify');
       } else if (resolvedRole === 'student') {
         setAppState('student-app');
       } else {
@@ -526,8 +555,22 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     trackEvent('user_logged_in', { role: u.role, user_id: u.id });
     requestNotificationPermission().catch(() => {});
 
-    if (u.role === 'admin') {
-      setAppState('admin-dashboard');
+    let isAdmin = u.role === 'admin';
+    if (!isAdmin) {
+      try {
+        const { data: rpcAdmin } = await supabase.rpc('is_admin');
+        if (rpcAdmin === true) {
+          isAdmin = true;
+          const promoted: User = { ...u, role: 'admin' };
+          setUser(promoted);
+          localStorage.setItem('tm_user_session', JSON.stringify(promoted));
+        }
+      } catch (_) {}
+    }
+
+    if (isAdmin) {
+      const alreadyVerified = sessionStorage.getItem(ADMIN_OTP_SESSION_KEY) === u.id;
+      setAppState(alreadyVerified ? 'admin-dashboard' : 'admin-verify');
       return;
     }
 
@@ -748,6 +791,17 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     );
   }
  
+  if (appState === 'admin-verify' && user && user.role === 'admin') {
+    return (
+      <AdminOtpGate
+        user={user}
+        language={language}
+        onVerified={() => setAppState('admin-dashboard')}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   if (appState === 'admin-dashboard' && user) {
     if (user.role !== 'admin') {
       return (

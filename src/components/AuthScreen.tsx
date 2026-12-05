@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { makeT } from '../i18n';
-import { CircleNotch, Check, CheckCircle, Warning } from '@phosphor-icons/react';
+import { CircleNotch, CheckCircle, Warning, Globe, CaretDown, Check } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { isAndroidNative, performAndroidGoogleSignIn, getSafeRedirectUrl, checkGoogleProviderEnabled } from '../lib/androidAuth';
 import { validatePasswordStrength } from '../lib/security';
@@ -18,126 +18,8 @@ interface AuthScreenProps {
   initialMode?: 'login' | 'register' | 'forgot';
 }
 
-/**
- * Desktop-only brand panel. The mobile screens (below 1024px) keep the leader's
- * original full-bleed card untouched; this fills the empty half of the page on
- * a laptop so `/signup` and `/login` don't look like a phone floating on a wall.
- */
-function AuthBrandPanel({ language, onChangeLanguage }: {
-  language: 'en' | 'ar' | 'fr';
-  onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
-}) {
-  const t = makeT(language);
-  const points = [
-    t(
-      'One-to-one live lessons, straight from your browser.',
-      'حصص فردية مباشرة من متصفحك، دون أي برنامج إضافي.',
-      'Des cours particuliers en direct, directement depuis votre navigateur.',
-    ),
-    t(
-      'Verified teachers only, with transparent prices in dinars.',
-      'أساتذة معتمدون فقط، وأسعار واضحة بالدينار.',
-      'Uniquement des professeurs vérifiés, avec des prix clairs en dinars.',
-    ),
-    t(
-      'Book with credits — no card required at booking.',
-      'احجز برصيدك — دون بطاقة عند الحجز.',
-      'Réservez avec des crédits — sans carte au moment de la réservation.',
-    ),
-  ];
-
-  return (
-    <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#091747] p-10 lg:flex xl:p-12">
-      <div className="pointer-events-none absolute -top-28 end-[-12%] h-[320px] w-[320px] rounded-full bg-[#2563EB]/35 blur-[90px]" />
-      <div className="pointer-events-none absolute -bottom-32 start-[-14%] h-[360px] w-[360px] rounded-full bg-[#1D4ED8]/30 blur-[100px]" />
-
-      <div className="relative flex items-center justify-between gap-4">
-        <img
-          src="/brand/teach-me-horizontal-reversed.svg"
-          alt="Teach Me"
-          className="h-8 w-auto select-none"
-        />
-        <div
-          dir="ltr"
-          role="group"
-          aria-label={t('Language', 'اللغة', 'Langue')}
-          className="flex items-center gap-1 rounded-full border border-white/15 bg-white/10 p-1"
-        >
-          {(['ar', 'en', 'fr'] as const).map((option) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => onChangeLanguage(option)}
-              aria-pressed={language === option}
-              className={`h-11 w-11 rounded-full text-[12px] font-bold transition-colors duration-150 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                language === option
-                  ? 'bg-white text-[#091747]'
-                  : 'text-white/75 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {option.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="relative max-w-[440px]">
-        <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[12px] font-semibold text-white/80">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-hidden="true" />
-          {t('Algeria’s tutoring platform', 'منصة الدروس الخصوصية في الجزائر', 'La plateforme de soutien en Algérie')}
-        </span>
-        <p className="mt-5 text-balance text-[32px] font-extrabold leading-[1.2] tracking-[-0.02em] text-white xl:text-[36px]">
-          {t(
-            'Learn live with teachers you can trust.',
-            'تعلّم مباشرة مع أساتذة تثق بهم.',
-            'Apprenez en direct avec des professeurs de confiance.',
-          )}
-        </p>
-        <ul className="mt-8 space-y-4">
-          {points.map((point) => (
-            <li key={point} className="flex items-start gap-3 text-[14px] font-medium leading-snug text-white/75">
-              <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white/15 text-white">
-                <Check size={12} weight="bold" aria-hidden="true" />
-              </span>
-              <span>{point}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <p className="relative text-[12.5px] font-medium text-white/55">
-        {t(
-          'Arabic, French and English · Secure credits · Support from Algeria',
-          'العربية والفرنسية والإنجليزية · رصيد آمن · دعم من الجزائر',
-          'Arabe, français et anglais · Crédits sécurisés · Support depuis l’Algérie',
-        )}
-      </p>
-    </aside>
-  );
-}
-
-function AuthFrame({ language, onChangeLanguage, children }: {
-  language: 'en' | 'ar' | 'fr';
-  onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-h-dvh w-full bg-[#F5F8FF] flex flex-col items-center justify-center sm:p-6 lg:p-8">
-      <div className="tm-auth-card relative w-full max-w-[430px] min-h-dvh bg-[#F5F8FF] flex flex-col overflow-hidden sm:min-h-[780px] sm:rounded-[36px] sm:border sm:border-slate-200/80 sm:shadow-[0_24px_60px_rgba(15,23,42,0.14)]">
-        <AuthBrandPanel language={language} onChangeLanguage={onChangeLanguage} />
-        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F5F8FF] lg:bg-white">
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function AuthScreen({ onAuth, language, onChangeLanguage, initialBanner, initialMode }: AuthScreenProps) {
-  const [mode, setMode] = useState<AuthMode>(() => {
-    if (initialBanner?.message) return 'login';
-    return initialMode ?? 'welcome';
-  });
+  const [mode, setMode] = useState<AuthMode>(() => (initialBanner?.message ? 'login' : initialMode ?? 'welcome'));
   const [role, setRole] = useState<Role>('student');
   const [showPass, setShowPass] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -145,30 +27,32 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langPickerRef = useRef<HTMLDivElement>(null);
   const failedAttemptsRef = useRef<number>(0);
   const lockoutUntilRef = useRef<number>(0);
 
   const t = makeT(language);
 
-  /**
-   * The public router gives auth pages a real language URL (`/fr/login`). When
-   * someone switches language on the auth screen, keep that URL truthful so a
-   * copied link opens in the language they picked.
-   */
-  const handleLanguageChange = (next: 'en' | 'ar' | 'fr') => {
-    onChangeLanguage(next);
-    try {
-      const url = new URL(window.location.href);
-      const segments = url.pathname.split('/');
-      if (segments.length > 1 && (segments[1] === 'ar' || segments[1] === 'en' || segments[1] === 'fr')) {
-        segments[1] = next;
-        url.pathname = segments.join('/');
-        window.history.replaceState(window.history.state, '', url);
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (langPickerRef.current && !langPickerRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
       }
-    } catch {
-      /* history can be blocked in embedded webviews */
-    }
-  };
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langMenuOpen]);
 
   useEffect(() => {
     if (initialBanner?.message) {
@@ -449,43 +333,57 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         if (!data.user) throw new Error(t('User not found', 'المستخدم غير موجود', 'Utilisateur non trouvé'));
 
         let profile: any = null;
+        let profErr: any = null;
+        let isAdminRpc = false;
         try {
-          const { data: profData } = await supabase
-            .from('profiles')
-            .select('full_name, role')
-            .eq('user_id', data.user.id)
-            .maybeSingle();
-          profile = profData;
-        } catch (_e) {
-          // Non-blocking profile fetch fallback
+          const [profRes, adminRes] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select('full_name, role')
+              .eq('user_id', data.user.id)
+              .maybeSingle(),
+            supabase.rpc('is_admin')
+          ]);
+          profile = profRes.data;
+          profErr = profRes.error;
+          isAdminRpc = adminRes.data === true;
+        } catch (e) {
+          profErr = e;
         }
+
+        const isServerAdmin =
+          profile?.role === 'admin' ||
+          isAdminRpc ||
+          data.user.app_metadata?.role === 'admin';
 
         const safeFallbackRole: Role = role === 'tutor' ? 'tutor' : 'student';
         const metaRole = data.user.user_metadata?.role;
         const resolvedFallbackRole: Role =
           metaRole === 'tutor' || metaRole === 'student' ? metaRole : safeFallbackRole;
-        const userRole: Role = (profile?.role as Role) || resolvedFallbackRole;
+        const userRole: Role = isServerAdmin
+          ? 'admin'
+          : ((profile?.role as Role) || resolvedFallbackRole);
 
-        if (!profile) {
+        if (!profErr && !profile && !isServerAdmin) {
           const defaultName = (data.user.user_metadata?.full_name || trimmedEmail.split('@')[0]).slice(0, 100);
           try {
             await supabase.from('profiles').upsert(
               {
                 user_id: data.user.id,
                 full_name: defaultName,
-                role: userRole === 'admin' ? 'student' : userRole
+                role: userRole
               },
               { onConflict: 'user_id' }
             );
           } catch (_) { }
-          profile = { full_name: defaultName, role: userRole === 'admin' ? 'student' : userRole };
+          profile = { full_name: defaultName, role: userRole };
         }
 
         failedAttemptsRef.current = 0;
         const authenticatedUser = {
-          name: profile.full_name,
+          name: profile?.full_name || (data.user.user_metadata?.full_name || trimmedEmail.split('@')[0]).slice(0, 100),
           email: trimmedEmail,
-          role: (profile.role as Role) || userRole,
+          role: userRole,
           id: data.user.id
         };
         localStorage.setItem('tm_user_session', JSON.stringify(authenticatedUser));
@@ -584,8 +482,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     }
   };
 
-  const langIdx = language === 'ar' ? 0 : language === 'en' ? 1 : 2;
-
   /** Keep the visible form and the URL in sync (deep links, refresh, back/forward). */
   const syncAuthPath = (next: AuthMode) => {
     try {
@@ -597,6 +493,26 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       window.history.replaceState(window.history.state, '', `${prefix}${target}`);
     } catch {
       /* restricted history context (webview) */
+    }
+  };
+
+  /**
+   * The public router gives auth pages a real language URL (`/fr/login`). When
+   * someone switches language on the auth screen, keep that URL truthful so a
+   * copied link opens in the language they picked.
+   */
+  const handleLanguageChange = (next: 'en' | 'ar' | 'fr') => {
+    onChangeLanguage(next);
+    try {
+      const url = new URL(window.location.href);
+      const segments = url.pathname.split('/');
+      if (segments.length > 1 && (segments[1] === 'ar' || segments[1] === 'en' || segments[1] === 'fr')) {
+        segments[1] = next;
+        url.pathname = segments.join('/');
+        window.history.replaceState(window.history.state, '', url);
+      }
+    } catch {
+      /* history can be blocked in embedded webviews */
     }
   };
 
@@ -643,89 +559,125 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
 
   if (mode === 'welcome') {
     return (
-      <AuthFrame language={language} onChangeLanguage={handleLanguageChange}>
-        <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1] lg:hidden" />
+      <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
+        <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
 
-        {/* Top Glass Language Switcher (ONLY on Welcome Screen) */}
-        <div className="relative z-[6] pt-[max(1rem,env(safe-area-inset-top))] px-6 flex justify-end lg:hidden">
-          <div
-            dir="ltr"
-            role="group"
-            aria-label={t('Language', 'اللغة', 'Langue')}
-            className="relative inline-grid grid-cols-3 p-[3px] rounded-full bg-white/20 border border-white/40 backdrop-blur-md w-[156px] h-[34px]"
-          >
+        {/* Top-Right Compact Animated Language Picker (Synced with Phone Safe Area, Physical Far-Right) */}
+        <div dir="ltr" className="relative z-[20] pt-[max(1rem,env(safe-area-inset-top))] px-5 flex justify-end">
+          <div ref={langPickerRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setLangMenuOpen((open) => !open)}
+              aria-haspopup="listbox"
+              aria-expanded={langMenuOpen}
+              aria-label={t('Language', 'اللغة', 'Langue')}
+              className="tm-lang-trigger h-10 px-3.5 rounded-full bg-white/18 border border-white/35 backdrop-blur-md text-white inline-flex items-center gap-2 shadow-[0_6px_18px_rgba(9,23,71,0.14)] select-none"
+            >
+              <Globe size={17} weight="regular" className="shrink-0 text-white" />
+              <span className="text-xs font-bold tracking-wide leading-none">{language.toUpperCase()}</span>
+              <CaretDown
+                size={13}
+                weight="bold"
+                data-open={langMenuOpen}
+                className="tm-lang-caret shrink-0 text-white/90"
+              />
+            </button>
+
             <div
-              className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-white shadow-[0_2px_6px_rgba(15,23,42,0.14)] transition-transform duration-200 ease-out pointer-events-none"
-              style={{ transform: `translateX(${langIdx * 100}%)` }}
-            />
-            {(['ar', 'en', 'fr'] as const).map(l => (
-              <button
-                key={l}
-                type="button"
-                onClick={() => handleLanguageChange(l)}
-                aria-pressed={language === l}
-                className={`relative z-[1] rounded-full text-xs font-bold transition-colors duration-150 select-none ${language === l ? 'text-[#2563EB]' : 'text-white/90 hover:text-white'
-                  }`}
-              >
-                {l.toUpperCase()}
-              </button>
-            ))}
+              role="listbox"
+              aria-label={t('Select language', 'اختر اللغة', 'Choisir la langue')}
+              aria-hidden={!langMenuOpen}
+              data-open={langMenuOpen}
+              className="tm-lang-menu absolute right-0 top-[calc(100%+8px)] w-[162px] rounded-[20px] bg-white/96 backdrop-blur-xl border border-[#091747]/10 shadow-[0_16px_38px_rgba(9,23,71,0.20)] p-1.5"
+            >
+              {(
+                [
+                  { code: 'ar', native: 'العربية' },
+                  { code: 'en', native: 'English' },
+                  { code: 'fr', native: 'Français' },
+                ] as const
+              ).map((item) => {
+                const isSelected = language === item.code;
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={langMenuOpen ? 0 : -1}
+                    onClick={() => {
+                      handleLanguageChange(item.code);
+                      setLangMenuOpen(false);
+                    }}
+                    className={`tm-lang-option w-full h-10 px-3 rounded-[14px] flex items-center justify-between gap-2 text-xs font-bold select-none ${
+                      isSelected ? 'bg-[#E6F0FF] text-[#2563EB]' : 'text-[#091747]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10.5px] font-extrabold opacity-65 w-5 text-left">
+                        {item.code.toUpperCase()}
+                      </span>
+                      <span className="truncate">{item.native}</span>
+                    </span>
+                    {isSelected && <Check size={15} weight="bold" className="text-[#2563EB] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Official Stacked White Logo on Teach Blue */}
-        <div className="relative z-[2] flex-1 flex items-center justify-center px-8 pb-6 lg:hidden">
+        <div className="relative z-[2] flex-1 flex items-center justify-center px-8 pb-6">
           <img
             src="/brand/teach-me-stacked-reversed.svg"
             alt="Teach Me"
-            className="w-[164px] h-auto select-none"
+            className="w-[172px] h-auto select-none"
           />
         </div>
 
         {/* Elevated Frosted Glassmorphism Welcome Sheet */}
-        <div className="tm-auth-glass-sheet tm-auth-panel relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col lg:my-auto lg:flex-none lg:self-center lg:rounded-none lg:px-12 lg:pb-12 lg:pt-8">
-          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6 lg:hidden" />
-          <div className="flex w-full flex-col lg:max-w-[400px]">
-            <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#0F172A] text-center mb-7">
-              {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
-            </h1>
+        <div className="tm-auth-glass-sheet relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] flex flex-col">
+          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
+          <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#091747] text-center mb-7">
+            {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
+          </h1>
+          <button
+            type="button"
+            onClick={() => switchMode('register')}
+            className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
+          >
+            {t('Get Started', 'ابدأ الآن', 'Commencer')}
+          </button>
+          <div className="mt-5 text-center text-[15px] font-medium text-slate-600">
+            {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
             <button
               type="button"
-              onClick={() => switchMode('register')}
-              className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
+              onClick={() => switchMode('login')}
+              className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
             >
-              {t('Get Started', 'ابدأ الآن', 'Commencer')}
+              {t('Sign In', 'تسجيل الدخول', 'Connexion')}
             </button>
-            <div className="mt-5 text-center text-[15px] font-medium text-slate-600">
-              {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
-              <button
-                type="button"
-                onClick={() => switchMode('login')}
-                className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
-              >
-                {t('Sign In', 'تسجيل الدخول', 'Connexion')}
-              </button>
-            </div>
           </div>
         </div>
-      </AuthFrame>
+      </div>
     );
   }
 
   return (
-    <AuthFrame language={language} onChangeLanguage={handleLanguageChange}>
+    <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
         {/* Soft Blue Top Curve + Glowing Orb behind Glass Sheet (Zero Purple) */}
-        <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none lg:hidden" />
-        <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none lg:hidden" />
+        <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none" />
+        <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none" />
 
-        {/* Clean Top Header (Compact Back Button + Centered Official Logo Pill — Swipe-Back Enabled) */}
-        <div className="relative z-[4] pt-[max(1rem,env(safe-area-inset-top))] px-6 h-[152px] flex flex-col justify-between shrink-0 lg:h-[76px] lg:px-10">
+        {/* Clean Top Header (Compact Back Button — Swipe-Back Enabled) */}
+        <div className="relative z-[4] pt-[max(1rem,env(safe-area-inset-top))] px-6 h-[152px] flex flex-col justify-between shrink-0">
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={() => switchMode(mode === 'forgot' ? 'login' : 'welcome', true)}
               aria-label={t('Back', 'رجوع', 'Retour')}
-              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none lg:border-slate-200 lg:bg-white lg:text-[#091747] lg:hover:bg-slate-50"
+              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none"
             >
               <svg
                 width="16"
@@ -742,22 +694,12 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 <path d="M15 18l-6-6 6-6" />
               </svg>
             </button>
-            <div className="bg-white/90 backdrop-blur-md border border-white px-4 py-2 rounded-full shadow-[0_4px_16px_rgba(15,23,42,0.06)] inline-flex items-center lg:hidden">
-              <img
-                src="/brand/teach-me-horizontal.svg"
-                alt="Teach Me"
-                className="h-6 w-auto select-none"
-                style={{ minWidth: '100px' }}
-              />
-            </div>
-            <div className="w-9" />
           </div>
         </div>
 
         {/* Elevated Frosted Glassmorphism Form Sheet */}
-        <div className="tm-auth-glass-sheet tm-auth-panel relative z-[3] flex-1 mt-2 rounded-t-[36px] px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col lg:mt-0 lg:rounded-none lg:px-12 lg:pb-10 lg:pt-2 lg:overflow-y-auto">
-          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5 lg:hidden" />
-          <div className="flex w-full flex-1 flex-col lg:my-auto lg:max-w-[440px] lg:flex-none lg:self-center">
+        <div className="tm-auth-glass-sheet relative z-[3] flex-1 mt-2 rounded-t-[36px] px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col">
+          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5" />
 
           <h1 className="text-[28px] font-extrabold leading-tight text-[#0F172A] mb-5 text-start">
             {mode === 'login'
@@ -958,8 +900,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               </button>
             )}
           </div>
-          </div>
         </div>
-    </AuthFrame>
+    </div>
   );
 }

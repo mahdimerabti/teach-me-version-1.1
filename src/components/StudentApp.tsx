@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { makeT, tr as trL, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate, formatDateTime as fmtDateTime, formatTime as fmtTime, formatNumber as fmtNumber } from '../i18n';
 import { BookOpen, Bell, ChevronRight, Video, X, BellRing } from 'lucide-react';
 import {
@@ -62,7 +62,7 @@ import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
 import LiveMeetingRoom from './LiveMeetingRoom';
 import LiveClassCard from './LiveClassCard';
-import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
+import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
@@ -270,10 +270,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       const target = tutor.activeSessionUrl.trim();
       const safeExternal = sanitizeExternalUrl(target);
       if (safeExternal) {
+        recordClassAttendance(`ext-${tutor.id}-${new Date().toISOString().slice(0, 10)}`, tutor.activeSessionSubject || tutor.subjects?.[0]);
         window.open(safeExternal, '_blank', 'noopener,noreferrer');
       } else if (/^[A-Za-z0-9_-]{3,100}$/.test(target)) {
-        setLiveRoomId(target);
-        nav('meeting');
+        enterLiveClassroom(target, { subject: tutor.activeSessionSubject || tutor.subjects?.[0] });
       }
     } finally {
       setJoiningLiveTutorId(null);
@@ -282,11 +282,16 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   useEffect(() => {
     if (initialRoomId) {
-      setLiveRoomId(initialRoomId);
-      setScreen('meeting');
+      enterLiveClassroom(initialRoomId);
       onConsumeInitialRoom?.();
     }
   }, [initialRoomId]);
+
+  const bookedSessionsRef = useRef<BookedSession[]>([]);
+  const followedTutorIdsRef = useRef<string[]>([]);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const refreshStudentBookingsRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     fetchApprovedTutors();
@@ -296,13 +301,69 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tutors' },
-        () => {
+        (payload: any) => {
           fetchApprovedTutors();
+          const nextTutor = payload?.new as any;
+          const prevTutor = payload?.old as any;
+          if (!nextTutor?.id) return;
+
+          if (
+            nextTutor.is_live === true &&
+            nextTutor.active_session_url &&
+            (prevTutor?.is_live !== true || prevTutor?.active_session_url !== nextTutor.active_session_url)
+          ) {
+            void refreshStudentBookingsRef.current();
+            const hasBookingWithTutor = bookedSessionsRef.current.some(
+              s => s.tutorId === nextTutor.id && (s.status === 'confirmed' || s.status === 'live')
+            );
+            const isFollowingTutor = followedTutorIdsRef.current.includes(nextTutor.id);
+            if (hasBookingWithTutor || isFollowingTutor) {
+              const freshRoomId = String(nextTutor.active_session_url).trim();
+              const lang = languageRef.current;
+              const tutorDisplayName =
+                lang === 'ar' && nextTutor.name_ar
+                  ? nextTutor.name_ar
+                  : nextTutor.name || trL(lang, 'Your Tutor', 'أستاذك', 'Votre professeur');
+              const subj = nextTutor.active_session_subject || trL(lang, 'Live Class', 'حصة مباشرة', 'Cours en direct');
+              setLiveToast(prev => {
+                if (prev?.roomId === freshRoomId) return prev;
+                return {
+                  id: `tutor-live-${nextTutor.id}-${freshRoomId}`,
+                  title: trL(
+                    lang,
+                    `${tutorDisplayName} is LIVE now!`,
+                    `${tutorDisplayName} فاتح بث مباشر الآن!`,
+                    `${tutorDisplayName} est EN DIRECT !`
+                  ),
+                  body: trL(
+                    lang,
+                    `${subj} — Tap to join the live classroom.`,
+                    `${subj} — اضغط للانضمام إلى الحصة المباشرة الآن.`,
+                    `${subj} — Appuyez pour rejoindre le cours en direct.`
+                  ),
+                  roomId: freshRoomId,
+                  tutorId: nextTutor.id,
+                };
+              });
+            }
+          } else if (nextTutor.is_live === false) {
+            setLiveToast(prev =>
+              prev &&
+              (prev.tutorId === nextTutor.id ||
+                (prevTutor?.active_session_url && prev.roomId === prevTutor.active_session_url))
+                ? null
+                : prev
+            );
+            void refreshStudentBookingsRef.current();
+          }
         }
       )
       .subscribe();
 
-    const onFocus = () => fetchApprovedTutors();
+    const onFocus = () => {
+      fetchApprovedTutors();
+      void refreshStudentBookingsRef.current();
+    };
     window.addEventListener('focus', onFocus);
 
     return () => {
@@ -504,7 +565,148 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [selectedSlots, setSelectedSlots] = useState<SelectedSlot[]>([]);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<BookedSession[]>([]);
-  const bookedSessions = useBookedSessions();
+  const storeBookedSessions = useBookedSessions();
+  const [realtimeBookedSessions, setRealtimeBookedSessions] = useState<BookedSession[] | null>(null);
+  const bookedSessions = realtimeBookedSessions ?? storeBookedSessions;
+  bookedSessionsRef.current = bookedSessions;
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const refreshStudentBookings = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { data, error } = await supabase
+        .from('sessions')
+        .select(`
+          id,
+          booking_group_id,
+          tutor_id,
+          date,
+          start_time,
+          end_time,
+          status,
+          credit_cost,
+          live_room_id,
+          created_at,
+          subject,
+          tutors!inner (name, name_ar, status)
+        `)
+        .eq('student_id', user.id)
+        .eq('tutors.status', 'approved');
+
+      if (error || !data) return;
+
+      const mapped: BookedSession[] = data
+        .map((row: any) => ({
+          id: row.id,
+          bookingGroupId: row.booking_group_id,
+          tutorId: row.tutor_id,
+          tutorName: row.tutors?.name || 'Tutor',
+          subject: row.subject || 'Private lesson',
+          date: row.date,
+          startTime: convertDbTimeToFrontend(row.start_time),
+          endTime: convertDbTimeToFrontend(row.end_time),
+          creditCost: row.credit_cost,
+          status: row.status,
+          liveRoomId: row.live_room_id,
+          createdAt: row.created_at
+        }))
+        .sort((a, b) =>
+          a.date === b.date
+            ? parseTimeToMinutes(a.startTime) - parseTimeToMinutes(b.startTime)
+            : a.date.localeCompare(b.date)
+        );
+      setRealtimeBookedSessions(mapped);
+    } catch (err) {
+      console.warn('Notice refreshing student bookings:', err);
+    }
+  }, [user?.id]);
+
+  refreshStudentBookingsRef.current = refreshStudentBookings;
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void refreshStudentBookings();
+
+    const sessionsChannel = supabase
+      .channel(`student-sessions-${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'sessions',
+          filter: `student_id=eq.${user.id}`,
+        },
+        (payload: any) => {
+          const nextRow = payload?.new as any;
+          if (payload?.eventType === 'UPDATE' && nextRow?.id) {
+            setRealtimeBookedSessions(prev =>
+              prev
+                ? prev.map(s =>
+                    s.id === nextRow.id
+                      ? {
+                          ...s,
+                          status: nextRow.status || s.status,
+                          liveRoomId: nextRow.live_room_id || s.liveRoomId,
+                        }
+                      : s
+                  )
+                : prev
+            );
+
+            if (nextRow.status === 'live' && nextRow.live_room_id) {
+              const freshRoomId = String(nextRow.live_room_id).trim();
+              const lang = languageRef.current;
+              const matchedSession = bookedSessionsRef.current.find(s => s.id === nextRow.id);
+              const tutorDisplayName =
+                matchedSession?.tutorName || trL(lang, 'Your Tutor', 'أستاذك', 'Votre professeur');
+              const subj = nextRow.subject || matchedSession?.subject || trL(lang, 'Live Class', 'حصة مباشرة', 'Cours en direct');
+              setLiveToast(prev => {
+                if (prev?.roomId === freshRoomId) return prev;
+                return {
+                  id: `session-live-${nextRow.id}-${freshRoomId}`,
+                  title: trL(
+                    lang,
+                    `${tutorDisplayName} started your live class!`,
+                    `${tutorDisplayName} فتح بث حصتك الآن!`,
+                    `${tutorDisplayName} a lancé votre cours en direct !`
+                  ),
+                  body: trL(
+                    lang,
+                    `${subj} — Tap to join now.`,
+                    `${subj} — اضغط للانضمام الآن.`,
+                    `${subj} — Appuyez pour rejoindre.`
+                  ),
+                  roomId: freshRoomId,
+                  tutorId: nextRow.tutor_id || matchedSession?.tutorId || null,
+                };
+              });
+            } else if (nextRow.status === 'completed' || nextRow.status === 'cancelled') {
+              setLiveToast(prev =>
+                prev &&
+                ((nextRow.live_room_id && prev.roomId === nextRow.live_room_id) ||
+                  (nextRow.tutor_id && prev.tutorId === nextRow.tutor_id))
+                  ? null
+                  : prev
+              );
+            }
+          }
+          void refreshStudentBookings();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(sessionsChannel);
+    };
+  }, [user?.id, refreshStudentBookings]);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'paypal' | 'apple'>('card');
   const [activeNav, setActiveNav] = useState<'home' | 'dashboard' | 'schedule' | 'profile'>('home');
   const [activeCategoryCard, setActiveCategoryCard] = useState('');
@@ -529,6 +731,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     tutorId?: string | null;
   } | null>(null);
   const [followedTutorIds, setFollowedTutorIds] = useState<string[]>([]);
+  followedTutorIdsRef.current = followedTutorIds;
   const [followLoadingId, setFollowLoadingId] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<PushSupportStatus>('supported');
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
@@ -582,13 +785,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           const n = payload.new as any;
           if (!n?.id) return;
           setNotificationsList(prev => (prev.some(x => x.id === n.id) ? prev : [n, ...prev]));
-          setLiveToast({
+          const nextRoomId = n.room_id ? String(n.room_id).trim() : null;
+          setLiveToast(prev => ({
             id: n.id,
             title: language === 'ar' && n.title_ar ? n.title_ar : n.title,
             body: language === 'ar' && n.body_ar ? n.body_ar : n.body,
-            roomId: n.room_id || null,
-            tutorId: n.tutor_id || null,
-          });
+            roomId: nextRoomId || prev?.roomId || null,
+            tutorId: n.tutor_id || prev?.tutorId || null,
+          }));
+          if (n.kind === 'live_class' || nextRoomId) {
+            fetchApprovedTutors();
+            void refreshStudentBookingsRef.current();
+          }
         }
       )
       .subscribe();
@@ -601,6 +809,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const unreadNotifCount = notificationsList.filter(n => !n.is_read).length;
 
   const markNotificationRead = async (notifId: string) => {
+    if (!isValidUuid(notifId)) return;
     setNotificationsList(prev => prev.map(n => (n.id === notifId ? { ...n, is_read: true } : n)));
     await supabase.from('notifications').update({ is_read: true }).eq('id', notifId).eq('user_id', user.id);
   };
@@ -618,10 +827,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       const target = n.room_id.trim();
       const safeExternal = sanitizeExternalUrl(target);
       if (safeExternal) {
+        recordClassAttendance(`notif-${n.id}`, undefined);
         window.open(safeExternal, '_blank', 'noopener,noreferrer');
       } else if (/^[A-Za-z0-9_-]{3,100}$/.test(target)) {
-        setLiveRoomId(target);
-        nav('meeting');
+        enterLiveClassroom(target);
       }
       return;
     }
@@ -692,6 +901,40 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [reviewHover, setReviewHover] = useState(0);
   const [reviewMessage, setReviewMessage] = useState('');
 
+  // Persisted attended live classes so Progress, Streak, Subjects & Achievements react immediately on class entry
+  const attendedStorageKey = `tm_student_attended_${user.id}`;
+  const [attendedClasses, setAttendedClasses] = useState<Array<{ key: string; date: string; subject: string }>>(() => {
+    try {
+      const raw = localStorage.getItem(`tm_student_attended_${user.id}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [selectedAchievementId, setSelectedAchievementId] = useState<string | null>(null);
+
+  const recordClassAttendance = (key: string, subject?: string) => {
+    if (!key) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const cleanSubject = (subject || '').trim() || t('Live Lesson', 'حصة مباشرة', 'Cours en direct');
+    setAttendedClasses(prev => {
+      if (prev.some(item => item.key === key)) return prev;
+      const next = [{ key, date: todayStr, subject: cleanSubject }, ...prev].slice(0, 200);
+      try {
+        localStorage.setItem(attendedStorageKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const enterLiveClassroom = (roomId: string, meta?: { sessionId?: string; subject?: string }) => {
+    recordClassAttendance(meta?.sessionId || roomId, meta?.subject);
+    setLiveRoomId(roomId);
+    setActiveNav('home');
+    setScreen('meeting');
+  };
+
   const t = makeT(language);
 
   const formatCurrency = (val: number) => {
@@ -699,11 +942,37 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     return `${fmtNumber(language, amountDzd)} ${t('DZD', 'د.ج', 'DA')}`;
   };
 
+  // Merge DB completed/live booked sessions with recorded live classroom attendances (deduplicated)
+  const completedActivityRecords = (() => {
+    const seen = new Set<string>();
+    const list: Array<{ key: string; date: string; subject: string }> = [];
+    for (const s of bookedSessions) {
+      if (s.status === 'completed' || s.status === 'live') {
+        const key = s.id || s.liveRoomId || `${s.date}-${s.startTime}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          if (s.liveRoomId) seen.add(s.liveRoomId);
+          list.push({ key, date: s.date, subject: s.subject || t('Private Session', 'حصة خصوصية', 'Cours particulier') });
+        }
+      }
+    }
+    for (const a of attendedClasses) {
+      if (!seen.has(a.key)) {
+        seen.add(a.key);
+        list.push(a);
+      }
+    }
+    return list;
+  })();
 
-  const completedSessionsCount = bookedSessions.filter(s => s.status === 'completed').length;
+  const completedSessionsCount = completedActivityRecords.length;
   const hoursLearned = completedSessionsCount;
 
   useBackHandler(() => {
+    if (selectedAchievementId) {
+      setSelectedAchievementId(null);
+      return true;
+    }
     if (reviewTarget) {
       setReviewTarget(null);
       return true;
@@ -767,28 +1036,27 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   }, true);
   
   const calculateStreak = () => {
-    const dates = bookedSessions
-      .filter(s => s.status === 'completed')
-      .map(s => s.date)
+    const uniqueDates = Array.from(new Set(completedActivityRecords.map(r => r.date)))
+      .filter(Boolean)
       .sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
-    if (dates.length === 0) return 0;
-    
+    if (uniqueDates.length === 0) return 0;
+
     let streak = 0;
-    let today = new Date();
-    today.setHours(0,0,0,0);
-    
-    let lastDate = new Date(dates[0]);
-    lastDate.setHours(0,0,0,0);
-    
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const lastDate = new Date(uniqueDates[0]);
+    lastDate.setHours(0, 0, 0, 0);
+
     const diffTime = Math.abs(today.getTime() - lastDate.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
+
     if (diffDays <= 1) {
       streak = 1;
       let prevDate = lastDate;
-      for (let i = 1; i < dates.length; i++) {
-        const d = new Date(dates[i]);
-        d.setHours(0,0,0,0);
+      for (let i = 1; i < uniqueDates.length; i++) {
+        const d = new Date(uniqueDates[i]);
+        d.setHours(0, 0, 0, 0);
         const diff = Math.abs(prevDate.getTime() - d.getTime());
         const diffD = Math.ceil(diff / (1000 * 60 * 60 * 24));
         if (diffD === 1) {
@@ -805,29 +1073,129 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const certificatesCount = Math.floor(completedSessionsCount / 10);
 
   const getProgressBySubject = () => {
-    const completed = bookedSessions.filter(s => s.status === 'completed');
-    if (completed.length === 0) return [];
-    
-    const subjectCounts = completed.reduce((acc: Record<string, number>, curr) => {
+    if (completedActivityRecords.length === 0) return [];
+
+    const subjectCounts = completedActivityRecords.reduce((acc: Record<string, number>, curr) => {
       acc[curr.subject] = (acc[curr.subject] || 0) + 1;
       return acc;
     }, {});
-    
+
     return Object.entries(subjectCounts).map(([subject, count]) => {
       const progress = Math.min(Math.round((count / 10) * 100), 100);
-      return { subject, progress };
+      return { subject, count, progress };
     });
   };
   const subjectProgressList = getProgressBySubject();
 
+  const scienceMatchesCount = completedActivityRecords.filter(r => {
+    const s = r.subject.toLowerCase();
+    return s.includes('math') || s.includes('phys') || s.includes('sci') || s.includes('رياضيات') || s.includes('فيزياء') || s.includes('علوم');
+  }).length;
+
+  const languageMatchesCount = completedActivityRecords.filter(r => {
+    const s = r.subject.toLowerCase();
+    return s.includes('lang') || s.includes('english') || s.includes('french') || s.includes('arab') || s.includes('إنجليز') || s.includes('فرنس') || s.includes('عربي') || s.includes('لغ');
+  }).length;
+
   const achievements = [
-    { icon: PhFire, label: t('Week Streak', 'سلسلة يومية', 'Série de jours'), earned: streakDays > 0 },
-    { icon: PhStar, label: t('Top Student', 'طالب متميز', 'Élève modèle'), earned: completedSessionsCount > 10 },
-    { icon: PhBookOpenText, label: t('10 Sessions', '10 حصص', '10 Sessions'), earned: completedSessionsCount >= 10 },
-    { icon: PhTrophy, label: t('Math Ace', 'بطل الرياضيات', 'As des maths'), earned: bookedSessions.filter(s => s.status === 'completed' && s.subject.toLowerCase().includes('math')).length > 0 },
-    { icon: PhTranslate, label: t('Polyglot', 'متعدد اللغات', 'Polyglotte'), earned: bookedSessions.filter(s => s.status === 'completed' && s.subject.toLowerCase().includes('lang')).length > 0 },
-    { icon: PhLightbulb, label: t('Quick Learner', 'سريع التعلم', 'Apprenant rapide'), earned: completedSessionsCount > 0 },
+    {
+      id: 'first-class',
+      icon: PhVideoCamera,
+      label: t('First Class', 'أول حصة', '1er cours'),
+      description: t(
+        'Join your first live classroom or complete a tutoring session.',
+        'ادخل حصتك المباشرة الأولى أو أكمل أول درس مع أستاذ.',
+        'Rejoignez votre premier cours en direct.'
+      ),
+      current: Math.min(completedSessionsCount, 1),
+      target: 1,
+      earned: completedSessionsCount >= 1,
+      accent: 'brand' as const,
+      ctaLabel: t('Go to Schedule', 'عرض المواعيد', 'Voir le planning'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('schedule'); },
+    },
+    {
+      id: 'daily-streak',
+      icon: PhFire,
+      label: t('Daily Streak', 'سلسلة يومية', 'Série active'),
+      description: t(
+        'Attend or complete at least one lesson today to ignite your learning streak.',
+        'احضر أو أكمل حصة واحدة اليوم لتفعيل سلسلتك التعليمية اليومية.',
+        'Suivez un cours aujourd\'hui pour lancer votre série.'
+      ),
+      current: Math.min(streakDays, 1),
+      target: 1,
+      earned: streakDays >= 1,
+      accent: 'amber' as const,
+      ctaLabel: t('Book a Session', 'احجز حصة الآن', 'Réserver un cours'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('home'); },
+    },
+    {
+      id: 'quick-learner',
+      icon: PhLightbulb,
+      label: t('Quick Learner', 'متعلم نشيط', 'Apprenant actif'),
+      description: t(
+        'Attend or complete 3 live sessions across any subject.',
+        'احضر أو أكمل 3 حصص تعليمية في أي مادة.',
+        'Participez à 3 cours en direct.'
+      ),
+      current: Math.min(completedSessionsCount, 3),
+      target: 3,
+      earned: completedSessionsCount >= 3,
+      accent: 'brand' as const,
+      ctaLabel: t('Explore Tutors', 'تصفح الأساتذة', 'Explorer les profs'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('home'); },
+    },
+    {
+      id: 'science-ace',
+      icon: PhTrophy,
+      label: t('STEM Ace', 'بطل العلوم', 'As des sciences'),
+      description: t(
+        'Attend or complete a Mathematics, Physics, or Science session.',
+        'احضر أو أكمل حصة في الرياضيات أو الفيزياء أو العلوم.',
+        'Suivez un cours de mathématiques, physique ou sciences.'
+      ),
+      current: Math.min(scienceMatchesCount, 1),
+      target: 1,
+      earned: scienceMatchesCount >= 1,
+      accent: 'amber' as const,
+      ctaLabel: t('Browse Subjects', 'تصفح التخصصات', 'Voir les matières'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('home'); },
+    },
+    {
+      id: 'polyglot',
+      icon: PhTranslate,
+      label: t('Polyglot', 'متعدد اللغات', 'Polyglotte'),
+      description: t(
+        'Attend or complete a foreign or native language session.',
+        'احضر أو أكمل حصة في إحدى اللغات (عربية، إنجليزية، فرنسية...).',
+        'Suivez un cours de langue.'
+      ),
+      current: Math.min(languageMatchesCount, 1),
+      target: 1,
+      earned: languageMatchesCount >= 1,
+      accent: 'brand' as const,
+      ctaLabel: t('Browse Languages', 'تصفح اللغات', 'Voir les langues'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('home'); },
+    },
+    {
+      id: 'ten-sessions',
+      icon: PhStar,
+      label: t('10 Sessions', '10 حصص', '10 Cours'),
+      description: t(
+        'Reach 10 attended or completed sessions to earn your first Teach Me certificate.',
+        'أتمّ 10 حصص تعليمية لتحصل على أول شهادة إنجاز من علمني.',
+        'Complétez 10 cours pour obtenir votre premier certificat.'
+      ),
+      current: Math.min(completedSessionsCount, 10),
+      target: 10,
+      earned: completedSessionsCount >= 10,
+      accent: 'amber' as const,
+      ctaLabel: t('View Schedule', 'عرض جدولي', 'Mon planning'),
+      onAction: () => { setSelectedAchievementId(null); switchTab('schedule'); },
+    },
   ];
+  const selectedAchievement = achievements.find(a => a.id === selectedAchievementId) || null;
 
   // Normalize teacher registration categories to Student catalog category IDs
   const normalizeTutorCategoryToId = (rawCategory?: string): string[] => {
@@ -963,6 +1331,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     setLastBooking(result.sessions);
     setSelectedSlots([]);
     setBookingError(null);
+    void refreshStudentBookings();
     nav('success');
   };
 
@@ -1142,62 +1511,103 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
   };
 
-  /**
-   * Every screen below keeps its original markup. This function only gives the
-   * desktop shell one place to mount them, so the four tab roots and the pushed
-   * screens share the same sidebar without touching their state or handlers.
-   */
-  const renderScreen = () => {
-
+  const renderActiveScreen = () => {
   if (activeNav === 'dashboard') {
     const earnedCount = achievements.filter(a => a.earned).length;
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-        <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+        <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3">
           <h1 className="text-[20px] font-extrabold tm-ink leading-tight text-start">
             {t('My Progress', 'تقدمي الدراسي', 'Mes progrès')}
           </h1>
+          <span className="text-xs font-bold tm-brand-text tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums">
+            {earnedCount}/{achievements.length} {t('Unlocked', 'إنجاز', 'Succès')}
+          </span>
         </header>
 
-        <div className="flex-1 overflow-y-auto pb-24 px-4 pt-5 lg:mx-auto lg:w-full lg:max-w-[900px] lg:px-8">
-          {/* Unified 2x2 Metrics Surface — Zero Rainbow Boxes, Borderless Single-Stroke Icons */}
-          <section className="tm-surface rounded-[20px] border overflow-hidden">
-            <div className="grid grid-cols-2">
+        <div className="flex-1 overflow-y-auto pb-28 px-5 pt-6 space-y-7">
+          {/* Interactive 2x2 (Phone) / 1x4 (Tablet) Connected Metrics Surface */}
+          <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
+            <div className="grid grid-cols-2 md:grid-cols-4">
               {[
-                { label: t('Sessions Done', 'الحصص المكتملة', 'Cours terminés'), value: String(completedSessionsCount), Icon: PhBookOpenText },
-                { label: t('Hours Learned', 'ساعات التعلم', 'Heures apprises'), value: fmtUnit(language, hoursLearned, 'hour'), Icon: PhClock },
-                { label: t('Daily Streak', 'السلسلة اليومية', 'Série active'), value: fmtUnit(language, streakDays, 'day'), Icon: PhFire },
-                { label: t('Certificates', 'الشهادات', 'Certificats'), value: String(certificatesCount), Icon: PhCertificate },
-              ].map(({ label, value, Icon }, idx) => (
-                <div
+                {
+                  label: t('Sessions Done', 'الحصص المنجزة', 'Cours suivis'),
+                  value: String(completedSessionsCount),
+                  Icon: PhBookOpenText,
+                  active: completedSessionsCount > 0,
+                  amber: false,
+                  onClick: () => switchTab('schedule'),
+                },
+                {
+                  label: t('Hours Learned', 'ساعات التعلم', 'Heures apprises'),
+                  value: fmtUnit(language, hoursLearned, 'hour'),
+                  Icon: PhClock,
+                  active: hoursLearned > 0,
+                  amber: false,
+                  onClick: () => setSelectedAchievementId('quick-learner'),
+                },
+                {
+                  label: t('Daily Streak', 'السلسلة اليومية', 'Série active'),
+                  value: fmtUnit(language, streakDays, 'day'),
+                  Icon: PhFire,
+                  active: streakDays > 0,
+                  amber: true,
+                  onClick: () => setSelectedAchievementId('daily-streak'),
+                },
+                {
+                  label: t('Certificates', 'الشهادات', 'Certificats'),
+                  value: String(certificatesCount),
+                  Icon: PhCertificate,
+                  active: certificatesCount > 0,
+                  amber: true,
+                  onClick: () => setSelectedAchievementId('ten-sessions'),
+                },
+              ].map(({ label, value, Icon, active, amber, onClick }, idx) => (
+                <button
                   key={label}
-                  className={`p-4 text-start ${idx >= 2 ? 'border-t tm-border' : ''} ${idx % 2 === 1 ? 'border-s tm-border' : ''}`}
+                  type="button"
+                  onClick={onClick}
+                  className={`p-4.5 text-start transition-colors hover:bg-[var(--tm-surface-subtle)]/50 active:scale-[0.98] ${
+                    idx < 2 ? 'border-b md:border-b-0 tm-border' : ''
+                  } ${idx % 2 === 0 ? 'border-e tm-border' : ''} ${idx === 1 ? 'md:border-e tm-border' : ''}`}
                 >
-                  <Icon size={22} weight="regular" className="tm-brand-text mb-3" />
+                  <div className="flex items-center justify-between mb-3">
+                    <Icon
+                      size={22}
+                      weight={active ? 'fill' : 'regular'}
+                      className={active ? (amber ? 'text-[#F59E0B]' : 'tm-brand-text') : 'tm-ink-muted'}
+                    />
+                    {active && <span className={`w-2 h-2 rounded-full ${amber ? 'bg-[#F59E0B]' : 'bg-[#2563EB]'}`} />}
+                  </div>
                   <p className="text-[22px] font-extrabold tm-ink leading-tight tabular-nums">{value}</p>
                   <p className="text-xs font-medium tm-ink-muted mt-1">{label}</p>
-                </div>
+                </button>
               ))}
             </div>
           </section>
 
           {/* Progress by Subject */}
-          <section className="mt-6">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-extrabold tm-ink text-[17px]">
-                {t('Progress by Subject', 'التقدم حسب المادة', 'Progrès par matière')}
+          <section>
+            <div className="flex items-center justify-between mb-3.5">
+              <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>{t('Progress by Subject', 'التقدم حسب المادة', 'Progrès par matière')}</span>
               </h2>
             </div>
 
-            <div className="tm-surface rounded-[20px] border p-4">
+            <div className="tm-surface rounded-[22px] border tm-border p-5">
               {subjectProgressList.length === 0 ? (
                 <div className="py-4 text-center flex flex-col items-center">
                   <PhBookOpenText size={28} weight="regular" className="tm-brand-text mb-2.5" />
                   <p className="text-sm font-bold tm-ink">
-                    {t('No completed sessions yet', 'لا يوجد تقدم مسجّل بعد', 'Aucun progrès enregistré')}
+                    {t('No attended sessions yet', 'لا يوجد تقدم مسجّل بعد', 'Aucun progrès enregistré')}
                   </p>
                   <p className="text-xs tm-ink-muted mt-1 max-w-[260px] leading-relaxed">
-                    {t('Complete your first session to see your subject progress here.', 'أكمل حصتك الأولى ليظهر تقدمك في كل مادة هنا.', 'Terminez votre premier cours pour suivre vos progrès ici.')}
+                    {t(
+                      'Join or complete your first session to unlock subject progress and achievements automatically.',
+                      'ادخل أو أكمل حصتك الأولى لتتفعّل إحصائيات المواد والإنجازات تلقائياً.',
+                      'Rejoignez votre premier cours pour débloquer votre progression.'
+                    )}
                   </p>
                   <button
                     type="button"
@@ -1209,59 +1619,191 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {subjectProgressList.map(({ subject, progress }) => (
-                    <div key={subject}>
-                      <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-bold tm-ink">{subject}</span>
-                        <span className="font-bold tm-brand-text tabular-nums">{progress}%</span>
+                  {subjectProgressList.map(({ subject, count, progress }) => (
+                    <button
+                      key={subject}
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery(subject);
+                        switchTab('home');
+                        setTimeout(() => nav('tutors'), 40);
+                      }}
+                      className="w-full text-start active:opacity-80 transition-opacity"
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
+                        <span className="font-bold tm-ink truncate">{subject}</span>
+                        <span className="font-bold tm-brand-text tabular-nums shrink-0">
+                          {count}/10 · {progress}%
+                        </span>
                       </div>
-                      <div className="h-2 tm-surface-subtle rounded-full overflow-hidden">
+                      <div className="h-2.5 tm-surface-subtle rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#2563EB] rounded-full transition-all duration-300"
+                          className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
                           style={{ width: `${progress}%` }}
                         />
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
             </div>
           </section>
 
-          {/* Achievements — Flat Non-Nested Grid with Readable Contrast */}
-          <section className="mt-6 pb-2">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-extrabold tm-ink text-[17px]">
-                {t('Achievements', 'الإنجازات', 'Réussites')}
+          {/* Interactive Connected Achievements Grid */}
+          <section className="pb-2">
+            <div className="flex items-center justify-between mb-3.5">
+              <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>{t('Achievements', 'الإنجازات', 'Réussites')}</span>
               </h2>
               <span className="text-xs font-bold tm-ink-muted tabular-nums">
                 {earnedCount} / {achievements.length}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              {achievements.map(({ icon: Icon, label, earned }) => (
-                <div
-                  key={label}
-                  className={`rounded-[18px] p-3.5 text-center border flex flex-col items-center justify-center gap-2 ${
-                    earned
-                      ? 'tm-surface border-[#2563EB]/40'
-                      : 'tm-surface'
-                  }`}
-                >
-                  <Icon
-                    size={22}
-                    weight={earned ? 'fill' : 'regular'}
-                    className={earned ? 'tm-brand-text' : 'tm-ink-muted'}
-                  />
-                  <p className={`text-xs font-bold leading-snug ${earned ? 'tm-ink' : 'tm-ink-muted'}`}>
-                    {label}
-                  </p>
-                </div>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {achievements.map((ach) => {
+                const Icon = ach.icon;
+                const pct = Math.min(100, Math.round((ach.current / ach.target) * 100));
+                const isAmber = ach.accent === 'amber';
+                return (
+                  <button
+                    key={ach.id}
+                    type="button"
+                    onClick={() => setSelectedAchievementId(ach.id)}
+                    className={`tm-card-interactive relative rounded-[20px] p-4 text-center border flex flex-col items-center justify-center gap-2 transition-all select-none ${
+                      ach.earned
+                        ? isAmber
+                          ? 'tm-surface border-amber-500/45 bg-amber-500/[0.04]'
+                          : 'tm-surface border-[#2563EB]/45 bg-[#2563EB]/[0.04]'
+                        : 'tm-surface tm-border opacity-90'
+                    }`}
+                  >
+                    {ach.earned && (
+                      <PhCheckCircle
+                        size={16}
+                        weight="fill"
+                        className="absolute top-3 end-3 text-emerald-500"
+                      />
+                    )}
+                    <Icon
+                      size={26}
+                      weight={ach.earned ? 'fill' : 'regular'}
+                      className={
+                        ach.earned
+                          ? isAmber
+                            ? 'text-[#F59E0B]'
+                            : 'tm-brand-text'
+                          : 'tm-ink-muted'
+                      }
+                    />
+                    <p className={`text-xs font-bold leading-snug ${ach.earned ? 'tm-ink' : 'tm-ink-muted'}`}>
+                      {ach.label}
+                    </p>
+                    {ach.earned ? (
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                        {t('Unlocked', 'مكتمل', 'Débloqué')}
+                      </span>
+                    ) : (
+                      <div className="w-full space-y-1 pt-0.5">
+                        <div className="h-1.5 w-full tm-surface-subtle rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <p className="text-[10px] font-bold tm-ink-muted tabular-nums">
+                          {ach.current} / {ach.target}
+                        </p>
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </section>
         </div>
+
+        {/* Achievement Detail Interactive Sheet */}
+        {selectedAchievement && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedAchievementId(null)} />
+            <div className="relative w-full max-w-sm tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl text-center space-y-4 animate-slide-up">
+              <div className="w-10 h-1 rounded-full bg-[var(--tm-border)] mx-auto" />
+              <div className="flex justify-center pt-1">
+                {(() => {
+                  const AchIcon = selectedAchievement.icon;
+                  return (
+                    <AchIcon
+                      size={44}
+                      weight={selectedAchievement.earned ? 'fill' : 'regular'}
+                      className={
+                        selectedAchievement.earned
+                          ? selectedAchievement.accent === 'amber'
+                            ? 'text-[#F59E0B]'
+                            : 'tm-brand-text'
+                          : 'tm-ink-muted'
+                      }
+                    />
+                  );
+                })()}
+              </div>
+              <div>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-3 py-1 rounded-full mb-2 ${
+                    selectedAchievement.earned
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'tm-surface-subtle tm-ink-muted border tm-border'
+                  }`}
+                >
+                  {selectedAchievement.earned
+                    ? t('Achievement Unlocked', 'إنجاز مكتمل', 'Succès débloqué')
+                    : t('In Progress', 'قيد التقدم', 'En cours')}
+                </span>
+                <h3 className="text-lg font-extrabold tm-ink">{selectedAchievement.label}</h3>
+                <p className="text-xs tm-ink-muted mt-1.5 leading-relaxed">{selectedAchievement.description}</p>
+              </div>
+
+              <div className="tm-surface-subtle rounded-2xl p-3.5 border tm-border space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="tm-ink-muted">{t('Progress', 'التقدم', 'Progrès')}</span>
+                  <span className="tm-brand-text tabular-nums">
+                    {selectedAchievement.current} / {selectedAchievement.target}
+                  </span>
+                </div>
+                <div className="h-2.5 tm-surface rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      selectedAchievement.earned ? 'bg-emerald-500' : 'bg-[#2563EB]'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((selectedAchievement.current / selectedAchievement.target) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAchievementId(null)}
+                  className="flex-1 h-11 rounded-full tm-surface-subtle border tm-border tm-ink text-xs font-bold active:scale-95 transition-transform"
+                >
+                  {t('Close', 'إغلاق', 'Fermer')}
+                </button>
+                {!selectedAchievement.earned && (
+                  <button
+                    type="button"
+                    onClick={selectedAchievement.onAction}
+                    className="flex-1 h-11 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold active:scale-95 transition-transform"
+                  >
+                    {selectedAchievement.ctaLabel}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
       </div>
@@ -1312,23 +1854,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
-        <div className="flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:mx-auto lg:w-full lg:max-w-[860px] lg:px-8">
+        <div className="flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))]">
           {/* Minimal Editorial Top Header (Matches Reference 99%) */}
-          <header className="text-start lg:flex lg:items-end lg:justify-between lg:gap-4">
-            <div>
-              <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
-              <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
-                {headerTitle}
-              </h1>
-            </div>
-            <button
-              type="button"
-              onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
-              className="hidden lg:inline-flex h-11 px-5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-sm font-bold items-center gap-2 shrink-0 shadow-[0_10px_22px_rgba(37,99,235,0.24)] transition-transform duration-150 select-none"
-            >
-              <PhPlus size={17} weight="bold" />
-              {t('Book a session', 'احجز حصة', 'Réserver un cours')}
-            </button>
+          <header className="text-start">
+            <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
+            <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
+              {headerTitle}
+            </h1>
           </header>
 
           {/* Clean Borderless 7-Day Horizontal Strip */}
@@ -1344,7 +1876,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     className="flex flex-col items-center py-1 rounded-2xl active:scale-95 transition-transform select-none"
                   >
                     <span
-                      className={`text-xs whitespace-nowrap transition-colors ${
+                      className={`text-[11px] whitespace-nowrap transition-colors ${
                         isSelected ? 'tm-brand-text font-bold' : 'tm-ink-muted font-medium'
                       }`}
                     >
@@ -1474,39 +2006,39 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                         {/* Timeline Card */}
                         {isFeatured ? (
-                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.28)] text-start">
+                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.24)] text-start">
                             <div className="flex items-baseline justify-between gap-2">
                               <p className="font-bold text-[15.5px] leading-snug truncate">{s.subject}</p>
                               <span className="text-xs text-white/85 font-semibold shrink-0 tabular-nums">
                                 {fmtClock(language, s.startTime)}
                               </span>
                             </div>
-                            <p className="text-xs text-white/85 mt-1 truncate">
-                              {s.tutorName} · {s.date}
-                            </p>
-                            <div className="mt-3.5 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <img
-                                  src={matchedTutor?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`}
-                                  alt={s.tutorName}
-                                  className="w-8 h-8 rounded-full object-cover border-2 border-white/30 shrink-0"
-                                />
-                                <span className="text-xs font-semibold text-white/90 truncate">
-                                  {s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming session', 'حصة قادمة', 'À venir')}
-                                </span>
+                            <div className="mt-2.5 flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={matchedTutor?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`}
+                                alt={s.tutorName}
+                                onError={(e) => {
+                                  (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(s.tutorName)}&background=1D4ED8&color=fff&size=80`;
+                                }}
+                                className="w-8 h-8 rounded-full object-cover border-2 border-white/30 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-white truncate">{s.tutorName}</p>
+                                <p className="text-[11px] text-white/80 tabular-nums truncate">
+                                  {s.date} · {s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming', 'حصة قادمة', 'À venir')}
+                                </p>
                               </div>
-                              <div className="shrink-0">
-                                <JoinSessionButton
-                                  session={s}
-                                  language={language}
-                                  onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
-                                  onJoin={(roomId) => {
-                                    setLiveRoomId(roomId);
-                                    setActiveNav('home');
-                                    setScreen('meeting');
-                                  }}
-                                />
-                              </div>
+                            </div>
+                            <div className="mt-3.5">
+                              <JoinSessionButton
+                                session={s}
+                                language={language}
+                                variant="on-brand"
+                                onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
+                                onJoin={(roomId) => {
+                                  enterLiveClassroom(roomId, { sessionId: s.id, subject: s.subject });
+                                }}
+                              />
                             </div>
                           </div>
                         ) : (
@@ -1554,9 +2086,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                   language={language}
                                   onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
                                   onJoin={(roomId) => {
-                                    setLiveRoomId(roomId);
-                                    setActiveNav('home');
-                                    setScreen('meeting');
+                                    enterLiveClassroom(roomId, { sessionId: s.id, subject: s.subject });
                                   }}
                                 />
                               </div>
@@ -1573,7 +2103,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
 
         {/* Signature Floating Blue Rounded-Square "+" Action Button */}
-        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto lg:hidden">
+        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
           <button
             type="button"
             onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
@@ -1656,7 +2186,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-24 px-4 pt-5 lg:mx-auto lg:w-full lg:max-w-[920px] lg:px-8">
+      <div className="flex-1 overflow-y-auto pb-24 px-4 pt-5">
         {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
         <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
           <div className="relative shrink-0">
@@ -1676,9 +2206,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         </section>
 
-        <div className="lg:mt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
         {/* Account Information — Clean Grouped Native Settings List */}
-        <section className="mt-6 lg:mt-0">
+        <section className="mt-6">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-extrabold tm-ink text-[17px]">
               {t('Account', 'الحساب', 'Compte')}
@@ -1776,7 +2305,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Settings — Clean Grouped Native List */}
-        <section className="mt-6 lg:mt-0">
+        <section className="mt-6">
           <h3 className="font-extrabold tm-ink text-[17px] mb-3 text-start">
             {t('Settings', 'الإعدادات', 'Paramètres')}
           </h3>
@@ -1822,10 +2351,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             ))}
           </div>
         </section>
-        </div>
 
         {/* Sign Out */}
-        <section className="mt-6 pb-4 lg:max-w-[360px]">
+        <section className="mt-6 pb-4">
           <button
             type="button"
             onClick={() => onLogout()}
@@ -1835,7 +2363,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
           </button>
 
-          <p className="text-center text-xs tm-ink-muted mt-4">
+          <p className="text-center text-[11px] tm-ink-muted mt-4">
             Teach Me · v2.0
           </p>
         </section>
@@ -1857,74 +2385,99 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     <CreditHistoryScreen language={language} onBack={() => nav('packages')} />
   );
 
-  const upcomingSession =
-    bookedSessions.find(s => s.status === 'live') ||
-    bookedSessions.find(s => s.status === 'confirmed');
+  const getSessionStartMs = (s: BookedSession): number | null => {
+    const datePart = (s.date || '').slice(0, 10);
+    const dm = datePart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!dm) return null;
+    const rawTime = String(s.startTime || (s as unknown as { start_time?: string }).start_time || '').trim();
+    if (!/^\d{1,2}:\d{2}(?::\d{2})?\s*(AM|PM)?$/i.test(rawTime)) return null;
+    const totalMinutes = parseTimeToMinutes(rawTime);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const startDate = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), hours, minutes, 0, 0);
+    const ms = startDate.getTime();
+    return Number.isNaN(ms) ? null : ms;
+  };
+
+  const upcomingBanner: { session: BookedSession; diffMinutes: number } | null = (() => {
+    const liveSession = bookedSessions.find(s => s.status === 'live');
+    if (liveSession) {
+      const startMs = getSessionStartMs(liveSession);
+      const diffMinutes = startMs !== null ? Math.round((startMs - nowTick) / 60000) : 0;
+      return { session: liveSession, diffMinutes };
+    }
+
+    let best: { session: BookedSession; diffMinutes: number; startMs: number } | null = null;
+    for (const s of bookedSessions) {
+      if (s.status !== 'confirmed') continue;
+      const startMs = getSessionStartMs(s);
+      if (startMs === null) continue;
+      const diffMinutes = Math.round((startMs - nowTick) / 60000);
+      if (diffMinutes <= 30 && diffMinutes >= -15) {
+        if (!best || startMs < best.startMs) {
+          best = { session: s, diffMinutes, startMs };
+        }
+      }
+    }
+    return best ? { session: best.session, diffMinutes: best.diffMinutes } : null;
+  })();
 
   if (screen === 'home' && activeNav === 'home') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      {upcomingSession && (
-        <div className="bg-[#2563EB] text-white px-4 py-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
+      {upcomingBanner && (
+        <div className="bg-[#2563EB] text-white px-4 pt-[max(0.625rem,calc(env(safe-area-inset-top,0px)+0.5rem))] pb-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
               <Bell className="w-3.5 h-3.5 text-white" />
             </div>
             <div className="min-w-0 text-start">
               <p className="text-xs font-bold truncate">
-                {t('Upcoming Session', 'حصتك القادمة قريباً')}
+                {upcomingBanner.session.status === 'live'
+                  ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
+                  : upcomingBanner.diffMinutes > 1
+                    ? t(
+                        `Class starts in ${upcomingBanner.diffMinutes} min`,
+                        `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
+                        `Cours dans ${upcomingBanner.diffMinutes} min`
+                      )
+                    : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
               </p>
-              <p className="text-xs text-white/95 truncate">
-                {upcomingSession.tutorName} • {upcomingSession.subject} ({fmtClock(language, upcomingSession.startTime)})
+              <p className="text-[11px] text-[#BFD3FF] truncate">
+                {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
               </p>
             </div>
           </div>
           <button
             onClick={() => {
-              const roomId = upcomingSession.liveRoomId || `teachme-room-${upcomingSession.id.slice(0, 8)}`;
-              setLiveRoomId(roomId);
-              nav('meeting');
+              const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
+              enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
             }}
             className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
           >
             <Video className="w-3.5 h-3.5" />
-            {t('Join', 'انضمام')}
+            {t('Join', 'انضمام', 'Rejoindre')}
           </button>
         </div>
       )}
 
-      {/* Clean Sticky Header — phone only; the sidebar carries brand and actions on desktop. */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sticky top-0 z-20 lg:hidden">
-        <div className="flex items-center justify-between gap-2 lg:justify-end">
-          <div className="flex items-center select-none shrink-0 lg:hidden">
+      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
+      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20`}>
+        <div className="flex items-center justify-between gap-6">
+          <div className="flex items-center select-none shrink-0">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
               alt="Teach Me"
               className="h-7 w-auto block"
             />
           </div>
-          <div className="flex items-center gap-1 lg:hidden">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
-              onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
-              className="h-9 px-2.5 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 text-xs font-bold tm-brand-on-subtle select-none"
-              aria-label={t('Change language', 'تغيير اللغة', 'Changer de langue')}
-            >
-              {language.toUpperCase()}
-            </button>
-            <button
-              onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
-              className="w-10 h-10 rounded-full hover:bg-[var(--tm-surface-subtle)] active:scale-95 transition-transform duration-150 flex items-center justify-center"
-              aria-label={t('Toggle theme', 'تبديل المظهر', 'Changer de thème')}
-            >
-              {themeMode === 'light'
-                ? <PhMoonStars size={20} weight="regular" className="tm-ink-muted" />
-                : <PhSunDim size={20} weight="regular" className="text-amber-400" />}
-            </button>
-            <button
+              type="button"
               onClick={() => setShowNotifications(true)}
-              className="relative w-10 h-10 rounded-full hover:bg-[var(--tm-surface-subtle)] active:scale-95 transition-transform duration-150 flex items-center justify-center"
-              aria-label="Notifications"
+              className="relative w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center"
+              aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
             >
-              <PhBell size={20} weight="regular" className="tm-ink-muted" />
+              <PhBell size={20} weight="regular" className="tm-ink" />
               {unreadNotifCount > 0 && (
                 <span className="absolute top-1.5 end-1.5 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9.5px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
                   {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
@@ -1932,9 +2485,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               )}
             </button>
             <button
+              type="button"
               onClick={() => switchTab('profile')}
               aria-label={t('Profile', 'الملف', 'Profil')}
-              className="ms-1 w-9 h-9 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none"
+              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
             >
               {studentName.charAt(0).toUpperCase()}
             </button>
@@ -2063,38 +2617,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         </section>
 
-        {/* In-app Realtime Live-Class Toast */}
-        {liveToast && (
-          <div className="mx-4 mt-4 tm-surface border rounded-2xl p-3.5 shadow-sm flex items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
-              <div className="w-9 h-9 rounded-xl tm-surface-subtle text-[#2563EB] flex items-center justify-center flex-shrink-0">
-                <BellRing className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold tm-ink truncate">{liveToast.title}</p>
-                <p className="text-[11px] tm-ink-muted line-clamp-2 mt-0.5">{liveToast.body}</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              {liveToast.roomId && (
-                <button
-                  onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
-                  className="h-8 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold transition-transform duration-150"
-                >
-                  {t('Join', 'انضمام', 'Rejoindre')}
-                </button>
-              )}
-              <button
-                onClick={() => setLiveToast(null)}
-                className="p-1.5 tm-ink-muted rounded-lg"
-                aria-label={t('Dismiss notification', 'إغلاق الإشعار', 'Fermer la notification')}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Active Live Classes — Prominent When Live */}
         {liveApprovedTutors.length > 0 && (
           <section className="mx-4 mt-4 space-y-2.5">
@@ -2125,7 +2647,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3">
             {categories.slice(0, 6).map((cat) => {
               const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
               const isActive = activeCategoryCard === cat.id;
@@ -2150,7 +2672,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
                       {trL(language, cat.name, cat.nameAr)}
                     </p>
-                    <p className={`text-xs font-medium mt-1 tabular-nums ${isActive ? 'text-white/95' : 'tm-ink-muted'}`}>
+                    <p className={`text-xs font-medium mt-1 tabular-nums ${isActive ? 'text-[#DBEAFE]' : 'tm-ink-muted'}`}>
                       {subjectCount} {t('subjects', 'مواد', 'matières')}
                     </p>
                   </div>
@@ -2172,9 +2694,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
+          <div className="space-y-3">
             {tutorsList.length === 0 ? (
-              <div className="tm-surface rounded-[20px] border p-6 text-center lg:col-span-2">
+              <div className="tm-surface rounded-[20px] border p-6 text-center">
                 <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد مدرسون معتمدون حالياً.', 'Aucun tuteur approuvé disponible.')}</p>
               </div>
             ) : (
@@ -2392,7 +2914,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
       <div className="flex-1 overflow-y-auto p-4 pb-8">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3">
           {categories.map((cat) => {
             const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
             const isActive = activeCategoryCard === cat.id;
@@ -2417,7 +2939,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
                     {trL(language, cat.name, cat.nameAr)}
                   </p>
-                  <p className={`text-xs font-medium mt-1 tabular-nums ${isActive ? 'text-white/95' : 'tm-ink-muted'}`}>
+                  <p className={`text-xs font-medium mt-1 tabular-nums ${isActive ? 'text-[#DBEAFE]' : 'tm-ink-muted'}`}>
                     {subjectCount} {t('subjects', 'مواد', 'matières')}
                   </p>
                 </div>
@@ -2449,7 +2971,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <h2 className="font-extrabold tm-ink text-[18px]">{t('Available Subjects', 'الأطوار والمواد المتاحة', 'Matières disponibles')}</h2>
           <p className="text-xs tm-ink-muted mt-1">{t('Choose a track or subject to continue', 'اختر الطور أو المادة لعرض الدروس المتاحة', 'Choisissez une matière pour voir les cours')}</p>
         </div>
-        <div className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
+        <div className="space-y-3">
           {getSubjectsByCategory(selectedCategory.id).map((sub) => {
             const SubIcon = getSubjectIcon(sub.id);
             return (
@@ -2634,9 +3156,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
+      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3">
         {filteredTutors.length === 0 ? (
-          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4 lg:col-span-2">
+          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4">
             <PhUsers size={34} weight="regular" className="tm-brand-text mx-auto" />
             <div className="space-y-1.5">
               <h3 className="font-extrabold tm-ink text-base">
@@ -2936,7 +3458,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <div key={label} className="p-3.5 text-center min-w-0">
                     <Icon size={18} weight="regular" className="tm-brand-text mx-auto mb-1.5" />
                     <p className="font-extrabold tm-ink text-sm truncate tabular-nums">{value}</p>
-                    <p className="text-xs tm-ink-muted truncate mt-0.5">{label}</p>
+                    <p className="text-[11px] tm-ink-muted truncate mt-0.5">{label}</p>
                   </div>
                 ))}
               </div>
@@ -3438,211 +3960,58 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   return null;
   };
 
-  // A live meeting is an immersive call: no sidebar, no page chrome.
-  if (screen === 'meeting' && liveRoomId) return renderScreen();
-
   return (
-    <div className="min-h-[100dvh] w-full tm-canvas lg:flex lg:items-start">
-      <StudentSidebar
-        active={
-          screen === 'packages' ? 'packages'
-            : screen === 'credit-history' ? 'credits'
-            : activeNav
-        }
-        onNavigate={switchTab}
-        onOpenPackages={() => { switchTab('home'); setScreen('packages'); }}
-        onOpenCredits={() => { switchTab('home'); setScreen('credit-history'); }}
-        onOpenNotifications={() => { switchTab('home'); setShowNotifications(true); }}
-        onBook={() => { switchTab('home'); setTimeout(() => setScreen('tutors'), 50); }}
-        unreadNotifications={unreadNotifCount}
-        language={language}
-        onChangeLanguage={onChangeLanguage}
-        themeMode={themeMode}
-        onToggleTheme={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
-        studentName={studentName}
-        email={user.email}
-        onLogout={onLogout}
-      />
-      <div className="tm-student-main min-w-0 flex-1">
-        {renderScreen()}
-      </div>
-    </div>
-  );
-}
-
-function StudentSidebar({
-  active,
-  onNavigate,
-  onOpenPackages,
-  onOpenCredits,
-  onOpenNotifications,
-  onBook,
-  unreadNotifications,
-  language,
-  onChangeLanguage,
-  themeMode,
-  onToggleTheme,
-  studentName,
-  email,
-  onLogout,
-}: {
-  active: string;
-  onNavigate: (n: 'home' | 'dashboard' | 'schedule' | 'profile') => void;
-  onOpenPackages: () => void;
-  onOpenCredits: () => void;
-  onOpenNotifications: () => void;
-  onBook: () => void;
-  unreadNotifications: number;
-  language: 'en' | 'ar' | 'fr';
-  onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
-  themeMode: 'light' | 'dark';
-  onToggleTheme: () => void;
-  studentName: string;
-  email: string;
-  onLogout: () => void;
-}) {
-  const mainItems = [
-    { id: 'home', label: 'Home', labelAr: 'الرئيسية', labelFr: 'Accueil', Icon: PhHouse },
-    { id: 'dashboard', label: 'Progress', labelAr: 'التقدم', labelFr: 'Progrès', Icon: PhChartBar },
-    { id: 'schedule', label: 'Schedule', labelAr: 'المواعيد', labelFr: 'Planning', Icon: PhCalendarBlank },
-    { id: 'profile', label: 'Profile', labelAr: 'الملف', labelFr: 'Profil', Icon: PhUserCircle },
-  ];
-
-  const itemClass = (isActive: boolean) =>
-    `w-full h-11 rounded-xl px-3 flex items-center gap-3 text-[13.5px] font-bold transition-colors duration-150 select-none ${
-      isActive
-        ? 'bg-[#2563EB] text-white shadow-[0_8px_18px_rgba(37,99,235,0.28)]'
-        : 'tm-ink hover:bg-[var(--tm-surface-subtle)]'
-    }`;
-
-  return (
-    <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-[100dvh] lg:w-[268px] lg:shrink-0 tm-surface border-e tm-border flex-col">
-      <div className="px-5 pt-6 pb-4">
-        <img
-          src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
-          alt="Teach Me"
-          className="h-[30px] w-auto select-none"
-        />
-        <p className="text-xs font-bold uppercase tracking-[0.12em] tm-ink-muted mt-3">
-          {trL(language, 'Student space', 'مساحة الطالب', 'Espace élève')}
-        </p>
-      </div>
-
-      <div className="px-4">
-        <button
-          type="button"
-          onClick={onBook}
-          className="w-full h-11 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-[13.5px] font-bold flex items-center justify-center gap-2 shadow-[0_10px_22px_rgba(37,99,235,0.26)] transition-transform duration-150 select-none"
+    <>
+      {renderActiveScreen()}
+      {liveToast && screen !== 'meeting' && (
+        <div
+          role="status"
+          aria-live="assertive"
+          className="fixed top-4 inset-x-4 z-50 max-w-md mx-auto pt-[env(safe-area-inset-top)] pointer-events-none"
         >
-          <PhPlus size={17} weight="bold" />
-          {trL(language, 'Book a session', 'احجز حصة', 'Réserver un cours')}
-        </button>
-      </div>
-
-      <nav className="flex-1 min-h-0 overflow-y-auto px-3 mt-6" aria-label={trL(language, 'Student menu', 'قائمة الطالب', 'Menu élève')}>
-        <p className="px-3 pb-2 text-xs font-bold uppercase tracking-[0.12em] tm-ink-muted">
-          {trL(language, 'Menu', 'التنقل', 'Navigation')}
-        </p>
-        <ul className="space-y-1">
-          {mainItems.map(({ id, label, labelAr, labelFr, Icon }) => {
-            const isActive = active === id;
-            return (
-              <li key={id}>
+          <div className="pointer-events-auto tm-surface border border-emerald-500/40 rounded-2xl p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.22)] ring-1 ring-emerald-500/20 backdrop-blur-xl flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
+              <div className="relative w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center flex-shrink-0">
+                <BellRing className="w-4 h-4" />
+                <span className="absolute -top-1 -end-1 flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    {t('LIVE', 'مباشر الآن', 'EN DIRECT')}
+                  </span>
+                  <p className="text-xs font-extrabold tm-ink truncate">{liveToast.title}</p>
+                </div>
+                <p className="text-[11px] tm-ink-muted line-clamp-2 mt-0.5">{liveToast.body}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              {liveToast.roomId && (
                 <button
                   type="button"
-                  onClick={() => onNavigate(id as 'home' | 'dashboard' | 'schedule' | 'profile')}
-                  data-tab={id}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={itemClass(isActive)}
+                  onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
+                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-all duration-150 cursor-pointer"
                 >
-                  <Icon size={20} weight={isActive ? 'fill' : 'regular'} className="shrink-0" />
-                  <span className="truncate">{trL(language, label, labelAr, labelFr)}</span>
+                  {t('Join Live', 'انضم للبث الآن', 'Rejoindre')}
                 </button>
-              </li>
-            );
-          })}
-        </ul>
-
-        <p className="px-3 pt-6 pb-2 text-xs font-bold uppercase tracking-[0.12em] tm-ink-muted">
-          {trL(language, 'Account', 'الحساب', 'Compte')}
-        </p>
-        <ul className="space-y-1">
-          <li>
-            <button type="button" onClick={onOpenPackages} data-tab="packages" aria-current={active === 'packages' ? 'page' : undefined} className={itemClass(active === 'packages')}>
-              <PhWallet size={20} weight={active === 'packages' ? 'fill' : 'regular'} className="shrink-0" />
-              <span className="truncate">{trL(language, 'Credits & packages', 'الرصيد والباقات', 'Crédits et forfaits')}</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" onClick={onOpenCredits} data-tab="credits" aria-current={active === 'credits' ? 'page' : undefined} className={itemClass(active === 'credits')}>
-              <PhCreditCard size={20} weight={active === 'credits' ? 'fill' : 'regular'} className="shrink-0" />
-              <span className="truncate">{trL(language, 'Credit history', 'سجل الرصيد', 'Historique des crédits')}</span>
-            </button>
-          </li>
-          <li>
-            <button type="button" onClick={onOpenNotifications} className={itemClass(false)}>
-              <PhBell size={20} weight="regular" className="shrink-0" />
-              <span className="truncate">{trL(language, 'Notifications', 'الإشعارات', 'Notifications')}</span>
-              {unreadNotifications > 0 && (
-                <span className="ms-auto min-w-[20px] h-5 px-1 rounded-full bg-[#F59E0B] text-[#091747] text-xs font-extrabold flex items-center justify-center tabular-nums">
-                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
-                </span>
               )}
-            </button>
-          </li>
-        </ul>
-      </nav>
-
-      <div className="border-t tm-border p-4 space-y-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-[#2563EB] text-white text-sm font-extrabold flex items-center justify-center shrink-0 select-none">
-            {studentName.charAt(0).toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <p className="text-[13px] font-bold tm-ink truncate">{studentName}</p>
-            <p className="text-xs tm-ink-muted truncate" dir="ltr">{email}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div dir="ltr" role="group" aria-label={trL(language, 'Language', 'اللغة', 'Langue')} className="inline-grid grid-cols-3 p-[3px] rounded-full tm-surface-subtle border tm-border">
-            {(['ar', 'en', 'fr'] as const).map(l => (
               <button
-                key={l}
                 type="button"
-                onClick={() => onChangeLanguage(l)}
-                aria-pressed={language === l}
-                className={`h-9 min-w-[40px] rounded-full text-xs font-bold transition-colors duration-150 select-none ${
-                  language === l ? 'bg-[#2563EB] text-white' : 'tm-ink-muted hover:tm-ink'
-                }`}
+                onClick={() => setLiveToast(null)}
+                className="p-1.5 tm-ink-muted hover:tm-ink rounded-lg transition-colors cursor-pointer"
+                aria-label={t('Dismiss notification', 'إغلاق الإشعار', 'Fermer la notification')}
               >
-                {l.toUpperCase()}
+                <X className="w-4 h-4" />
               </button>
-            ))}
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={trL(language, 'Toggle theme', 'تبديل المظهر', 'Changer de thème')}
-            className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 active:scale-95 transition-transform duration-150"
-          >
-            {themeMode === 'light'
-              ? <PhMoonStars size={18} weight="regular" className="tm-ink-muted" />
-              : <PhSunDim size={18} weight="regular" className="text-amber-400" />}
-          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full h-9 rounded-full text-[12.5px] font-bold text-red-600 hover:bg-red-500/8 flex items-center justify-center gap-1.5 transition-colors duration-150 select-none"
-        >
-          <PhSignOut size={16} weight="regular" />
-          <span>{trL(language, 'Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>
-        </button>
-      </div>
-    </aside>
+      )}
+    </>
   );
 }
 
@@ -3664,8 +4033,8 @@ function BottomNav({ active, onChange, language }: {
   const isRtl = language === 'ar';
 
   return (
-    <div data-bottom-nav className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:hidden">
-      <div className="relative grid grid-cols-4 w-full rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
+    <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+      <div className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
         {/* Smooth GPU Sliding Active Pill Indicator */}
         <div
           aria-hidden="true"
@@ -3678,7 +4047,6 @@ function BottomNav({ active, onChange, language }: {
             <button
               key={id}
               onClick={() => onChange(id as any)}
-              data-contrast-bg={isActive ? '#2563EB' : undefined}
               className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
             >
               <Icon
@@ -3687,7 +4055,7 @@ function BottomNav({ active, onChange, language }: {
                 className={isActive ? 'text-white' : 'tm-ink-muted'}
               />
               <span
-                className={`text-xs font-bold tracking-tight transition-colors duration-150 ${
+                className={`text-[10.5px] font-bold tracking-tight transition-colors duration-150 ${
                   isActive ? 'text-white' : 'tm-ink-muted'
                 }`}
               >

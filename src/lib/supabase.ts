@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { redactSensitiveText } from './security';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://priqushrcnedrtkpmbzu.supabase.co';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_1eYu1ny3h-eTvmtT6WSwOA_hDfO_vyo';
+export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://priqushrcnedrtkpmbzu.supabase.co';
+export const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_1eYu1ny3h-eTvmtT6WSwOA_hDfO_vyo';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {

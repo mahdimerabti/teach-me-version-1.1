@@ -3,8 +3,12 @@ package com.teachme.app;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebResourceRequest;
@@ -13,6 +17,10 @@ import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
@@ -26,10 +34,15 @@ public class MainActivity extends BridgeActivity {
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36";
 
     private PermissionRequest pendingWebPermissionRequest;
+    private int lastSafeTopDp = 0;
+    private int lastSafeBottomDp = 0;
+    private int lastSafeLeftDp = 0;
+    private int lastSafeRightDp = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        configureEdgeToEdge();
 
         try {
             if (this.getBridge() != null && this.getBridge().getWebView() != null) {
@@ -49,6 +62,12 @@ public class MainActivity extends BridgeActivity {
 
                 // Intercept OAuth deep link callbacks directly inside the WebView
                 webView.setWebViewClient(new BridgeWebViewClient(this.getBridge()) {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        injectSafeAreaCssVars(view);
+                    }
+
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                         Uri uri = request != null ? request.getUrl() : null;
@@ -84,6 +103,64 @@ public class MainActivity extends BridgeActivity {
         }
 
         handleDeepLinkIntent(getIntent());
+    }
+
+    /**
+     * Enables true edge-to-edge rendering across Android API 24-36 (transparent status & navigation bars,
+     * zero dark AppCompat letterbox bars) while preserving soft keyboard (IME) resize insets.
+     */
+    private void configureEdgeToEdge() {
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
+
+            View decorView = window.getDecorView();
+            ViewCompat.setOnApplyWindowInsetsListener(decorView, (v, windowInsets) -> {
+                Insets sysInsets = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean keyboardVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+
+                // Never add top/left/right/nav-bar padding to decorView (keeps true edge-to-edge);
+                // only lift the WebView above the soft keyboard when IME is open.
+                v.setPadding(0, 0, 0, keyboardVisible ? imeInsets.bottom : 0);
+
+                float density = getResources().getDisplayMetrics().density;
+                if (density <= 0f) density = 1f;
+                lastSafeTopDp = Math.round(sysInsets.top / density);
+                lastSafeBottomDp = keyboardVisible ? 0 : Math.round(sysInsets.bottom / density);
+                lastSafeLeftDp = Math.round(sysInsets.left / density);
+                lastSafeRightDp = Math.round(sysInsets.right / density);
+
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    injectSafeAreaCssVars(getBridge().getWebView());
+                }
+
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(decorView);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void injectSafeAreaCssVars(WebView webView) {
+        if (webView == null) return;
+        String js = "try{var r=document.documentElement.style;"
+                + "r.setProperty('--tm-safe-top','" + lastSafeTopDp + "px');"
+                + "r.setProperty('--tm-safe-bottom','" + lastSafeBottomDp + "px');"
+                + "r.setProperty('--tm-safe-left','" + lastSafeLeftDp + "px');"
+                + "r.setProperty('--tm-safe-right','" + lastSafeRightDp + "px');"
+                + "}catch(e){}";
+        webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
     @Override

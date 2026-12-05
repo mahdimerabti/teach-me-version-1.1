@@ -121,13 +121,65 @@ body.theme-dark {
   will-change: transform;
 }
 
+/* Fluid Welcome Language Picker (GPU transform + opacity only, origin-top-right, 180ms --tm-ease-out) */
+.tm-lang-trigger {
+  transition: transform 120ms var(--tm-ease-out), background-color 150ms ease;
+}
+.tm-lang-trigger:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tm-lang-trigger:hover {
+    background-color: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.tm-lang-caret {
+  transition: transform 180ms var(--tm-ease-out);
+}
+.tm-lang-caret[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+.tm-lang-menu {
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+  pointer-events: none;
+  transition: transform 180ms var(--tm-ease-out), opacity 160ms var(--tm-ease-out);
+  will-change: transform, opacity;
+}
+.tm-lang-menu[data-open="true"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+
+.tm-lang-option {
+  transition: transform 120ms var(--tm-ease-out), background-color 140ms ease;
+}
+.tm-lang-option:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tm-lang-option:hover {
+    background-color: #E6F0FF;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tm-card-interactive,
-  .tm-nav-pill-slider {
+  .tm-nav-pill-slider,
+  .tm-lang-trigger,
+  .tm-lang-caret,
+  .tm-lang-menu,
+  .tm-lang-option {
     transition: none !important;
   }
   .tm-card-interactive:hover,
-  .tm-card-interactive:active {
+  .tm-card-interactive:active,
+  .tm-lang-trigger:active,
+  .tm-lang-option:active {
     transform: none !important;
   }
 }
@@ -179,37 +231,58 @@ select:focus-visible {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* Responsive mobile-first app shell:
-   - Phones (<768px): true full-width 100% edge-to-edge, no side frame/margins
-   - Tablets (768px-1023px): centered max 720px
-   - Desktop (>=1024px): centered max 480px with subtle elevation */
+/* Adaptive App Shell — Phones (edge-to-edge) + Tablets Portrait/Landscape + Desktop:
+   - All Phones (<768px, 320px..767px): 100% edge-to-edge with safe-area support
+   - Portrait Tablets & Foldables (768px-1023px): centered max 768px with theme-aware borders
+   - Landscape Tablets & Desktops (>=1024px): spacious max 960px (never shrinks back to 480px) */
 .tm-app-shell {
+  width: 100%;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding-top: max(0px, calc(var(--tm-safe-top, 0px) - env(safe-area-inset-top, 0px)));
+  padding-bottom: max(0px, calc(var(--tm-safe-bottom, 0px) - env(safe-area-inset-bottom, 0px)));
+  padding-left: max(env(safe-area-inset-left, 0px), var(--tm-safe-left, 0px));
+  padding-right: max(env(safe-area-inset-right, 0px), var(--tm-safe-right, 0px));
+}
+
+@media (min-width: 768px) {
+  .tm-app-shell {
+    max-width: 768px;
+    border-left: 1px solid var(--tm-border);
+    border-right: 1px solid var(--tm-border);
+    box-shadow: var(--tm-shadow-lg);
+  }
+}
+
+@media (min-width: 1024px) {
+  .tm-app-shell {
+    max-width: 960px;
+  }
+
+  /* The signed-in student shell swaps the centered phone column for
+     sidebar + content, so the column stops painting its own card edges. */
+  .tm-student-main > .tm-app-shell {
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
+  }
+}
+
+/* Focused Auth & OTP Shell — Edge-to-edge on phones, ergonomic 480px card on tablets & desktops */
+.tm-auth-shell {
   width: 100%;
   max-width: 100%;
   margin-left: auto;
   margin-right: auto;
 }
 
-@media (min-width: 768px) {
-  .tm-app-shell {
-    max-width: 720px;
-    border-left: 1px solid #e2e8f0;
-    border-right: 1px solid #e2e8f0;
-    box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.12);
-  }
-}
-
-@media (min-width: 1024px) {
-  .tm-app-shell {
+@media (min-width: 640px) {
+  .tm-auth-shell {
     max-width: 480px;
-  }
-
-  /* The signed-in shell swaps the phone column for sidebar + content. */
-  .tm-student-main > .tm-app-shell {
-    max-width: 980px;
-    border-left: 0;
-    border-right: 0;
-    box-shadow: none;
+    border-left: 1px solid var(--tm-border);
+    border-right: 1px solid var(--tm-border);
+    box-shadow: var(--tm-shadow-lg);
   }
 }
 

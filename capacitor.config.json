@@ -20,8 +20,7 @@
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": false,
-    "adjustMarginsForEdgeToEdge": "force"
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "Browser": {
@@ -29,8 +28,11 @@
     },
     "StatusBar": {
       "style": "LIGHT",
-      "backgroundColor": "#ffffff",
-      "overlaysWebView": false
+      "overlaysWebView": true
+    },
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "LIGHT"
     }
   }
 }

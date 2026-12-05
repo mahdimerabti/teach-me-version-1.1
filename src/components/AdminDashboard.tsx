@@ -1,23 +1,36 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
-  ShieldCheck,
-  Users,
-  Calendar,
-  DollarSign,
-  LogOut,
-  Search,
-  RefreshCw,
+  SquaresFour,
+  UsersThree,
+  CalendarBlank,
+  Wallet,
+  ArrowsClockwise,
+  GearSix,
+  MagnifyingGlass,
   UserCheck,
-  CheckCircle2,
-  TrendingUp,
-  Sparkles,
-  ChevronRight,
+  CheckCircle,
+  TrendUp,
+  ShieldCheck,
+  CaretRight,
   CreditCard,
   X,
-  AlertTriangle
-} from 'lucide-react';
+  WarningCircle,
+  SignOut,
+  SunDim,
+  MoonStars,
+  Translate,
+  GraduationCap,
+  IdentificationCard,
+  Check,
+  Prohibit,
+  Info,
+  PauseCircle,
+  FileText,
+} from '@phosphor-icons/react';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
+import { makeT } from '../i18n';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface AdminDashboardProps {
   user: { name: string; email: string; id: string };
@@ -26,21 +39,57 @@ interface AdminDashboardProps {
   onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
 }
 
+type AdminTab = 'overview' | 'tutors' | 'sessions' | 'finance';
+
 export default function AdminDashboard({ user, onLogout, language, onChangeLanguage }: AdminDashboardProps) {
-  const t = (en: string, ar: string, fr?: string) => (language === 'ar' ? ar : (language === 'fr' ? (fr || en) : en));
+  const t = makeT(language);
+  const isRtl = language === 'ar';
+
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() =>
+    typeof window !== 'undefined' && localStorage.getItem('tm_theme') === 'dark' ? 'dark' : 'light'
+  );
+
+  useEffect(() => {
+    localStorage.setItem('tm_theme', themeMode);
+    document.body.classList.toggle('theme-dark', themeMode === 'dark');
+  }, [themeMode]);
+
+  useEffect(() => () => { document.body.classList.remove('theme-dark'); }, []);
 
   const [tutors, setTutors] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'tutors' | 'sessions' | 'finance'>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [tutorSearch, setTutorSearch] = useState('');
   const [tutorStatusFilter, setTutorStatusFilter] = useState('all');
   const [sessionFilter, setSessionFilter] = useState('all');
   const [selectedTutor, setSelectedTutor] = useState<any | null>(null);
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [updatingTutorId, setUpdatingTutorId] = useState<string | null>(null);
+
+  useBackHandler(() => {
+    if (showLogoutConfirm) {
+      setShowLogoutConfirm(false);
+      return true;
+    }
+    if (showSettingsSheet) {
+      setShowSettingsSheet(false);
+      return true;
+    }
+    if (selectedTutor) {
+      setSelectedTutor(null);
+      return true;
+    }
+    if (activeTab !== 'overview') {
+      setActiveTab('overview');
+      return true;
+    }
+    return false;
+  }, showLogoutConfirm || showSettingsSheet || Boolean(selectedTutor) || activeTab !== 'overview');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -48,7 +97,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     const withTimeout = <T,>(p: PromiseLike<T>, ms = 8000): Promise<T> =>
       Promise.race([
         Promise.resolve(p),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Request timed out while loading admin data. Please click Refresh.')), ms))
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Request timed out while loading admin data. Please click Refresh.')), ms)
+        )
       ]);
     try {
       const [
@@ -57,18 +108,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         { data: txData, error: txErr }
       ] = await withTimeout(
         Promise.all([
-          supabase
-            .from('tutors')
-            .select('*')
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('sessions')
-            .select('*')
-            .order('date', { ascending: false }),
-          supabase
-            .from('credit_transactions')
-            .select('*')
-            .order('created_at', { ascending: false })
+          supabase.from('tutors').select('*').order('created_at', { ascending: false }),
+          supabase.from('sessions').select('*').order('date', { ascending: false }),
+          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false })
         ]),
         8000
       );
@@ -78,9 +120,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         setFetchError(tutorsErr.message);
       } else if (tutorsData) {
         setTutors(tutorsData);
-        setSelectedTutor((prev: any) =>
-          prev ? tutorsData.find(item => item.id === prev.id) || prev : null
-        );
+        setSelectedTutor((prev: any) => (prev ? tutorsData.find(item => item.id === prev.id) || prev : null));
       }
 
       if (sessionsErr) {
@@ -138,6 +178,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
   const toggleVerification = async (tutorId: string, currentStatus: boolean) => {
     setUpdatingTutorId(tutorId);
+    setActionError(null);
     try {
       const { data: updated, error } = await supabase
         .from('tutors')
@@ -152,14 +193,14 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       }
 
       setTutors((prev: any[]) =>
-        prev.map(t => (t.id === tutorId ? { ...t, is_verified: !currentStatus } : t))
+        prev.map(item => (item.id === tutorId ? { ...item, is_verified: !currentStatus } : item))
       );
       if (selectedTutor && selectedTutor.id === tutorId) {
         setSelectedTutor((prev: any) => (prev ? { ...prev, is_verified: !currentStatus } : null));
       }
       await fetchData();
     } catch (err: any) {
-      alert('Failed to update tutor verification: ' + err.message);
+      setActionError(err?.message || 'Failed to update tutor verification.');
     } finally {
       setUpdatingTutorId(null);
     }
@@ -168,6 +209,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const updateTutorStatus = async (tutorId: string, newStatus: string) => {
     const normalizedStatus = newStatus.toLowerCase();
     setUpdatingTutorId(tutorId);
+    setActionError(null);
     try {
       const updatePayload: any = { status: normalizedStatus };
       if (normalizedStatus === 'approved') {
@@ -193,26 +235,28 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             user_id: tutorData.user_id,
             title: normalizedStatus === 'approved' ? 'Application Approved!' : 'Application Status Update',
             title_ar: normalizedStatus === 'approved' ? 'تمت الموافقة على طلبك!' : 'تحديث حالة الطلب',
-            body: normalizedStatus === 'approved' 
-              ? 'Congratulations! Your tutor application has been approved. You are now live on Teach Me.' 
-              : 'Your tutor application status has been updated by administration.',
-            body_ar: normalizedStatus === 'approved'
-              ? 'مبارك! تمت الموافقة على طلب انضمامك كمعلم. حسابك الآن ظاهر للطلاب.'
-              : 'تم تحديث حالة طلب انضمامك من قبل الإدارة.',
+            body:
+              normalizedStatus === 'approved'
+                ? 'Congratulations! Your tutor application has been approved. You are now live on Teach Me.'
+                : 'Your tutor application status has been updated by administration.',
+            body_ar:
+              normalizedStatus === 'approved'
+                ? 'مبارك! تمت الموافقة على طلب انضمامك كمعلم. حسابك الآن ظاهر للطلاب.'
+                : 'تم تحديث حالة طلب انضمامك من قبل الإدارة.',
             kind: 'booking'
           });
         } catch (_) {}
       }
 
       setTutors((prev: any[]) =>
-        prev.map(t => (t.id === tutorId ? { ...t, ...updatePayload } : t))
+        prev.map(item => (item.id === tutorId ? { ...item, ...updatePayload } : item))
       );
       if (selectedTutor && selectedTutor.id === tutorId) {
         setSelectedTutor((prev: any) => (prev ? { ...prev, ...updatePayload } : null));
       }
       await fetchData();
     } catch (err: any) {
-      alert('Failed to update tutor status: ' + err.message);
+      setActionError(err?.message || 'Failed to update tutor status.');
     } finally {
       setUpdatingTutorId(null);
     }
@@ -220,6 +264,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
   const toggleIdentityVerification = async (tutorId: string, currentStatus: boolean) => {
     setUpdatingTutorId(tutorId);
+    setActionError(null);
     try {
       const { data: updated, error } = await supabase
         .from('tutors')
@@ -234,40 +279,43 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       }
 
       setTutors((prev: any[]) =>
-        prev.map(t => (t.id === tutorId ? { ...t, identity_verified: !currentStatus } : t))
+        prev.map(item => (item.id === tutorId ? { ...item, identity_verified: !currentStatus } : item))
       );
       if (selectedTutor && selectedTutor.id === tutorId) {
         setSelectedTutor((prev: any) => (prev ? { ...prev, identity_verified: !currentStatus } : null));
       }
       await fetchData();
     } catch (err: any) {
-      alert('Failed to update identity verification: ' + err.message);
+      setActionError(err?.message || 'Failed to update identity verification.');
     } finally {
       setUpdatingTutorId(null);
     }
   };
 
   const totalTutors = tutors.length;
-  const verifiedTutors = tutors.filter(t => t.is_verified).length;
-  const pendingTutors = tutors.filter(t => (t.status || 'pending').toLowerCase() === 'pending').length;
+  const verifiedTutors = tutors.filter(item => item.is_verified).length;
+  const pendingTutors = tutors.filter(item => (item.status || 'pending').toLowerCase() === 'pending').length;
   const totalSessions = sessions.length;
-  
-  const totalEarnings = transactions.filter(t => t.type === 'purchase').reduce((sum, t) => {
-    if (t.amount === 60) return sum + 3000;
-    if (t.amount === 120) return sum + 5500;
-    if (t.amount === 220) return sum + 9500;
-    return sum + (t.amount * 50);
-  }, 0);
+  const liveSessionsCount = sessions.filter(s => s.status === 'live').length;
 
-  const filteredTutors = tutors.filter(t => {
+  const totalEarnings = transactions
+    .filter(item => item.type === 'purchase')
+    .reduce((sum, item) => {
+      if (item.amount === 60) return sum + 3000;
+      if (item.amount === 120) return sum + 5500;
+      if (item.amount === 220) return sum + 9500;
+      return sum + item.amount * 50;
+    }, 0);
+
+  const filteredTutors = tutors.filter(item => {
     const q = tutorSearch.trim().toLowerCase();
     const matchesSearch =
       !q ||
-      (t.name || '').toLowerCase().includes(q) ||
-      (t.email || '').toLowerCase().includes(q) ||
-      (t.category || '').toLowerCase().includes(q) ||
-      (Array.isArray(t.subjects) && t.subjects.some((s: string) => s.toLowerCase().includes(q)));
-    const normalizedStatus = (t.status || 'pending').toLowerCase();
+      (item.name || '').toLowerCase().includes(q) ||
+      (item.email || '').toLowerCase().includes(q) ||
+      (item.category || '').toLowerCase().includes(q) ||
+      (Array.isArray(item.subjects) && item.subjects.some((s: string) => s.toLowerCase().includes(q)));
+    const normalizedStatus = (item.status || 'pending').toLowerCase();
     const matchesStatus = tutorStatusFilter === 'all' || normalizedStatus === tutorStatusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -277,479 +325,722 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     return s.status === sessionFilter;
   });
 
-  const navTabs = [
-    { id: 'overview', label: t('Overview', 'الرئيسية'), icon: Sparkles },
-    { id: 'tutors', label: t('Tutors', 'المعلمون'), icon: Users, badge: pendingTutors > 0 ? pendingTutors : undefined },
-    { id: 'sessions', label: t('Sessions', 'الحصص'), icon: Calendar },
-    { id: 'finance', label: t('Sales', 'المبيعات'), icon: DollarSign }
+  const formatTutorStatus = (status?: string | null) => {
+    const st = (status || 'pending').toLowerCase();
+    switch (st) {
+      case 'approved':
+        return t('Approved', 'مقبول', 'Approuvé');
+      case 'pending':
+        return t('Pending', 'قيد المراجعة', 'En attente');
+      case 'rejected':
+        return t('Rejected', 'مرفوض', 'Refusé');
+      case 'info_requested':
+        return t('Info Needed', 'معلومات مطلوبة', 'Infos requises');
+      case 'suspended':
+        return t('Suspended', 'موقوف', 'Suspendu');
+      case 'banned':
+        return t('Banned', 'محظور', 'Banni');
+      default:
+        return st;
+    }
+  };
+
+  const getTutorStatusPillClass = (status?: string | null) => {
+    const st = (status || 'pending').toLowerCase();
+    if (st === 'approved') return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+    if (st === 'pending' || st === 'info_requested') return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+    return 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
+  };
+
+  const formatSessionStatus = (status?: string | null) => {
+    const st = (status || '').toLowerCase();
+    switch (st) {
+      case 'live':
+        return t('Live', 'مباشر', 'En direct');
+      case 'confirmed':
+        return t('Confirmed', 'مؤكدة', 'Confirmée');
+      case 'completed':
+        return t('Completed', 'مكتملة', 'Terminée');
+      case 'cancelled':
+        return t('Cancelled', 'ملغاة', 'Annulée');
+      case 'missed':
+        return t('Missed', 'فائتة', 'Manquée');
+      default:
+        return st || '—';
+    }
+  };
+
+  const getSessionStatusPillClass = (status?: string | null) => {
+    const st = (status || '').toLowerCase();
+    if (st === 'live') return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+    if (st === 'confirmed') return 'tm-surface-subtle tm-brand-text';
+    if (st === 'completed') return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+    return 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
+  };
+
+  const tutorFilterOptions = [
+    { id: 'all', label: t('All', 'الكل', 'Tous') },
+    { id: 'pending', label: t('Pending', 'قيد الانتظار', 'En attente') },
+    { id: 'approved', label: t('Approved', 'مقبول', 'Approuvés') },
+    { id: 'rejected', label: t('Rejected', 'مرفوض', 'Refusés') },
+    { id: 'suspended', label: t('Suspended', 'موقوف', 'Suspendus') },
+    { id: 'banned', label: t('Banned', 'محظور', 'Bannis') },
   ];
 
+  const sessionFilterOptions = [
+    { id: 'all', label: t('All', 'الكل', 'Tous') },
+    { id: 'live', label: t('Live', 'مباشر', 'En direct') },
+    { id: 'confirmed', label: t('Confirmed', 'مؤكدة', 'Confirmées') },
+    { id: 'completed', label: t('Completed', 'مكتملة', 'Terminées') },
+    { id: 'cancelled', label: t('Cancelled', 'ملغاة', 'Annulées') },
+  ];
+
+  const navTabs: Array<{ id: AdminTab; Icon: any; label: string; badge?: number }> = [
+    { id: 'overview', Icon: SquaresFour, label: t('Overview', 'الرئيسية', 'Aperçu') },
+    { id: 'tutors', Icon: UsersThree, label: t('Tutors', 'المعلمون', 'Profs'), badge: pendingTutors > 0 ? pendingTutors : undefined },
+    { id: 'sessions', Icon: CalendarBlank, label: t('Sessions', 'الحصص', 'Cours') },
+    { id: 'finance', Icon: Wallet, label: t('Sales', 'المبيعات', 'Ventes') },
+  ];
+
+  const activeTabIdx = Math.max(0, navTabs.findIndex(item => item.id === activeTab));
+  const langIdx = (['ar', 'en', 'fr'] as const).indexOf(language);
+
   return (
-    <div className={`min-h-screen bg-slate-50 flex flex-col w-full max-w-6xl mx-auto shadow-2xl border-x border-slate-100 font-sans text-slate-900 select-none antialiased relative overflow-x-hidden ${language === 'ar' ? 'font-cairo' : ''}`}>
-      <header className="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 text-white px-3.5 sm:px-5 pt-5 sm:pt-8 pb-4 sm:pb-6 sticky top-0 z-30 shadow-lg shadow-blue-500/20">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-2 mb-0 sm:mb-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 bg-white/20 backdrop-blur rounded-2xl flex items-center justify-center text-white shadow-inner flex-shrink-0">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="font-black text-base md:text-lg leading-tight flex items-center gap-1.5 truncate">
-                {t('Admin Console', 'لوحة التحكم والمشرف')}
-              </h1>
-              <p className="text-xs text-blue-100 font-medium truncate max-w-full sm:max-w-[170px]">{user.email}</p>
-            </div>
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden select-none">
+      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Refresh + Settings only) */}
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 select-none shrink-0">
+            <img
+              src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
+              alt="Teach Me"
+              className="h-7 w-auto block"
+            />
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-1.5 w-full sm:w-auto">
-            <div className="flex bg-white/10 backdrop-blur p-1 sm:p-0.5 rounded-xl border border-white/20">
-              {(['en', 'ar', 'fr'] as const).map(lang => (
-                <button
-                  key={lang}
-                  onClick={() => onChangeLanguage(lang)}
-                  className={`min-h-[38px] min-w-[38px] sm:min-h-0 sm:min-w-0 px-2.5 sm:px-2 py-1.5 sm:py-1 text-xs sm:text-[10px] font-bold rounded-lg transition-all ${
-                    language === lang ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:text-white'
-                  }`}
-                >
-                  {lang.toUpperCase()}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-1.5">
-              <button
-                onClick={fetchData}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2.5 sm:p-2 bg-white/10 hover:bg-white/20 active:scale-95 border border-white/20 rounded-xl transition-all text-white flex items-center justify-center"
-                title={t('Refresh Data', 'تحديث البيانات')}
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-
-              <button
-                onClick={() => setShowLogoutConfirm(true)}
-                className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 bg-red-500/20 hover:bg-red-500/30 active:scale-95 border border-red-200/40 text-white rounded-xl transition-all shadow-sm flex items-center gap-1.5 sm:gap-1 font-bold text-xs"
-                title={t('Sign Out', 'تسجيل الخروج')}
-              >
-                <LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span>{t('Logout', 'خروج')}</span>
-              </button>
-            </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={fetchData}
+              disabled={loading}
+              aria-label={t('Refresh Data', 'تحديث البيانات', 'Actualiser')}
+              className="w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center disabled:opacity-60"
+            >
+              <ArrowsClockwise size={20} weight="regular" className={`tm-ink ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettingsSheet(true)}
+              aria-label={t('Admin Settings', 'إعدادات المشرف', 'Paramètres')}
+              className="w-10 h-10 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white ring-2 ring-[var(--tm-border)]"
+            >
+              <GearSix size={20} weight="regular" />
+            </button>
           </div>
-        </div>
-
-        {/* Desktop Navigation Tabs (unchanged on >= sm) */}
-        <div className="hidden sm:flex bg-white/10 backdrop-blur p-1 rounded-2xl border border-white/20 gap-1 overflow-x-auto">
-          {navTabs.map(tab => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
-                  activeTab === tab.id
-                    ? 'bg-white text-blue-600 shadow-md'
-                    : 'text-blue-100 hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
-                {tab.badge && (
-                  <span className="bg-amber-400 text-slate-900 text-[9px] font-black px-1.5 py-0.2 rounded-full">
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
         </div>
       </header>
 
-      <div className="flex-1 p-3 sm:p-4 space-y-4 overflow-y-auto pb-28 sm:pb-24">
-        {fetchError && (
-          <div className="bg-red-50 border border-red-200 text-red-700 rounded-2xl p-3.5 text-xs font-medium flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0">
-              <p className="font-bold">{t('Error loading admin data', 'خطأ في تحميل بيانات المشرف')}</p>
-              <p className="mt-0.5 break-words">{fetchError}</p>
+      {/* Main Scrollable Content */}
+      <main className="flex-1 overflow-y-auto pb-28">
+        {(fetchError || actionError) && (
+          <div className="px-5 pt-5">
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">
+              <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="font-bold">{t('Notice', 'تنبيه', 'Remarque')}</p>
+                <p className="mt-0.5 break-words leading-relaxed">{fetchError || actionError}</p>
+              </div>
+              {actionError && (
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0"
+                  aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
+                >
+                  <X size={14} weight="bold" />
+                </button>
+              )}
             </div>
           </div>
         )}
+
+        {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="space-y-4 animate-slide-up">
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-              <div className="bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm border border-slate-100 min-w-0">
-                <div className="w-9 h-9 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center mb-2">
-                  <Users className="w-5 h-5" />
+          <div className="px-5 pt-6 pb-8 space-y-7 animate-fade-in">
+            {/* Greeting + Admin Identity */}
+            <section className="text-start">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h1 className="text-[24px] font-extrabold leading-[1.3] tm-ink truncate">
+                    {t('Admin Console', 'لوحة تحكم المشرف', 'Console Admin')}
+                  </h1>
+                  <p dir="ltr" className="text-xs tm-ink-muted font-medium mt-1 truncate">
+                    {user.email}
+                  </p>
                 </div>
-                <p className="text-xl font-bold text-slate-900 leading-none">{totalTutors}</p>
-                <p className="text-xs sm:text-[10px] text-slate-400 font-semibold mt-1 uppercase tracking-wider truncate">{t('Total Tutors', 'إجمالي المعلمين')}</p>
-                <p className="text-xs sm:text-[10px] text-blue-600 font-bold mt-2 flex items-center gap-1">
-                  <UserCheck className="w-3.5 h-3.5 sm:w-3 sm:h-3 flex-shrink-0" /> {verifiedTutors} {t('Verified', 'موثق')}
-                </p>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-full tm-surface-subtle tm-brand-text border tm-border shrink-0">
+                  <ShieldCheck size={14} weight="regular" />
+                  <span>{t('Verified', 'موثّق', 'Vérifié')}</span>
+                </span>
               </div>
 
-              <div className="bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm border border-slate-100 min-w-0">
-                <div className="w-9 h-9 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mb-2">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <p className="text-xl font-bold text-slate-900 leading-none">{totalSessions}</p>
-                <p className="text-xs sm:text-[10px] text-slate-400 font-semibold mt-1 uppercase tracking-wider truncate">{t('Total Sessions', 'إجمالي الحصص')}</p>
-                <p className="text-xs sm:text-[10px] text-indigo-600 font-bold mt-2 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 flex-shrink-0" /> Live & Done
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm border border-slate-100 min-w-0">
-                <div className="w-9 h-9 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center mb-2">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <p className="text-base sm:text-lg font-bold text-emerald-600 leading-tight break-words">{totalEarnings.toLocaleString()} DZD</p>
-                <p className="text-xs sm:text-[10px] text-slate-400 font-semibold mt-1 uppercase tracking-wider truncate">{t('Platform Sales', 'مبيعات الأرصدة')}</p>
-                <p className="text-xs sm:text-[10px] text-slate-400 mt-2 font-medium truncate">{t('Online Payment', 'الدفع الإلكتروني')}</p>
-
-              </div>
-
-              <div className="bg-white rounded-2xl p-3.5 sm:p-4 shadow-sm border border-slate-100 min-w-0">
-                <div className="w-9 h-9 bg-teal-50 text-teal-600 rounded-xl flex items-center justify-center mb-2">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <p className="text-xl font-bold text-teal-600 leading-none">100% OK</p>
-                <p className="text-xs sm:text-[10px] text-slate-400 font-semibold mt-1 uppercase tracking-wider truncate">{t('System Health', 'حالة النظام')}</p>
-                <p className="text-xs sm:text-[10px] text-emerald-600 font-bold mt-2 truncate">Database Active</p>
-              </div>
-            </div>
-
-            {/* Recent Tutors Quick Review Card */}
-            <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-bold text-slate-900 text-sm">{t('Recent Tutor Applications', 'طلبات المعلمين الجديدة')}</h3>
+              {/* Pending Applications Callout (only shown when action is needed) */}
+              {pendingTutors > 0 && (
                 <button
-                  onClick={() => setActiveTab('tutors')}
-                  className="min-h-[44px] sm:min-h-0 px-2 sm:px-0 text-xs text-blue-600 hover:text-blue-700 font-bold flex items-center gap-0.5 flex-shrink-0"
+                  type="button"
+                  onClick={() => {
+                    setTutorStatusFilter('pending');
+                    setActiveTab('tutors');
+                  }}
+                  className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start"
                 >
-                  {t('View All', 'عرض الكل')} <ChevronRight className="w-4 h-4" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0 animate-pulse" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold tm-ink truncate">
+                        {t(
+                          `${pendingTutors} tutor application${pendingTutors > 1 ? 's' : ''} awaiting review`,
+                          `${pendingTutors} طلبات معلمين بانتظار المراجعة`,
+                          `${pendingTutors} demande(s) en attente`
+                        )}
+                      </p>
+                      <p className="text-xs tm-ink-muted mt-0.5 truncate">
+                        {t('Tap to review and verify profiles', 'اضغط للمراجعة وتوثيق الحسابات', 'Appuyez pour examiner')}
+                      </p>
+                    </div>
+                  </div>
+                  <CaretRight size={18} weight="regular" className={`tm-ink-muted shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+            </section>
+
+            {/* 2x2 (Phone) / 4-col (Tablet) KPI Grid — Option B Cards + Borderless Phosphor Regular Icons */}
+            <section className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('tutors')}
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+              >
+                <UsersThree size={24} weight="regular" className="tm-brand-text mb-3" />
+                <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalTutors}</p>
+                <p className="text-xs tm-ink-muted font-semibold mt-1.5 truncate">
+                  {t('Total Tutors', 'إجمالي المعلمين', 'Total Profs')}
+                </p>
+                <p className="text-[11px] tm-brand-text font-bold mt-2.5 inline-flex items-center gap-1 tabular-nums">
+                  <UserCheck size={14} weight="regular" />
+                  <span>{verifiedTutors} {t('verified', 'موثّق', 'vérifiés')}</span>
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('sessions')}
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+              >
+                <CalendarBlank size={24} weight="regular" className="tm-brand-text mb-3" />
+                <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalSessions}</p>
+                <p className="text-xs tm-ink-muted font-semibold mt-1.5 truncate">
+                  {t('Total Sessions', 'إجمالي الحصص', 'Total Cours')}
+                </p>
+                <p className="text-[11px] tm-brand-text font-bold mt-2.5 inline-flex items-center gap-1 tabular-nums">
+                  <CheckCircle size={14} weight="regular" />
+                  <span>
+                    {liveSessionsCount > 0
+                      ? t(`${liveSessionsCount} live now`, `${liveSessionsCount} مباشر الآن`, `${liveSessionsCount} en direct`)
+                      : t('Live & Done', 'مباشر ومكتمل', 'Actifs & finis')}
+                  </span>
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('finance')}
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+              >
+                <TrendUp size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 mb-3" />
+                <p className="text-[20px] font-extrabold text-emerald-600 dark:text-emerald-400 leading-tight tabular-nums truncate">
+                  {totalEarnings.toLocaleString()} <span className="text-xs font-bold">{CURRENCY_CODE}</span>
+                </p>
+                <p className="text-xs tm-ink-muted font-semibold mt-1.5 truncate">
+                  {t('Platform Sales', 'مبيعات الأرصدة', 'Ventes')}
+                </p>
+                <p className="text-[11px] tm-ink-muted font-medium mt-2.5 truncate">
+                  {t('Online Payment', 'الدفع الإلكتروني', 'Paiement en ligne')}
+                </p>
+              </button>
+
+              <div className="tm-surface rounded-[22px] border tm-border p-5 text-start min-w-0">
+                <ShieldCheck size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 mb-3" />
+                <p className="text-[22px] font-extrabold text-emerald-600 dark:text-emerald-400 leading-none tabular-nums">100%</p>
+                <p className="text-xs tm-ink-muted font-semibold mt-1.5 truncate">
+                  {t('System Health', 'حالة النظام', 'Santé système')}
+                </p>
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-2.5 truncate">
+                  {t('Database Active', 'قاعدة البيانات نشطة', 'Base active')}
+                </p>
+              </div>
+            </section>
+
+            {/* Recent Tutor Applications */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[17px] font-extrabold tm-ink inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <span>{t('Recent Tutor Applications', 'أحدث طلبات المعلمين', 'Demandes récentes')}</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tutors')}
+                  className="text-xs tm-brand-text font-bold inline-flex items-center gap-0.5 py-1 active:opacity-75 shrink-0"
+                >
+                  <span>{t('View All', 'عرض الكل', 'Tout voir')}</span>
+                  <CaretRight size={15} weight="bold" className={isRtl ? 'rotate-180' : ''} />
                 </button>
               </div>
 
-              <div className="space-y-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {tutors.slice(0, 4).map(tutor => (
-                  <div
+                  <button
                     key={tutor.id}
+                    type="button"
                     onClick={() => setSelectedTutor(tutor)}
-                    className="flex items-center justify-between gap-3 p-3.5 sm:p-3 min-h-[56px] bg-slate-50 hover:bg-blue-50/50 active:scale-[0.99] cursor-pointer rounded-2xl border border-slate-100 transition-all"
+                    className="w-full tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <img
-                        src={tutor.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=face'}
+                        src={
+                          tutor.avatar_url ||
+                          `https://ui-avatars.com/api/?name=${encodeURIComponent(tutor.name || 'Tutor')}&background=2563EB&color=fff`
+                        }
                         alt={tutor.name}
-                        className="w-11 h-11 sm:w-10 sm:h-10 rounded-xl object-cover border border-slate-100 flex-shrink-0"
+                        className="w-12 h-12 rounded-2xl object-cover border tm-border shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-slate-800 text-sm sm:text-xs truncate">{tutor.name}</p>
-                        <p className="text-xs sm:text-[10px] text-slate-400 truncate mt-0.5">{Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : (tutor.category || tutor.email || '')}</p>
-                        <span className={`inline-block text-[10px] sm:text-[8px] font-extrabold uppercase px-2 sm:px-1.5 py-0.5 rounded mt-1 ${
-                          tutor.status === 'approved' ? 'bg-green-100 text-green-700' :
-                          tutor.status === 'pending' || !tutor.status ? 'bg-amber-100 text-amber-700' :
-                          'bg-red-100 text-red-700'
-                        }`}>
-                          {tutor.status || 'pending'}
+                        <p className="font-bold tm-ink text-sm truncate">{tutor.name}</p>
+                        <p className="text-xs tm-ink-muted truncate mt-0.5">
+                          {Array.isArray(tutor.subjects) && tutor.subjects.length > 0
+                            ? tutor.subjects.join(' · ')
+                            : tutor.category || tutor.email || '—'}
+                        </p>
+                        <span className={`inline-block text-[10.5px] font-bold px-2.5 py-0.5 rounded-full mt-1.5 ${getTutorStatusPillClass(tutor.status)}`}>
+                          {formatTutorStatus(tutor.status)}
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 text-slate-400 flex-shrink-0" />
-                  </div>
+                    <CaretRight size={18} weight="regular" className={`tm-ink-muted shrink-0 ${isRtl ? 'rotate-180' : ''}`} />
+                  </button>
                 ))}
+
                 {tutors.length === 0 && !loading && (
-                  <p className="text-center text-xs text-slate-400 py-4">{t('No tutor applications yet', 'لا توجد طلبات معلمين بعد')}</p>
+                  <div className="tm-surface rounded-[22px] border tm-border px-6 py-10 text-center flex flex-col items-center">
+                    <UsersThree size={32} weight="regular" className="tm-brand-text mb-2.5" />
+                    <p className="text-sm font-bold tm-ink">{t('No tutor applications yet', 'لا توجد طلبات معلمين بعد', 'Aucune demande')}</p>
+                  </div>
                 )}
               </div>
-            </div>
+            </section>
           </div>
         )}
 
-        {/* Tab 2: Tutors Management */}
+        {/* TAB 2: TUTORS MANAGEMENT */}
         {activeTab === 'tutors' && (
-          <div className="bg-white rounded-3xl p-3.5 sm:p-4 shadow-sm border border-slate-100 space-y-4 animate-slide-up">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold text-slate-900 text-base sm:text-sm">{t('Tutors Management', 'إدارة وتوثيق المعلمين')}</h3>
-              <span className="text-xs sm:text-[10px] font-semibold bg-blue-50 text-blue-600 px-2.5 py-1 rounded-full">
-                {pendingTutors} {t('pending verification', 'في الانتظار')}
+          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>{t('Tutors Management', 'إدارة المعلمين', 'Gestion des profs')}</span>
+              </h1>
+              <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
+                {pendingTutors} {t('pending', 'قيد الانتظار', 'en attente')}
               </span>
             </div>
 
-            {/* Status Filter */}
-            <div className="flex bg-slate-100 p-1 rounded-xl gap-1 overflow-x-auto">
-              {['all', 'pending', 'approved', 'rejected', 'suspended', 'banned'].map(st => (
-                <button
-                  key={st}
-                  onClick={() => setTutorStatusFilter(st)}
-                  className={`min-h-[44px] sm:min-h-0 flex-shrink-0 sm:flex-1 py-2 sm:py-1.5 px-3 sm:px-2 rounded-lg text-xs sm:text-[10px] font-bold uppercase transition-all whitespace-nowrap ${
-                    tutorStatusFilter === st
-                      ? 'bg-white text-blue-600 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-
-            {/* Search Input */}
+            {/* Search Input (16px to prevent mobile zoom) */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <MagnifyingGlass
+                size={18}
+                weight="regular"
+                className="absolute start-4 top-1/2 -translate-y-1/2 tm-ink-muted pointer-events-none"
+              />
               <input
                 type="text"
-                placeholder={t('Search tutors by name or subject...', 'بحث باسم المعلم أو المادة...')}
+                placeholder={t('Search by name, email or subject...', 'بحث بالاسم، البريد أو المادة...', 'Rechercher un professeur...')}
                 value={tutorSearch}
                 onChange={e => setTutorSearch(e.target.value)}
-                className="w-full pl-9 pr-4 py-3 sm:py-2.5 rounded-xl bg-slate-50 text-sm sm:text-xs focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all border border-slate-100"
+                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all"
               />
             </div>
 
-            {/* Tutor List (Stacked cards on mobile, compact rows on desktop) */}
-            <div className="space-y-2.5 sm:space-y-2 sm:max-h-96 sm:overflow-y-auto sm:pr-1">
+            {/* Clean Single-Row Status Filter Pills */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {tutorFilterOptions.map(opt => {
+                const active = tutorStatusFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTutorStatusFilter(opt.id)}
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 ${
+                      active
+                        ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                        : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tutor Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredTutors.map(tutor => (
                 <div
                   key={tutor.id}
                   onClick={() => setSelectedTutor(tutor)}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-3 bg-slate-50 hover:bg-blue-50/50 active:scale-[0.99] cursor-pointer rounded-2xl border border-slate-100 transition-all"
+                  className="tm-surface rounded-[22px] border tm-border p-4.5 space-y-3.5 cursor-pointer active:scale-[0.99] transition-transform text-start"
                 >
-                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                    <img
-                      src={tutor.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=face'}
-                      alt={tutor.name}
-                      className="w-12 h-12 sm:w-11 sm:h-11 rounded-xl object-cover border border-slate-100 flex-shrink-0"
-                    />
+                  <div className="flex items-start gap-3.5">
+                    <div className="relative shrink-0">
+                      <img
+                        src={
+                          tutor.avatar_url ||
+                          `https://ui-avatars.com/api/?name=${encodeURIComponent(tutor.name || 'Tutor')}&background=2563EB&color=fff`
+                        }
+                        alt={tutor.name}
+                        className="w-12 h-12 rounded-2xl object-cover border tm-border"
+                      />
+                      <span
+                        className={`absolute -bottom-0.5 -end-0.5 w-3 h-3 rounded-full ring-2 ring-[var(--tm-surface)] ${
+                          tutor.is_online ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                        }`}
+                      />
+                    </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="font-bold text-slate-800 text-sm sm:text-xs truncate max-w-full">{tutor.name}</p>
-                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${tutor.is_online ? 'bg-green-500' : 'bg-slate-300'}`} />
-                        <span className={`text-[10px] sm:text-[8px] font-extrabold uppercase px-2 sm:px-1.5 py-0.5 rounded flex-shrink-0 ${
-                          tutor.status === 'approved' ? 'bg-green-100 text-green-700' :
-                          tutor.status === 'pending' || !tutor.status ? 'bg-amber-100 text-amber-700' :
-                          'bg-red-100 text-red-700'
-                        }`}>
-                          {tutor.status || 'pending'}
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold tm-ink text-[15px] truncate">{tutor.name}</p>
+                        <span className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${getTutorStatusPillClass(tutor.status)}`}>
+                          {formatTutorStatus(tutor.status)}
                         </span>
                       </div>
                       {tutor.email && (
-                        <p className="text-xs sm:text-[10px] text-slate-500 truncate mt-0.5">{tutor.email}</p>
+                        <p dir="ltr" className="text-xs tm-ink-muted truncate mt-0.5 text-start">
+                          {tutor.email}
+                        </p>
                       )}
-                      <p className="text-xs sm:text-[10px] text-slate-400 truncate mt-0.5">
-                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : (tutor.category || '—')}
+                      <p className="text-xs tm-ink-muted truncate mt-1">
+                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(' · ') : tutor.category || '—'}
                       </p>
-                      <p className="text-xs sm:text-[9px] text-blue-600 font-bold mt-1">
-                        {tutor.hourly_rate} {CURRENCY_CODE}/hr · {tutor.experience_years || 3} yrs exp
+                      <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
+                        {tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')} · {tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/70">
-                    {(tutor.status || 'pending') !== 'approved' && (
+                  {/* Quick Actions Row */}
+                  <div className="flex items-center gap-2 pt-3 border-t tm-border">
+                    {(tutor.status || 'pending').toLowerCase() !== 'approved' && (
                       <button
-                        onClick={(e) => {
+                        type="button"
+                        onClick={e => {
                           e.stopPropagation();
                           updateTutorStatus(tutor.id, 'approved');
                         }}
                         disabled={updatingTutorId === tutor.id}
-                        className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[10px] font-bold bg-green-500 hover:bg-green-600 text-white transition-all disabled:opacity-50"
+                        className="flex-1 h-10 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50"
                       >
-                        ✓ {t('Approve', 'موافقة')}
+                        <Check size={15} weight="bold" />
+                        <span>{t('Approve', 'موافقة', 'Approuver')}</span>
                       </button>
                     )}
                     <button
-                      onClick={(e) => {
+                      type="button"
+                      onClick={e => {
                         e.stopPropagation();
                         toggleVerification(tutor.id, tutor.is_verified);
                       }}
                       disabled={updatingTutorId === tutor.id}
-                      className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[10px] font-bold transition-all disabled:opacity-50 ${
+                      className={`flex-1 h-10 px-3 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50 ${
                         tutor.is_verified
-                          ? 'bg-blue-100 text-blue-700'
-                          : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                          ? 'tm-surface-subtle tm-brand-text border tm-border'
+                          : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
                       }`}
                     >
-                      {tutor.is_verified ? t('Verified', 'موثق') : t('Verify', 'توثيق')}
+                      <UserCheck size={15} weight="regular" />
+                      <span>{tutor.is_verified ? t('Verified', 'موثّق', 'Vérifié') : t('Verify', 'توثيق', 'Vérifier')}</span>
                     </button>
-                    <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 text-slate-400 flex-shrink-0" />
                   </div>
                 </div>
               ))}
+
               {filteredTutors.length === 0 && (
-                <p className="text-center text-sm sm:text-xs text-slate-400 py-6">{t('No tutors found', 'لم يتم العثور على معلمين')}</p>
+                <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center">
+                  <UsersThree size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No tutors found', 'لم يتم العثور على معلمين', 'Aucun professeur trouvé')}</p>
+                  <p className="text-xs tm-ink-muted mt-1">{t('Try another search or filter.', 'جرّب كلمة بحث أو تصفية أخرى.', 'Essayez un autre filtre.')}</p>
+                </div>
               )}
             </div>
           </div>
         )}
 
-        {/* Tab 3: Sessions */}
+        {/* TAB 3: SESSIONS AUDIT */}
         {activeTab === 'sessions' && (
-          <div className="bg-white rounded-3xl p-3.5 sm:p-4 shadow-sm border border-slate-100 space-y-4 animate-slide-up">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <h3 className="font-bold text-slate-900 text-base sm:text-sm">{t('Sessions Audit', 'تدقيق الحصص والدروس')}</h3>
-              <div className="flex bg-slate-100 p-1 sm:p-0.5 rounded-xl sm:rounded-lg gap-1 overflow-x-auto w-full sm:w-auto">
-                {['all', 'confirmed', 'live', 'completed', 'cancelled'].map(f => (
+          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>{t('Sessions Audit', 'تدقيق الحصص', 'Audit des cours')}</span>
+              </h1>
+              <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
+                {filteredSessions.length}
+              </span>
+            </div>
+
+            {/* Clean Filter Pills */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {sessionFilterOptions.map(opt => {
+                const active = sessionFilter === opt.id;
+                return (
                   <button
-                    key={f}
-                    onClick={() => setSessionFilter(f)}
-                    className={`min-h-[44px] sm:min-h-0 flex-shrink-0 sm:flex-initial px-3 sm:px-2 py-2 sm:py-1 rounded-lg sm:rounded-md text-xs sm:text-[9px] font-bold uppercase transition-all whitespace-nowrap ${
-                      sessionFilter === f ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSessionFilter(opt.id)}
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 ${
+                      active
+                        ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                        : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
                     }`}
                   >
-                    {f}
+                    {opt.label}
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            <div className="space-y-2.5 sm:space-y-2 sm:max-h-96 sm:overflow-y-auto sm:pr-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredSessions.map(session => (
-                <div key={session.id} className="p-3.5 sm:p-3 bg-slate-50 rounded-2xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-800 text-sm sm:text-xs truncate">{session.subject || 'Private Session'}</p>
-                    <p className="text-xs sm:text-[10px] text-slate-400 mt-0.5">{session.date} · {session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}</p>
-                    <p className="text-xs sm:text-[9px] text-blue-600 font-semibold mt-1">Cost: {session.credit_cost || 1} credits</p>
+                <div
+                  key={session.id}
+                  className="tm-surface rounded-[20px] border tm-border p-4.5 flex items-center justify-between gap-3 text-start"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold tm-ink text-sm truncate">
+                      {session.subject || t('Private Session', 'حصة خاصة', 'Cours particulier')}
+                    </p>
+                    <p className="text-xs tm-ink-muted mt-1 tabular-nums">
+                      {session.date} · {session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}
+                    </p>
+                    <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
+                      {t('Cost:', 'التكلفة:', 'Coût :')} {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
+                    </p>
                   </div>
-                  <span className={`self-start sm:self-center text-xs sm:text-[9px] font-bold uppercase px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-full flex-shrink-0 ${
-                    session.status === 'live' ? 'bg-red-100 text-red-700' :
-                    session.status === 'confirmed' ? 'bg-blue-100 text-blue-700' :
-                    session.status === 'completed' ? 'bg-green-100 text-green-700' :
-                    'bg-red-100 text-red-700'
-                  }`}>
-                    {session.status}
+                  <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full shrink-0 ${getSessionStatusPillClass(session.status)}`}>
+                    {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />}
+                    <span>{formatSessionStatus(session.status)}</span>
                   </span>
                 </div>
               ))}
+
               {filteredSessions.length === 0 && (
-                <p className="text-center text-sm sm:text-xs text-slate-400 py-6">{t('No sessions found', 'لا توجد حصص مسجلة')}</p>
+                <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center">
+                  <CalendarBlank size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No sessions found', 'لا توجد حصص مسجلة', 'Aucun cours trouvé')}</p>
+                </div>
               )}
             </div>
           </div>
         )}
 
-        {/* Tab 4: Sales */}
+        {/* TAB 4: SALES & FINANCE */}
         {activeTab === 'finance' && (
-          <div className="bg-white rounded-3xl p-3.5 sm:p-4 shadow-sm border border-slate-100 space-y-4 animate-slide-up">
-            <h3 className="font-bold text-slate-900 text-base sm:text-sm">{t('Online Payment Transactions', 'سجل مبيعات الشحن الإلكتروني')}</h3>
+          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+              <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>
+            </h1>
 
-            <div className="space-y-2.5 sm:space-y-2 sm:max-h-96 sm:overflow-y-auto sm:pr-1">
+            {/* Total Sales Summary Card */}
+            <div className="tm-surface rounded-[24px] border tm-border p-5 flex items-center justify-between gap-4 text-start">
+              <div>
+                <p className="text-xs tm-ink-muted font-semibold">
+                  {t('Total Revenue', 'إجمالي المبيعات', 'Revenu total')}
+                </p>
+                <p className="text-[28px] font-extrabold text-emerald-600 dark:text-emerald-400 leading-tight mt-1 tabular-nums">
+                  {totalEarnings.toLocaleString()} <span className="text-sm font-bold">{CURRENCY_CODE}</span>
+                </p>
+                <p className="text-xs tm-ink-muted mt-1 tabular-nums">
+                  {transactions.length} {t('transactions recorded', 'معاملة مسجلة', 'transactions')}
+                </p>
+              </div>
+              <Wallet size={36} weight="regular" className="tm-brand-text shrink-0" />
+            </div>
+
+            {/* Transactions List */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {transactions.map(tx => (
-                <div key={tx.id} className="p-3.5 sm:p-3 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-9 h-9 sm:w-8 sm:h-8 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center flex-shrink-0">
-                      <CreditCard className="w-4 h-4" />
-                    </div>
+                <div
+                  key={tx.id}
+                  className="tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 text-start"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <CreditCard size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
                     <div className="min-w-0">
-                      <p className="font-bold text-slate-800 text-sm sm:text-xs truncate">{tx.label || 'Package Purchase'}</p>
-                      <p className="text-xs sm:text-[10px] text-slate-400 mt-0.5">{new Date(tx.created_at).toLocaleDateString()}</p>
+                      <p className="font-bold tm-ink text-sm truncate">
+                        {tx.label || t('Package Purchase', 'شراء باقة رصيد', 'Achat de pack')}
+                      </p>
+                      <p className="text-xs tm-ink-muted mt-0.5 tabular-nums">
+                        {new Date(tx.created_at).toLocaleDateString()}
+                      </p>
                     </div>
                   </div>
-                  <p className="font-bold text-emerald-600 text-sm sm:text-xs flex-shrink-0 whitespace-nowrap">+{tx.amount} credits</p>
+                  <p className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm shrink-0 whitespace-nowrap tabular-nums">
+                    +{tx.amount} {t('cr', 'رصيد', 'cr')}
+                  </p>
                 </div>
               ))}
+
               {transactions.length === 0 && (
-                <p className="text-center text-sm sm:text-xs text-slate-400 py-6">{t('No transactions yet', 'لا توجد معاملات بعد')}</p>
+                <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center">
+                  <CreditCard size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No transactions yet', 'لا توجد معاملات بعد', 'Aucune transaction')}</p>
+                </div>
               )}
             </div>
           </div>
         )}
+      </main>
+
+      {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (4 Tabs) */}
+      <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+        <nav
+          aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
+          className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
+        >
+          <div
+            aria-hidden="true"
+            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
+            style={{ transform: `translateX(${(isRtl ? -activeTabIdx : activeTabIdx) * 100}%)` }}
+          />
+          {navTabs.map(({ id, Icon, label, badge }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
+              >
+                <div className="relative">
+                  <Icon
+                    size={20}
+                    weight={isActive ? 'fill' : 'regular'}
+                    className={isActive ? 'text-white' : 'tm-ink-muted'}
+                  />
+                  {badge != null && badge > 0 && (
+                    <span className="absolute -top-1.5 -end-2 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+                      {badge > 9 ? '9+' : badge}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`text-[10.5px] font-bold tracking-tight leading-[1.4] whitespace-nowrap transition-colors duration-150 ${
+                    isActive ? 'text-white' : 'tm-ink-muted'
+                  }`}
+                >
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (< sm only; desktop keeps header tabs) */}
-      <nav className="flex sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-safe shadow-[0_-6px_20px_rgba(15,23,42,0.08)]">
-        {navTabs.map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex-1 min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-xl transition-all relative ${
-                isActive ? 'bg-blue-50 text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <div className="relative">
-                <Icon className="w-5 h-5" />
-                {tab.badge && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-amber-400 text-slate-900 text-[10px] font-black px-1.5 min-w-[18px] h-[18px] rounded-full flex items-center justify-center shadow-sm">
-                    {tab.badge}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] font-semibold leading-none">{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Tutor Moderation Modal */}
+      {/* Tutor Moderation Bottom Sheet */}
       {selectedTutor && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setSelectedTutor(null)} />
-          <div className="relative w-full max-w-lg bg-white rounded-t-[28px] sm:rounded-[32px] p-4 sm:p-5 pb-8 sm:pb-5 animate-slide-up shadow-2xl max-h-[90dvh] sm:max-h-[85vh] overflow-y-auto text-slate-900">
-            <div className="flex items-center justify-between mb-3">
-              <div className="w-10" />
-              <div className="w-12 h-1.5 bg-slate-200 rounded-full" />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedTutor(null)} />
+          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 animate-slide-up shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
+            <div className="flex items-center justify-between mb-4">
+              <div className="w-9" />
+              <div className="w-11 h-1 bg-[var(--tm-border)] rounded-full" />
               <button
+                type="button"
                 onClick={() => setSelectedTutor(null)}
-                aria-label={t('Close', 'إغلاق')}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                aria-label={t('Close', 'إغلاق', 'Fermer')}
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X size={18} weight="regular" />
               </button>
             </div>
-            
-            <div className="flex items-start gap-3.5 mb-4 border-b border-slate-100 pb-4">
+
+            {/* Tutor Identity Header */}
+            <div className="flex items-start gap-3.5 pb-4 mb-4 border-b tm-border">
               <img
-                src={selectedTutor.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=face'}
+                src={
+                  selectedTutor.avatar_url ||
+                  `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedTutor.name || 'Tutor')}&background=2563EB&color=fff`
+                }
                 alt={selectedTutor.name}
-                className="w-14 h-14 rounded-2xl object-cover border border-slate-100 flex-shrink-0"
+                className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
               />
               <div className="min-w-0 flex-1">
-                <h3 className="font-bold text-slate-900 text-base break-words">{selectedTutor.name}</h3>
+                <h3 className="font-extrabold tm-ink text-base break-words">{selectedTutor.name}</h3>
                 {selectedTutor.email && (
-                  <p className="text-xs text-slate-500 mt-0.5 break-all">{selectedTutor.email}</p>
+                  <p dir="ltr" className="text-xs tm-ink-muted mt-0.5 break-all text-start">
+                    {selectedTutor.email}
+                  </p>
                 )}
                 {selectedTutor.phone && (
-                  <p className="text-xs text-slate-500 mt-0.5">{selectedTutor.phone}</p>
+                  <p dir="ltr" className="text-xs tm-ink-muted mt-0.5 text-start tabular-nums">
+                    {selectedTutor.phone}
+                  </p>
                 )}
-                <p className="text-xs text-blue-600 font-semibold mt-0.5">{selectedTutor.category || '—'}</p>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  <span className={`text-[10px] sm:text-[8px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                    selectedTutor.status === 'approved' ? 'bg-green-100 text-green-700' :
-                    selectedTutor.status === 'pending' || !selectedTutor.status ? 'bg-amber-100 text-amber-700' :
-                    'bg-red-100 text-red-700'
-                  }`}>
-                    {selectedTutor.status || 'pending'}
+                <p className="text-xs tm-brand-text font-bold mt-1">{selectedTutor.category || '—'}</p>
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  <span className={`text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${getTutorStatusPillClass(selectedTutor.status)}`}>
+                    {formatTutorStatus(selectedTutor.status)}
                   </span>
                   {selectedTutor.is_verified && (
-                    <span className="text-[10px] sm:text-[8px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Account Verified</span>
+                    <span className="text-[10.5px] font-bold tm-surface-subtle tm-brand-text px-2.5 py-0.5 rounded-full">
+                      {t('Account Verified', 'حساب موثّق', 'Compte vérifié')}
+                    </span>
                   )}
                   {selectedTutor.identity_verified && (
-                    <span className="text-[10px] sm:text-[8px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ID Verified</span>
+                    <span className="text-[10.5px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full">
+                      {t('ID Verified', 'هوية موثّقة', 'ID vérifiée')}
+                    </span>
                   )}
                 </div>
               </div>
             </div>
 
-            <div className="space-y-3 text-sm sm:text-xs text-slate-600 mb-5">
+            {/* Tutor Details */}
+            <div className="space-y-4 text-xs tm-ink-muted mb-5">
               <div>
-                <h4 className="font-bold text-slate-800 mb-1">{t('Biography', 'السيرة الذاتية')}</h4>
-                <p className="leading-relaxed bg-slate-50 rounded-xl p-3 border border-slate-100 break-words">{selectedTutor.bio || 'No bio provided'}</p>
+                <h4 className="font-bold tm-ink mb-1.5">{t('Biography', 'السيرة الذاتية', 'Biographie')}</h4>
+                <p className="leading-relaxed tm-surface-subtle rounded-2xl p-3.5 border tm-border tm-ink break-words">
+                  {selectedTutor.bio || t('No bio provided', 'لا توجد سيرة ذاتية', 'Aucune biographie')}
+                </p>
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-800 mb-1">{t('Subjects', 'المواد')}</h4>
+                <h4 className="font-bold tm-ink mb-1.5">{t('Subjects', 'المواد', 'Matières')}</h4>
                 <div className="flex flex-wrap gap-1.5">
-                  {selectedTutor.subjects && selectedTutor.subjects.length > 0 ? selectedTutor.subjects.map((s: string) => (
-                    <span key={s} className="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md text-xs sm:text-[11px] font-medium">{s}</span>
-                  )) : (
-                    <span className="text-slate-400 italic text-xs">No subjects listed</span>
+                  {selectedTutor.subjects && selectedTutor.subjects.length > 0 ? (
+                    selectedTutor.subjects.map((s: string) => (
+                      <span key={s} className="tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full text-xs font-semibold">
+                        {s}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="tm-ink-muted italic">{t('No subjects listed', 'لا توجد مواد محددة', 'Aucune matière')}</span>
                   )}
                 </div>
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-800 mb-1">{t('Certificates & Documents', 'الشهادات والوثائق')}</h4>
+                <h4 className="font-bold tm-ink mb-1.5">{t('Certificates & Documents', 'الشهادات والوثائق', 'Certificats')}</h4>
                 {selectedTutor.certificates && selectedTutor.certificates.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
                     {selectedTutor.certificates.map((c: string, idx: number) => {
@@ -763,17 +1054,25 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                           href={safeUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 px-3 sm:px-2.5 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-semibold border border-blue-100 transition-colors break-all"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 tm-surface-subtle tm-brand-text hover:opacity-85 px-3 py-2 rounded-xl text-xs font-bold border tm-border transition-opacity break-all"
                         >
-                          🎓 {title} <span className="text-[10px] underline">({t('View', 'عرض')})</span>
+                          <GraduationCap size={16} weight="regular" className="shrink-0" />
+                          <span>{title}</span>
+                          <span className="underline">({t('View', 'عرض', 'Voir')})</span>
                         </a>
                       ) : (
-                        <span key={idx} className="bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md text-xs sm:text-[11px] font-semibold border border-blue-100">{title}</span>
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 tm-surface-subtle tm-brand-text px-3 py-1.5 rounded-xl text-xs font-semibold border tm-border"
+                        >
+                          <GraduationCap size={15} weight="regular" className="shrink-0" />
+                          <span>{title}</span>
+                        </span>
                       );
                     })}
                   </div>
                 ) : (
-                  <p className="text-slate-400 italic text-xs sm:text-[11px]">No certificates attached</p>
+                  <p className="tm-ink-muted italic">{t('No certificates attached', 'لا توجد شهادات مرفقة', 'Aucun certificat')}</p>
                 )}
               </div>
 
@@ -781,74 +1080,96 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 const rawDocUrl = String(selectedTutor.id_document_url || selectedTutor.identity_document_url || '').trim();
                 const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
                 return safeDocUrl ? (
-                  <div className="bg-emerald-50/70 rounded-2xl p-3 border border-emerald-100">
-                    <h4 className="font-bold text-emerald-800 mb-2 flex items-center gap-1.5 text-xs">
-                      🛡️ {t('Government ID Document', 'وثيقة الهوية الرسمية')}
+                  <div className="tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
+                    <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
+                      <IdentificationCard size={18} weight="regular" />
+                      <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
                     </h4>
                     <a
                       href={safeDocUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 sm:py-1.5 rounded-xl font-bold text-xs shadow-sm transition-all"
+                      className="min-h-[42px] inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-full font-bold text-xs transition-colors"
                     >
-                      📄 {t('View Uploaded Identity Document', 'فتح معينة وثيقة الهوية')}
+                      <FileText size={16} weight="regular" />
+                      <span>{t('View Uploaded Identity Document', 'فتح معاينة وثيقة الهوية', 'Voir le document')}</span>
                     </a>
                   </div>
                 ) : null;
               })()}
             </div>
 
-            <div className="space-y-2.5 border-t border-slate-100 pt-4">
-              <h4 className="font-bold text-slate-800 text-xs mb-2">{t('Verification Badges', 'توثيق الرتب')}</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {/* Verification & Status Actions */}
+            <div className="space-y-3 border-t tm-border pt-4">
+              <h4 className="font-bold tm-ink text-xs">{t('Verification Badges', 'توثيق الحساب والهوية', 'Badges de vérification')}</h4>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
+                  type="button"
                   onClick={() => toggleVerification(selectedTutor.id, selectedTutor.is_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 px-3 rounded-xl text-xs font-bold transition-all disabled:opacity-50 ${
-                    selectedTutor.is_verified ? 'bg-slate-100 text-slate-600' : 'bg-blue-600 text-white shadow-md'
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                    selectedTutor.is_verified
+                      ? 'tm-surface-subtle tm-ink border tm-border'
+                      : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
                   }`}
                 >
-                  {selectedTutor.is_verified ? 'Revoke Account Badge' : 'Verify Account Badge'}
+                  {selectedTutor.is_verified
+                    ? t('Revoke Account', 'إلغاء التوثيق', 'Révoquer')
+                    : t('Verify Account', 'توثيق الحساب', 'Vérifier')}
                 </button>
                 <button
+                  type="button"
                   onClick={() => toggleIdentityVerification(selectedTutor.id, selectedTutor.identity_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`min-h-[44px] sm:min-h-0 py-2.5 sm:py-2 px-3 rounded-xl text-xs font-bold transition-all disabled:opacity-50 ${
-                    selectedTutor.identity_verified ? 'bg-slate-100 text-slate-600' : 'bg-emerald-600 text-white shadow-md'
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                    selectedTutor.identity_verified
+                      ? 'tm-surface-subtle tm-ink border tm-border'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   }`}
                 >
-                  {selectedTutor.identity_verified ? 'Revoke ID' : 'Verify Government ID'}
+                  {selectedTutor.identity_verified
+                    ? t('Revoke ID', 'إلغاء الهوية', 'Révoquer ID')
+                    : t('Verify ID', 'توثيق الهوية', 'Vérifier ID')}
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <h4 className="font-bold tm-ink text-xs pt-1">{t('Application Decision', 'قرار الطلب', 'Décision')}</h4>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
+                  type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'approved')}
                   disabled={selectedTutor.status === 'approved' || updatingTutorId === selectedTutor.id}
-                  className="min-h-[44px] py-2.5 px-2 bg-green-500 hover:bg-green-600 active:scale-95 text-white disabled:opacity-50 text-xs font-bold rounded-xl transition-all shadow-md"
+                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
                 >
-                  ✓ Approve
+                  <Check size={15} weight="bold" />
+                  <span>{t('Approve', 'موافقة', 'Approuver')}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'rejected')}
                   disabled={selectedTutor.status === 'rejected' || updatingTutorId === selectedTutor.id}
-                  className="min-h-[44px] py-2.5 px-2 bg-red-500 hover:bg-red-600 active:scale-95 text-white disabled:opacity-50 text-xs font-bold rounded-xl transition-all shadow-md"
+                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
                 >
-                  ✕ Reject
+                  <Prohibit size={15} weight="regular" />
+                  <span>{t('Reject', 'رفض', 'Refuser')}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'info_requested')}
                   disabled={selectedTutor.status === 'info_requested' || updatingTutorId === selectedTutor.id}
-                  className="min-h-[44px] py-2.5 px-2 bg-blue-500 hover:bg-blue-600 active:scale-95 text-white disabled:opacity-50 text-xs font-bold rounded-xl transition-all shadow-md"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
                 >
-                  Request Info
+                  <Info size={15} weight="regular" />
+                  <span>{t('Request Info', 'طلب معلومات', 'Infos')}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'suspended')}
                   disabled={selectedTutor.status === 'suspended' || updatingTutorId === selectedTutor.id}
-                  className="min-h-[44px] py-2.5 px-2 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white disabled:opacity-50 text-xs font-bold rounded-xl transition-all shadow-md"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
                 >
-                  Suspend
+                  <PauseCircle size={16} weight="regular" />
+                  <span>{t('Suspend', 'إيقاف مؤقت', 'Suspendre')}</span>
                 </button>
               </div>
             </div>
@@ -856,30 +1177,138 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         </div>
       )}
 
+      {/* Admin Settings Bottom Sheet (Language + Dark Mode + Sign Out) */}
+      {showSettingsSheet && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowSettingsSheet(false)} />
+          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 animate-slide-up shadow-2xl space-y-5 text-start">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold tm-ink text-base">{t('Admin Settings', 'إعدادات المشرف', 'Paramètres Admin')}</h3>
+              <button
+                type="button"
+                onClick={() => setShowSettingsSheet(false)}
+                aria-label={t('Close', 'إغلاق', 'Fermer')}
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center"
+              >
+                <X size={18} weight="regular" />
+              </button>
+            </div>
+
+            {/* Admin Account Info */}
+            <div className="tm-surface-subtle rounded-2xl border tm-border p-4 flex items-center gap-3">
+              <ShieldCheck size={28} weight="regular" className="tm-brand-text shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold tm-ink truncate">{user.name || t('Administrator', 'المشرف العام', 'Administrateur')}</p>
+                <p dir="ltr" className="text-xs tm-ink-muted truncate text-start">{user.email}</p>
+              </div>
+            </div>
+
+            {/* Language Switcher */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Translate size={20} weight="regular" className="tm-brand-text" />
+                <span className="text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
+              </div>
+              <div
+                dir="ltr"
+                className="relative inline-grid grid-cols-3 p-[3px] rounded-full tm-surface-subtle border tm-border w-[164px] h-[36px]"
+              >
+                <div
+                  className="absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-[#2563EB] shadow-sm transition-transform duration-200 ease-out pointer-events-none"
+                  style={{ transform: `translateX(${langIdx * 100}%)` }}
+                />
+                {(['ar', 'en', 'fr'] as const).map(l => (
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => onChangeLanguage(l)}
+                    className={`relative z-[1] rounded-full text-xs font-bold transition-colors ${
+                      language === l ? 'text-white' : 'tm-ink-muted'
+                    }`}
+                  >
+                    {l.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Appearance Toggle */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                {themeMode === 'dark' ? (
+                  <MoonStars size={20} weight="regular" className="tm-brand-text" />
+                ) : (
+                  <SunDim size={20} weight="regular" className="tm-brand-text" />
+                )}
+                <span className="text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setThemeMode(prev => (prev === 'dark' ? 'light' : 'dark'))}
+                className="h-9 px-4 rounded-full tm-surface-subtle border tm-border text-xs font-bold tm-ink active:scale-95 transition-transform inline-flex items-center gap-2"
+              >
+                {themeMode === 'dark' ? (
+                  <>
+                    <SunDim size={15} weight="regular" />
+                    <span>{t('Light Mode', 'الوضع النهاري', 'Mode clair')}</span>
+                  </>
+                ) : (
+                  <>
+                    <MoonStars size={15} weight="regular" />
+                    <span>{t('Dark Mode', 'الوضع الليلي', 'Mode sombre')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Sign Out Button */}
+            <div className="pt-2 border-t tm-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsSheet(false);
+                  setShowLogoutConfirm(true);
+                }}
+                className="w-full h-12 rounded-full bg-rose-500/10 hover:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold text-sm inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform"
+              >
+                <SignOut size={18} weight="regular" />
+                <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Sign Out Confirmation Modal */}
       {showLogoutConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setShowLogoutConfirm(false)} />
-          <div className="relative bg-white rounded-3xl p-6 w-full max-w-[calc(100vw-2rem)] sm:max-w-xs text-center shadow-2xl animate-bounce-in text-slate-900">
-            <div className="w-12 h-12 bg-red-50 text-red-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
-              <LogOut className="w-6 h-6" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowLogoutConfirm(false)} />
+          <div className="relative tm-surface rounded-[28px] border tm-border p-6 w-full max-w-xs text-center shadow-2xl animate-bounce-in">
+            <div className="flex justify-center mb-3">
+              <SignOut size={34} weight="regular" className="text-rose-500" />
             </div>
-            <h3 className="font-bold text-slate-900 text-base">{t('Sign Out of Admin?', 'تأكيد تسجيل الخروج؟')}</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              {t('Are you sure you want to end your session?', 'هل أنت تأكد من إغلاق الجلسة والعودة للرئيسية؟')}
+            <h3 className="font-extrabold tm-ink text-base">{t('Sign Out of Admin?', 'تأكيد تسجيل الخروج؟', 'Se déconnecter ?')}</h3>
+            <p className="text-xs tm-ink-muted mt-1.5 leading-relaxed">
+              {t(
+                'Are you sure you want to end your admin session?',
+                'هل أنت متأكد من إغلاق جلسة المشرف والعودة لصفحة الدخول؟',
+                'Voulez-vous vraiment fermer votre session administrateur ?'
+              )}
             </p>
-            <div className="flex gap-2 mt-5">
+            <div className="flex gap-2.5 mt-5">
               <button
+                type="button"
                 onClick={() => setShowLogoutConfirm(false)}
-                className="flex-1 min-h-[44px] sm:min-h-0 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors"
+                className="flex-1 h-11 tm-surface-subtle border tm-border tm-ink font-bold rounded-full text-xs active:scale-95 transition-transform"
               >
-                {t('Cancel', 'إلغاء')}
+                {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
               <button
+                type="button"
                 onClick={handlePerformLogout}
-                className="flex-1 min-h-[44px] sm:min-h-0 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-red-200"
+                className="flex-1 h-11 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-full text-xs active:scale-95 transition-transform"
               >
-                {t('Sign Out', 'خروج')}
+                {t('Sign Out', 'خروج', 'Quitter')}
               </button>
             </div>
           </div>
