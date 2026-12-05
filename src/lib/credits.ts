@@ -156,16 +156,35 @@ export async function fetchBalanceAndHistory() {
 }
 
 let activeChannel: any = null;
+let pendingChannelTimer: ReturnType<typeof setTimeout> | null = null;
+let realtimeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let authStateVersion = 0;
 
-supabase.auth.onAuthStateChange((_event, session) => {
+function cleanupCreditsChannel() {
+  if (pendingChannelTimer !== null) {
+    clearTimeout(pendingChannelTimer);
+    pendingChannelTimer = null;
+  }
+  if (realtimeDebounceTimer !== null) {
+    clearTimeout(realtimeDebounceTimer);
+    realtimeDebounceTimer = null;
+  }
   if (activeChannel) {
     supabase.removeChannel(activeChannel);
     activeChannel = null;
   }
+}
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  const version = ++authStateVersion;
+  cleanupCreditsChannel();
 
   if (session?.user) {
     // Defer DB/RPC calls outside onAuthStateChange so GoTrue releases its auth lock first
-    setTimeout(() => {
+    pendingChannelTimer = setTimeout(() => {
+      pendingChannelTimer = null;
+      if (version !== authStateVersion) return;
+
       void fetchBalanceAndHistory();
       activeChannel = supabase
         .channel('credit-tx-channel')
@@ -173,7 +192,14 @@ supabase.auth.onAuthStateChange((_event, session) => {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'credit_transactions' },
           () => {
-            void fetchBalanceAndHistory();
+            if (realtimeDebounceTimer !== null) {
+              clearTimeout(realtimeDebounceTimer);
+            }
+            realtimeDebounceTimer = setTimeout(() => {
+              realtimeDebounceTimer = null;
+              if (version !== authStateVersion) return;
+              void fetchBalanceAndHistory();
+            }, 250);
           }
         )
         .subscribe();

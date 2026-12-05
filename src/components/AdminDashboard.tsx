@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   SquaresFour,
   UsersThree,
@@ -108,9 +108,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         { data: txData, error: txErr }
       ] = await withTimeout(
         Promise.all([
-          supabase.from('tutors').select('*').order('created_at', { ascending: false }),
-          supabase.from('sessions').select('*').order('date', { ascending: false }),
-          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false })
+          supabase.from('tutors').select('*').order('created_at', { ascending: false }).limit(200),
+          supabase.from('sessions').select('*').order('date', { ascending: false }).limit(200),
+          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false }).limit(200)
         ]),
         8000
       );
@@ -142,17 +142,25 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   }, []);
 
+  const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     fetchData();
 
+    const scheduleRealtimeFetch = () => {
+      if (realtimeDebounceRef.current !== null) {
+        clearTimeout(realtimeDebounceRef.current);
+      }
+      realtimeDebounceRef.current = setTimeout(() => {
+        realtimeDebounceRef.current = null;
+        fetchData();
+      }, 250);
+    };
+
     const channel = supabase
       .channel('admin-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, () => {
-        fetchData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, () => {
-        fetchData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, scheduleRealtimeFetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, scheduleRealtimeFetch)
       .subscribe();
 
     const onFocus = () => fetchData();
@@ -160,6 +168,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
     return () => {
       window.removeEventListener('focus', onFocus);
+      if (realtimeDebounceRef.current !== null) {
+        clearTimeout(realtimeDebounceRef.current);
+        realtimeDebounceRef.current = null;
+      }
       supabase.removeChannel(channel);
     };
   }, [fetchData]);
