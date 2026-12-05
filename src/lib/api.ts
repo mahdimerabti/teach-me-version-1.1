@@ -9,11 +9,67 @@ export type RemoteSlotInput = {
   credit_cost: number;
 };
 
-export function fetchAvailableSlots(tutorId: string, from: string, to: string) {
+const SLOTS_CACHE_TTL_MS = 15_000;
+const SLOTS_CACHE_MAX = 60;
+type AvailableSlotsResult = Awaited<ReturnType<typeof requestAvailableSlots>>;
+const availableSlotsCache = new Map<string, { value: AvailableSlotsResult; expiresAt: number }>();
+const availableSlotsInflight = new Map<string, Promise<AvailableSlotsResult>>();
+
+function requestAvailableSlots(tutorId: string, from: string, to: string) {
   return supabase.rpc('get_available_slots', { p_tutor_id: tutorId, p_from: from, p_to: to });
 }
 
+export function invalidateAvailableSlotsCache(tutorId?: string): void {
+  if (!tutorId) {
+    availableSlotsCache.clear();
+    return;
+  }
+  const prefix = `${tutorId}|`;
+  for (const key of Array.from(availableSlotsCache.keys())) {
+    if (key.startsWith(prefix)) {
+      availableSlotsCache.delete(key);
+    }
+  }
+}
+
+export async function fetchAvailableSlots(tutorId: string, from: string, to: string) {
+  const cacheKey = `${tutorId}|${from}|${to}`;
+  const cached = availableSlotsCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.value;
+  }
+  if (cached) {
+    availableSlotsCache.delete(cacheKey);
+  }
+
+  const inflight = availableSlotsInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const promise = (async () => {
+    try {
+      const result = await requestAvailableSlots(tutorId, from, to);
+      if (!result.error) {
+        if (availableSlotsCache.size >= SLOTS_CACHE_MAX) {
+          const oldestKey = availableSlotsCache.keys().next().value;
+          if (oldestKey !== undefined) availableSlotsCache.delete(oldestKey);
+        }
+        availableSlotsCache.set(cacheKey, {
+          value: result,
+          expiresAt: Date.now() + SLOTS_CACHE_TTL_MS
+        });
+      }
+      return result;
+    } finally {
+      availableSlotsInflight.delete(cacheKey);
+    }
+  })();
+
+  availableSlotsInflight.set(cacheKey, promise);
+  return promise;
+}
+
 export function bookSessions(tutorId: string, slots: RemoteSlotInput[]) {
+  invalidateAvailableSlotsCache(tutorId);
   return supabase.rpc('book_sessions', { p_tutor_id: tutorId, p_slots: slots });
 }
 

@@ -1,17 +1,40 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import AuthScreen from './components/AuthScreen';
-import TutorRegisterScreen from './components/TutorRegisterScreen';
-import TutorDashboard from './components/TutorDashboard';
-import StudentApp from './components/StudentApp';
 import type { TutorProfile } from './components/TutorRegisterScreen';
-import AdminDashboard from './components/AdminDashboard';
-import AdminOtpGate, { ADMIN_OTP_SESSION_KEY } from './components/AdminOtpGate';
-import SetPasswordModal from './components/SetPasswordModal';
 import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
 import { handleOAuthDeepLink } from './lib/androidAuth';
 import { runBackNavigation } from './lib/backNavigation';
 import { trackEvent, requestNotificationPermission } from './lib/firebase';
+
+const TutorRegisterScreen = lazy(() => import('./components/TutorRegisterScreen'));
+const TutorDashboard = lazy(() => import('./components/TutorDashboard'));
+const StudentApp = lazy(() => import('./components/StudentApp'));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
+const AdminOtpGate = lazy(() => import('./components/AdminOtpGate'));
+const SetPasswordModal = lazy(() => import('./components/SetPasswordModal'));
+
+const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
+
+function RouteFallback({ language }: { language: 'en' | 'ar' | 'fr' }) {
+  return (
+    <div
+      className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-6"
+      style={{ backgroundColor: 'var(--tm-canvas, #F3F7FF)' }}
+      role="status"
+      aria-live="polite"
+    >
+      <div className="flex flex-col items-center gap-3">
+        <span
+          className={`text-3xl font-black tracking-tight bg-gradient-to-r from-[#2563EB] to-indigo-600 bg-clip-text text-transparent ${language === 'ar' ? 'font-cairo py-1' : ''}`}
+        >
+          {language === 'ar' ? 'علمني' : 'Teach Me'}
+        </span>
+        <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
+      </div>
+    </div>
+  );
+}
 
 type User = {
   name: string;
@@ -719,63 +742,75 @@ export default function App() {
 
   if (appState === 'tutor-register' && user) {
     return (
-      <TutorRegisterScreen
-        user={user}
-        onBack={handleLogout}
-        onComplete={handleTutorComplete}
-        language={language}
-      />
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <TutorRegisterScreen
+          user={user}
+          onBack={handleLogout}
+          onComplete={handleTutorComplete}
+          language={language}
+        />
+      </Suspense>
     );
   }
 
   if (appState === 'tutor-dashboard' && user) {
     return (
-      <TutorDashboard
-        user={user}
-        profile={tutorProfile}
-        onLogout={handleLogout}
-        onEditProfile={() => {}}
-        language={language}
-        onChangeLanguage={setLanguage}
-      />
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <TutorDashboard
+          user={user}
+          profile={tutorProfile}
+          onLogout={handleLogout}
+          onEditProfile={() => {}}
+          language={language}
+          onChangeLanguage={setLanguage}
+        />
+      </Suspense>
     );
   }
 
   if (appState === 'student-app' && user) {
     return (
       <>
-        <StudentApp
-          user={user}
-          onLogout={handleLogout}
-          language={language}
-          onChangeLanguage={setLanguage}
-          onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-          initialRoomId={pendingRoomId}
-          onConsumeInitialRoom={() => {
-            setPendingRoomId(null);
-            sessionStorage.removeItem('tm_pending_room_id');
-            if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
-              window.history.replaceState(null, '', window.location.pathname);
-            }
-          }}
-        />
-        <SetPasswordModal
-          isOpen={isSetPasswordOpen}
-          onClose={() => setIsSetPasswordOpen(false)}
-          language={language}
-        />
+        <Suspense fallback={<RouteFallback language={language} />}>
+          <StudentApp
+            user={user}
+            onLogout={handleLogout}
+            language={language}
+            onChangeLanguage={setLanguage}
+            onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+            initialRoomId={pendingRoomId}
+            onConsumeInitialRoom={() => {
+              setPendingRoomId(null);
+              sessionStorage.removeItem('tm_pending_room_id');
+              if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+                window.history.replaceState(null, '', window.location.pathname);
+              }
+            }}
+          />
+        </Suspense>
+        {isSetPasswordOpen ? (
+          <Suspense fallback={null}>
+            <SetPasswordModal
+              isOpen={isSetPasswordOpen}
+              onClose={() => setIsSetPasswordOpen(false)}
+              language={language}
+            />
+          </Suspense>
+        ) : null}
       </>
     );
   }
  
   if (appState === 'admin-verify' && user && user.role === 'admin') {
     return (
-      <AdminOtpGate
-        user={user}
-        language={language}
-        onVerified={() => setAppState('admin-dashboard')}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <AdminOtpGate
+          user={user}
+          language={language}
+          onVerified={() => setAppState('admin-dashboard')}
+          onLogout={handleLogout}
+        />
+      </Suspense>
     );
   }
 
@@ -783,34 +818,46 @@ export default function App() {
     if (user.role !== 'admin') {
       return (
         <>
-          <StudentApp
-            user={user}
-            onLogout={handleLogout}
-            language={language}
-            onChangeLanguage={setLanguage}
-            onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-          />
-          <SetPasswordModal
-            isOpen={isSetPasswordOpen}
-            onClose={() => setIsSetPasswordOpen(false)}
-            language={language}
-          />
+          <Suspense fallback={<RouteFallback language={language} />}>
+            <StudentApp
+              user={user}
+              onLogout={handleLogout}
+              language={language}
+              onChangeLanguage={setLanguage}
+              onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+            />
+          </Suspense>
+          {isSetPasswordOpen ? (
+            <Suspense fallback={null}>
+              <SetPasswordModal
+                isOpen={isSetPasswordOpen}
+                onClose={() => setIsSetPasswordOpen(false)}
+                language={language}
+              />
+            </Suspense>
+          ) : null}
         </>
       );
     }
     return (
       <>
-        <AdminDashboard
-          user={user}
-          onLogout={handleLogout}
-          language={language}
-          onChangeLanguage={setLanguage}
-        />
-        <SetPasswordModal
-          isOpen={isSetPasswordOpen}
-          onClose={() => setIsSetPasswordOpen(false)}
-          language={language}
-        />
+        <Suspense fallback={<RouteFallback language={language} />}>
+          <AdminDashboard
+            user={user}
+            onLogout={handleLogout}
+            language={language}
+            onChangeLanguage={setLanguage}
+          />
+        </Suspense>
+        {isSetPasswordOpen ? (
+          <Suspense fallback={null}>
+            <SetPasswordModal
+              isOpen={isSetPasswordOpen}
+              onClose={() => setIsSetPasswordOpen(false)}
+              language={language}
+            />
+          </Suspense>
+        ) : null}
       </>
     );
   }
@@ -818,11 +865,15 @@ export default function App() {
   return (
     <>
       <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />
-      <SetPasswordModal
-        isOpen={isSetPasswordOpen}
-        onClose={() => setIsSetPasswordOpen(false)}
-        language={language}
-      />
+      {isSetPasswordOpen ? (
+        <Suspense fallback={null}>
+          <SetPasswordModal
+            isOpen={isSetPasswordOpen}
+            onClose={() => setIsSetPasswordOpen(false)}
+            language={language}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 
