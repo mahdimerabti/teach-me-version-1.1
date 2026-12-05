@@ -525,6 +525,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   useEffect(() => {
     if (screen !== 'chat' || !selectedTutor || !user?.id) return;
 
+    let cancelled = false;
     let unsub: (() => void) | null = null;
 
     const setupChat = async () => {
@@ -535,31 +536,41 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           .select('user_id')
           .eq('id', selectedTutor.id)
           .maybeSingle();
+        if (cancelled) return;
         tutorUserId = tData?.user_id;
       }
       const targetUserId = tutorUserId || selectedTutor.id;
       if (!targetUserId) return;
 
       const convId = await getOrCreateConversation(user.id, targetUserId);
+      if (cancelled) return;
       if (convId) {
         setActiveConversationId(convId);
         const msgs = await fetchMessages(convId);
+        if (cancelled) return;
         setRealMessages(msgs);
         await markMessagesAsRead(convId, user.id);
+        if (cancelled) return;
 
-        unsub = subscribeToConversationMessages(convId, (newMsg) => {
+        const sub = subscribeToConversationMessages(convId, (newMsg) => {
           setRealMessages(prev => {
             if (prev.some(m => m.id === newMsg.id)) return prev;
             return [...prev, newMsg];
           });
           markMessagesAsRead(convId, user.id);
         });
+        if (cancelled) {
+          sub();
+        } else {
+          unsub = sub;
+        }
       }
     };
 
     setupChat();
 
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, [screen, selectedTutor?.id, user?.id]);
@@ -787,13 +798,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           if (!n?.id) return;
           setNotificationsList(prev => (prev.some(x => x.id === n.id) ? prev : [n, ...prev]));
           const nextRoomId = n.room_id ? String(n.room_id).trim() : null;
-          setLiveToast(prev => ({
+          setLiveToast({
             id: n.id,
             title: language === 'ar' && n.title_ar ? n.title_ar : n.title,
             body: language === 'ar' && n.body_ar ? n.body_ar : n.body,
-            roomId: nextRoomId || prev?.roomId || null,
-            tutorId: n.tutor_id || prev?.tutorId || null,
-          }));
+            roomId: nextRoomId,
+            tutorId: n.tutor_id || null,
+          });
           if (n.kind === 'live_class' || nextRoomId) {
             fetchApprovedTutors();
             void refreshStudentBookingsRef.current();
@@ -2401,7 +2412,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   };
 
   const upcomingBanner: { session: BookedSession; diffMinutes: number } | null = (() => {
-    const liveSession = bookedSessions.find(s => s.status === 'live');
+    const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
+    const liveSession = bookedSessions.find(s => {
+      if (s.status !== 'live') return false;
+      const tutorIsLive = tutorsList.some(tutor => tutor.id === s.tutorId && tutor.isLive);
+      if (tutorIsLive) return true;
+      const startMs = getSessionStartMs(s);
+      return startMs !== null && nowTick - startMs <= FOUR_HOURS_MS;
+    });
     if (liveSession) {
       const startMs = getSessionStartMs(liveSession);
       const diffMinutes = startMs !== null ? Math.round((startMs - nowTick) / 60000) : 0;
@@ -2426,7 +2444,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'home' && activeNav === 'home') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
       {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-[var(--tm-safe-top,0px)] z-20">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20">
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
@@ -2487,16 +2505,23 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => {
-                  const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
-                  enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
-                }}
-                className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
-              >
-                <Video className="w-3.5 h-3.5" />
-                {t('Join', 'انضمام', 'Rejoindre')}
-              </button>
+              {upcomingBanner.session.status === 'live' || Boolean(upcomingBanner.session.liveRoomId) ? (
+                <button
+                  onClick={() => {
+                    const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
+                    enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
+                  }}
+                  className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  {t('Join', 'انضمام', 'Rejoindre')}
+                </button>
+              ) : (
+                <span className="h-8 px-3.5 bg-white/15 text-white/90 text-xs font-bold rounded-full shrink-0 inline-flex items-center gap-1.5 select-none">
+                  <PhClock size={14} weight="bold" />
+                  {t('Waiting for tutor', 'تبدأ قريباً', 'Bientôt')}
+                </span>
+              )}
             </div>
           )}
 
@@ -3976,23 +4001,27 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div
           role="status"
           aria-live="assertive"
-          className="fixed top-4 inset-x-4 z-50 max-w-md mx-auto pt-[env(safe-area-inset-top)] pointer-events-none"
+          className="fixed top-[calc(0.75rem+max(env(safe-area-inset-top,0px),var(--tm-safe-top,0px)))] inset-x-4 z-50 max-w-md mx-auto pointer-events-none"
         >
           <div className="pointer-events-auto tm-surface border border-emerald-500/40 rounded-2xl p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.22)] ring-1 ring-emerald-500/20 backdrop-blur-xl flex items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
-              <div className="relative w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center flex-shrink-0">
+              <div className={`relative w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${liveToast.roomId ? 'bg-emerald-500/15 text-emerald-600' : 'bg-[#2563EB]/12 text-[#2563EB]'}`}>
                 <BellRing className="w-4 h-4" />
-                <span className="absolute -top-1 -end-1 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
-                </span>
+                {Boolean(liveToast.roomId) && (
+                  <span className="absolute -top-1 -end-1 flex h-3 w-3">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
+                  </span>
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    {t('LIVE', 'مباشر الآن', 'EN DIRECT')}
-                  </span>
+                  {Boolean(liveToast.roomId) && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      {t('LIVE', 'مباشر الآن', 'EN DIRECT')}
+                    </span>
+                  )}
                   <p className="text-xs font-extrabold tm-ink truncate">{liveToast.title}</p>
                 </div>
                 <p className="text-[11px] tm-ink-muted line-clamp-2 mt-0.5">{liveToast.body}</p>

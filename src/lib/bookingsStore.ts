@@ -95,8 +95,8 @@ async function fetchSessions(force = false): Promise<void> {
           tutors!inner (name, status)
         `)
         .eq('tutors.status', 'approved')
-        .order('date', { ascending: true })
-        .order('start_time', { ascending: true })
+        .order('date', { ascending: false })
+        .order('start_time', { ascending: false })
         .limit(200);
 
       if (error) throw error;
