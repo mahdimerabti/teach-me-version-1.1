@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import { makeT, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate } from '../i18n';
 import {
   House as PhHouse,
@@ -33,7 +33,7 @@ import {
 } from '@phosphor-icons/react';
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
-import LiveMeetingRoom from './LiveMeetingRoom';
+const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import VideoUploader from './VideoUploader';
 import TutorVideoIntro from './TutorVideoIntro';
 import { supabase } from '../lib/supabase';
@@ -866,15 +866,17 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
   if (activeMeetingRoomId) {
     return (
-      <LiveMeetingRoom
-        roomId={activeMeetingRoomId}
-        userName={displayName}
-        userAvatar={profile?.avatarUrl}
-        userId={user.id}
-        isTutor={true}
-        language={language}
-        onClose={endTutorLiveBroadcast}
-      />
+      <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas"><div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" /></div>}>
+        <LiveMeetingRoom
+          roomId={activeMeetingRoomId}
+          userName={displayName}
+          userAvatar={profile?.avatarUrl}
+          userId={user.id}
+          isTutor={true}
+          language={language}
+          onClose={endTutorLiveBroadcast}
+        />
+      </Suspense>
     );
   }
 

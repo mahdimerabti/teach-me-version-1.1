@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { makeT, tr as trL, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate, formatDateTime as fmtDateTime, formatTime as fmtTime, formatNumber as fmtNumber } from '../i18n';
 import { BookOpen, Bell, ChevronRight, Video, X, BellRing } from 'lucide-react';
 import {
@@ -60,7 +60,7 @@ import TutorVideoIntro from './TutorVideoIntro';
 import PackagesScreen from './PackagesScreen';
 import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
-import LiveMeetingRoom from './LiveMeetingRoom';
+const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import LiveClassCard from './LiveClassCard';
 import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
@@ -4094,17 +4094,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   );
 
   if (screen === 'meeting' && liveRoomId) return (
-    <LiveMeetingRoom
-      roomId={liveRoomId}
-      userName={studentName}
-      userId={user.id}
-      isTutor={false}
-      language={language}
-      onClose={() => {
-        setLiveRoomId(null);
-        nav('home');
-      }}
-    />
+    <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas"><div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" /></div>}>
+      <LiveMeetingRoom
+        roomId={liveRoomId}
+        userName={studentName}
+        userId={user.id}
+        isTutor={false}
+        language={language}
+        onClose={() => {
+          setLiveRoomId(null);
+          nav('home');
+        }}
+      />
+    </Suspense>
   );
 
   return null;

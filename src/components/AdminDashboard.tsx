@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   SquaresFour,
   UsersThree,
@@ -108,9 +108,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         { data: txData, error: txErr }
       ] = await withTimeout(
         Promise.all([
-          supabase.from('tutors').select('*').order('created_at', { ascending: false }),
-          supabase.from('sessions').select('*').order('date', { ascending: false }),
-          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false })
+          supabase.from('tutors').select('*').order('created_at', { ascending: false }).limit(200),
+          supabase.from('sessions').select('*').order('date', { ascending: false }).limit(200),
+          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false }).limit(200)
         ]),
         8000
       );
@@ -142,23 +142,35 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   }, []);
 
+  const realtimeRefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     fetchData();
 
+    const scheduleRealtimeRefetch = () => {
+      if (realtimeRefetchTimerRef.current) {
+        clearTimeout(realtimeRefetchTimerRef.current);
+      }
+      realtimeRefetchTimerRef.current = setTimeout(() => {
+        realtimeRefetchTimerRef.current = null;
+        void fetchData();
+      }, 250);
+    };
+
     const channel = supabase
       .channel('admin-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, () => {
-        fetchData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, () => {
-        fetchData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, scheduleRealtimeRefetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, scheduleRealtimeRefetch)
       .subscribe();
 
     const onFocus = () => fetchData();
     window.addEventListener('focus', onFocus);
 
     return () => {
+      if (realtimeRefetchTimerRef.current) {
+        clearTimeout(realtimeRefetchTimerRef.current);
+        realtimeRefetchTimerRef.current = null;
+      }
       window.removeEventListener('focus', onFocus);
       supabase.removeChannel(channel);
     };
