@@ -114,7 +114,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         <button
           type="button"
           onClick={onHistory}
-          className="h-9 px-3 rounded-full tm-surface-subtle border tm-border tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform duration-150"
+          className="h-9 px-3 rounded-full tm-surface-subtle border tm-border tm-brand-on-subtle text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform duration-150"
         >
           <ClockCounterClockwise size={15} weight="regular" />
           <span>{t('History', 'السجل', 'Historique')}</span>
@@ -130,13 +130,13 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             <Wallet size={28} weight="regular" className="text-white shrink-0" />
           )}
           <div className="min-w-0">
-            <p className="text-[#DBEAFE] text-xs font-medium">
+            <p className="text-white/95 text-xs font-medium">
               {!PAID_PLANS_ENABLED
                 ? t('Remaining Free Trial Credits', 'رصيدك التجريبي المجاني المتبقي', 'Crédits d\'essai restants')
                 : t('Current Balance', 'رصيدك الحالي', 'Solde actuel')}
             </p>
             <p className="text-white font-extrabold text-2xl leading-tight mt-0.5 tabular-nums">
-              {balance} <span className="text-sm font-semibold text-[#DBEAFE]">{t('credits', 'رصيد', 'crédits')}</span>
+              {balance} <span className="text-sm font-semibold text-white/95">{t('credits', 'رصيد', 'crédits')}</span>
             </p>
           </div>
         </section>
@@ -223,7 +223,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 </div>
                 <div className="text-end shrink-0">
                   {!PAID_PLANS_ENABLED ? (
-                    <span className="inline-block text-[11px] font-bold tm-surface-subtle tm-ink-muted px-2.5 py-1 rounded-full">
+                    <span className="inline-block text-xs font-bold tm-surface-subtle tm-ink-muted px-2.5 py-1 rounded-full">
                       {t('Paused', 'متوقف مؤقتاً', 'En pause')}
                     </span>
                   ) : (
@@ -250,7 +250,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                     ? 'tm-surface-subtle tm-ink-muted cursor-not-allowed'
                     : pkg.highlight
                     ? 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] active:scale-[0.98]'
-                    : 'tm-surface-subtle tm-brand-text border tm-border active:scale-[0.98]'
+                    : 'tm-surface-subtle tm-brand-on-subtle border tm-border active:scale-[0.98]'
                 }`}
               >
                 {!PAID_PLANS_ENABLED ? (

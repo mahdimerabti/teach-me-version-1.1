@@ -34,11 +34,285 @@ const arg = (name, fallback) => {
 
 const BASE = arg('base', 'http://127.0.0.1:5173').replace(/\/$/, '');
 const OUT = resolve(arg('out', '.artifacts/visual'));
-const ROUTES = arg('routes', '/ar,/ar/tutors,/ar/pricing,/ar/about,/ar/contact,/ar/legal/privacy').split(',');
+const STUDENT = argv.includes('--student');
+const TABS = argv.includes('--tabs');
+const ROUTES = arg(
+  'routes',
+  STUDENT ? '/app' : '/ar,/ar/tutors,/ar/pricing,/ar/about,/ar/contact,/ar/legal/privacy',
+).split(',');
 const WIDTHS = arg('widths', '390,768,1280,1440').split(',').map(Number);
-const HEIGHTS = { 390: 844, 768: 1024, 1024: 768, 1280: 800, 1440: 900 };
+const HEIGHTS = { 390: 844, 768: 1024, 1024: 768, 1280: 800, 1440: 900, 1920: 1080 };
 const PORT = Number(arg('port', '9333'));
 const SETTLE_MS = Number(arg('settle', '1400'));
+const LANG = arg('lang', null);
+const THEME = arg('theme', null);
+const TAB_LIST = ['home', 'dashboard', 'schedule', 'profile', 'packages', 'credits'];
+
+/* ------------------------------------------------------- demo session fixtures */
+
+// Screenshots of the signed-in app need a session. Rather than touch production
+// auth, every Supabase request is answered by the DevTools Fetch domain below.
+const SUPABASE_ORIGIN = 'https://priqushrcnedrtkpmbzu.supabase.co';
+const DEMO_USER_ID = '11111111-1111-4111-8111-111111111111';
+
+const avatar = (initials, background = '2563EB') =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" rx="40" fill="#${background}"/><text x="80" y="103" font-family="Arial,Helvetica,sans-serif" font-size="58" font-weight="700" fill="#ffffff" text-anchor="middle">${initials}</text></svg>`,
+  )}`;
+
+const demoProfile = {
+  id: '22222222-2222-4222-8222-222222222222',
+  user_id: DEMO_USER_ID,
+  full_name: 'Amina Bensalem',
+  role: 'student',
+  avatar_url: null,
+  created_at: '2026-02-11T09:15:00Z',
+};
+
+const demoTutors = [
+  {
+    id: '5c4fb154-d38b-4e6b-a927-8b47c384d769',
+    user_id: '33333333-3333-4333-8333-333333333331',
+    name: 'Mimi Mahdi',
+    name_ar: 'ميمي مهدي',
+    bio: 'Mathematics teacher with 9 years of classroom experience.',
+    bio_ar: 'أستاذة رياضيات بخبرة 9 سنوات في التعليم.',
+    subjects: ['Mathematics', 'Physics'],
+    hourly_rate: 1800,
+    rating: 4.9,
+    review_count: 34,
+    students_count: 120,
+    experience_years: 9,
+    languages: ['Arabic', 'French'],
+    avatar_url: avatar('MM'),
+    video_url: null,
+    is_online: true,
+    is_live: false,
+    active_session_url: null,
+    active_session_subject: null,
+    live_started_at: null,
+    is_verified: true,
+    status: 'approved',
+    category: 'science',
+    created_at: '2025-09-01T08:00:00Z',
+  },
+  {
+    id: '7a1d2c3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
+    user_id: '33333333-3333-4333-8333-333333333332',
+    name: 'Yacine Belkacem',
+    name_ar: 'ياسين بلقاسم',
+    bio: 'Bilingual English tutor focused on conversation and exam prep.',
+    bio_ar: 'أستاذ إنجليزية ثنائي اللغة متخصص في المحادثة والتحضير للامتحانات.',
+    subjects: ['English'],
+    hourly_rate: 1500,
+    rating: 4.7,
+    review_count: 21,
+    students_count: 64,
+    experience_years: 6,
+    languages: ['Arabic', 'English'],
+    avatar_url: avatar('YB', '0F766E'),
+    video_url: null,
+    is_online: false,
+    is_live: false,
+    active_session_url: null,
+    active_session_subject: null,
+    live_started_at: null,
+    is_verified: true,
+    status: 'approved',
+    category: 'languages',
+    created_at: '2025-10-12T08:00:00Z',
+  },
+  {
+    id: '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e',
+    user_id: '33333333-3333-4333-8333-333333333333',
+    name: 'Sara Haddad',
+    name_ar: 'سارة حداد',
+    bio: 'Former university lecturer, now teaching programming and algorithms.',
+    bio_ar: 'أستاذة جامعية سابقة، تدرّس البرمجة والخوارزميات.',
+    subjects: ['Computer Science', 'Mathematics'],
+    hourly_rate: 2200,
+    rating: 5,
+    review_count: 12,
+    students_count: 38,
+    experience_years: 11,
+    languages: ['Arabic', 'English', 'French'],
+    avatar_url: avatar('SH', '7C3AED'),
+    video_url: null,
+    is_online: true,
+    is_live: false,
+    active_session_url: null,
+    active_session_subject: null,
+    live_started_at: null,
+    is_verified: true,
+    status: 'approved',
+    category: 'technology',
+    created_at: '2025-11-20T08:00:00Z',
+  },
+  {
+    id: 'c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f',
+    user_id: '33333333-3333-4333-8333-333333333334',
+    name: 'Omar Cherif',
+    name_ar: 'عمر شريف',
+    bio: 'Arabic language and literature tutor for all levels.',
+    bio_ar: 'أستاذ اللغة العربية وآدابها لجميع المستويات.',
+    subjects: ['Arabic'],
+    hourly_rate: 1200,
+    rating: 4.5,
+    review_count: 8,
+    students_count: 27,
+    experience_years: 4,
+    languages: ['Arabic'],
+    avatar_url: avatar('OC', 'B45309'),
+    video_url: null,
+    is_online: false,
+    is_live: false,
+    active_session_url: null,
+    active_session_subject: null,
+    live_started_at: null,
+    is_verified: false,
+    status: 'approved',
+    category: 'languages',
+    created_at: '2026-01-05T08:00:00Z',
+  },
+];
+
+const demoNotifications = [
+  {
+    id: '44444444-4444-4444-8444-444444444441',
+    user_id: DEMO_USER_ID,
+    session_id: null,
+    title: 'Session reminder',
+    title_ar: 'تذكير بالحصة',
+    body: 'Your mathematics session starts in one hour.',
+    body_ar: 'تبدأ حصتك في الرياضيات بعد ساعة.',
+    kind: 'reminder',
+    is_read: false,
+    created_at: '2026-12-05T08:00:00Z',
+  },
+  {
+    id: '44444444-4444-4444-8444-444444444442',
+    user_id: DEMO_USER_ID,
+    session_id: null,
+    title: 'Free trial credits',
+    title_ar: 'رصيد التجربة المجانية',
+    body: 'You received your welcome credits. Book your first session.',
+    body_ar: 'حصلت على رصيد الترحيب. احجز حصتك الأولى.',
+    kind: 'credit',
+    is_read: false,
+    created_at: '2026-12-04T15:30:00Z',
+  },
+];
+
+const demoSession = {
+  access_token: 'demo-access-token',
+  refresh_token: 'demo-refresh-token',
+  token_type: 'bearer',
+  expires_in: 2592000,
+  expires_at: Math.floor(Date.now() / 1000) + 2592000,
+  user: {
+    id: DEMO_USER_ID,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: 'amina.bensalem@example.com',
+    email_confirmed_at: '2026-02-11T09:15:00Z',
+    created_at: '2026-02-11T09:15:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: { full_name: 'Amina Bensalem' },
+    identities: [],
+  },
+};
+
+const demoBookedSessions = [
+  {
+    id: '55555555-5555-4555-8555-555555555551',
+    booking_group_id: '66666666-6666-4666-8666-666666666661',
+    tutor_id: demoTutors[0].id,
+    date: '2026-12-05',
+    start_time: '16:00:00',
+    end_time: '17:00:00',
+    status: 'confirmed',
+    credit_cost: 2,
+    live_room_id: null,
+    created_at: '2026-12-01T10:20:00Z',
+    subject: 'Mathematics',
+    tutors: { name: 'Mimi Mahdi', name_ar: 'ميمي مهدي', status: 'approved' },
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555552',
+    booking_group_id: '66666666-6666-4666-8666-666666666662',
+    tutor_id: demoTutors[1].id,
+    date: '2026-12-08',
+    start_time: '18:30:00',
+    end_time: '19:30:00',
+    status: 'confirmed',
+    credit_cost: 2,
+    live_room_id: null,
+    created_at: '2026-12-02T14:05:00Z',
+    subject: 'English',
+    tutors: { name: 'Yacine Belkacem', name_ar: 'ياسين بلقاسم', status: 'approved' },
+  },
+  {
+    id: '55555555-5555-4555-8555-555555555553',
+    booking_group_id: '66666666-6666-4666-8666-666666666663',
+    tutor_id: demoTutors[2].id,
+    date: '2026-11-28',
+    start_time: '17:00:00',
+    end_time: '18:00:00',
+    status: 'completed',
+    credit_cost: 2,
+    live_room_id: null,
+    created_at: '2026-11-24T09:40:00Z',
+    subject: 'Computer Science',
+    tutors: { name: 'Sara Haddad', name_ar: 'سارة حداد', status: 'approved' },
+  },
+];
+
+const demoCreditHistory = [
+  {
+    id: '77777777-7777-4777-8777-777777777771',
+    amount: 6,
+    type: 'bonus',
+    created_at: '2026-11-20T09:00:00Z',
+    expires_at: '2027-02-20T09:00:00Z',
+    package_id: null,
+    session_id: null,
+    packages: null,
+    sessions: null,
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777772',
+    amount: -2,
+    type: 'spend',
+    created_at: '2026-11-28T18:05:00Z',
+    expires_at: null,
+    package_id: null,
+    session_id: demoBookedSessions[2].id,
+    packages: null,
+    sessions: { tutors: { name: 'Sara Haddad', name_ar: 'سارة حداد' } },
+  },
+];
+
+function fixtureFor(url) {
+  const parsed = new URL(url);
+  const path = parsed.pathname;
+  if (path === '/auth/v1/user') return demoSession.user;
+  if (path.startsWith('/auth/v1/')) return {};
+  if (path === '/rest/v1/profiles') return [demoProfile];
+  if (path === '/rest/v1/tutors') return [];
+  if (path === '/rest/v1/approved_tutors_public') return demoTutors;
+  if (path === '/rest/v1/notifications') return demoNotifications;
+  if (path === '/rest/v1/credit_transactions') return demoCreditHistory;
+  if (path === '/rest/v1/packages') return [];
+  if (path === '/rest/v1/rpc/credit_balance') return 12;
+  // Two callers read `sessions`: the booking store (nested tutors relation) and
+  // the availability probe for one tutor. Only the former gets demo rows.
+  if (path === '/rest/v1/sessions') {
+    return parsed.searchParams.get('select')?.includes('tutors') ? demoBookedSessions : [];
+  }
+  return [];
+}
+
 
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
@@ -242,6 +516,22 @@ function collectMetrics() {
   };
   /** Returns the flattened background behind `el`, or null when it cannot be known. */
   const backgroundBehind = (el) => {
+    // Some labels sit on a positioned sibling (e.g. the sliding bottom-nav pill).
+    // Those opt in with the colour they are actually painted on.
+    const hint = el.closest('[data-contrast-bg]');
+    if (hint) {
+      const raw = hint.getAttribute('data-contrast-bg') ?? '';
+      const hex = raw.startsWith('#') ? raw.slice(1) : '';
+      const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex;
+      if (full.length === 6) {
+        return {
+          r: parseInt(full.slice(0, 2), 16),
+          g: parseInt(full.slice(2, 4), 16),
+          b: parseInt(full.slice(4, 6), 16),
+          a: 1,
+        };
+      }
+    }
     const layers = [];
     let node = el;
     while (node && node !== document.documentElement) {
@@ -319,6 +609,59 @@ function collectMetrics() {
     };
   })();
 
+  /** Signed-in shell: sidebar on the left of the content from 1024px up. */
+  const studentProbe = (() => {
+    const main = document.querySelector('.tm-student-main');
+    if (!main) return null;
+    const rect = (node) => {
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+    };
+    const aside = document.querySelector('aside');
+    const shell = main.querySelector(':scope > .tm-app-shell');
+    const scroller = main.querySelector('.overflow-y-auto');
+    return {
+      sidebar: rect(aside),
+      sidebarVisible: aside ? getComputedStyle(aside).display !== 'none' && aside.getBoundingClientRect().width > 0 : false,
+      activeTab: aside?.querySelector('[aria-current="page"]')?.getAttribute('data-tab') ?? null,
+      navItems: aside ? aside.querySelectorAll('[data-tab]').length : 0,
+      asideHeight: aside ? { client: aside.clientHeight, scroll: aside.scrollHeight } : null,
+      gutter: aside && main
+        ? Math.max(
+            Math.round(main.getBoundingClientRect().left - aside.getBoundingClientRect().right),
+            Math.round(aside.getBoundingClientRect().left - main.getBoundingClientRect().right),
+          )
+        : null,
+      bottomNavVisible: (() => {
+        const nav = document.querySelector('[data-bottom-nav]');
+        return nav ? getComputedStyle(nav).display !== 'none' && nav.getBoundingClientRect().height > 0 : false;
+      })(),
+      bottomNavDisplay: (() => {
+        const nav = document.querySelector('[data-bottom-nav]');
+        if (!nav) return 'absent';
+        return `${getComputedStyle(nav).display} ${Math.round(nav.getBoundingClientRect().height)}px`;
+      })(),
+      main: rect(main),
+      shell: rect(shell),
+      shellMaxWidth: shell ? getComputedStyle(shell).maxWidth : null,
+      scrollerHeight: scroller ? scroller.scrollHeight : null,
+      tabHeading: main.querySelector('h1')?.innerText.replace(/\s+/g, ' ').trim().slice(0, 48) ?? null,
+      blocks: shell
+        ? [...shell.children].slice(0, 14).map((node) => {
+            const r = node.getBoundingClientRect();
+            return {
+              tag: node.tagName.toLowerCase(),
+              cls: typeof node.className === 'string' ? node.className.split(/\s+/).slice(0, 2).join('.') : '',
+              y: Math.round(r.y),
+              h: Math.round(r.height),
+              text: (node.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+            };
+          })
+        : [],
+    };
+  })();
+
   const sections = [...document.querySelectorAll('main section')].slice(0, 14).map((section, index) => {
     const rect = section.getBoundingClientRect();
     const grids = [...section.querySelectorAll('*')]
@@ -373,6 +716,7 @@ function collectMetrics() {
     contrastFailures: contrastFailures.slice(0, 10),
     contrastFailureCount: contrastFailures.length,
     auth: authProbe,
+    student: studentProbe,
     sections,
     scroller: root.scrollHeight > root.clientHeight + 1 ? 'document' : 'nested-or-none',
   };
@@ -428,6 +772,56 @@ async function main() {
   await cdp.send('Runtime.enable', {}, sessionId);
   await cdp.send('Network.enable', {}, sessionId);
 
+  const fixtureHits = new Map();
+
+  if (STUDENT) {
+    // Seed the same storage key @supabase/supabase-js derives from the project URL.
+    await cdp.send(
+      'Page.addScriptToEvaluateOnNewDocument',
+      {
+        source: `try {
+          localStorage.setItem('sb-priqushrcnedrtkpmbzu-auth-token', ${JSON.stringify(JSON.stringify(demoSession))});${
+            LANG ? `\n          localStorage.setItem('tm_lang', ${JSON.stringify(LANG)});` : ''
+          }${THEME ? `\n          localStorage.setItem('tm_theme', ${JSON.stringify(THEME)});` : ''}
+        } catch (error) { /* storage unavailable */ }`,
+      },
+      sessionId,
+    );
+
+    // Realtime uses a WebSocket, which Fetch cannot fulfil. Block it outright so
+    // the demo session never opens a socket to the live project.
+    await cdp.send('Network.setBlockedURLs', { urls: ['wss://*supabase.co/*'] }, sessionId);
+
+    await cdp.send(
+      'Fetch.enable',
+      { patterns: [{ urlPattern: `${SUPABASE_ORIGIN}/*`, requestStage: 'Request' }] },
+      sessionId,
+    );
+
+    cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
+      const path = new URL(request.url).pathname;
+      fixtureHits.set(path, (fixtureHits.get(path) ?? 0) + 1);
+      const headers = [
+        { name: 'content-type', value: 'application/json; charset=utf-8' },
+        { name: 'access-control-allow-origin', value: '*' },
+        { name: 'access-control-allow-headers', value: '*' },
+        { name: 'access-control-allow-methods', value: 'GET, POST, PATCH, PUT, DELETE, OPTIONS' },
+        { name: 'cache-control', value: 'no-store' },
+      ];
+      // Preflights are frequent (apikey + authorization headers); answer them locally.
+      const params =
+        request.method === 'OPTIONS'
+          ? { requestId, responseCode: 204, responseHeaders: headers }
+          : {
+              requestId,
+              responseCode: 200,
+              responseHeaders: headers,
+              body: Buffer.from(JSON.stringify(fixtureFor(request.url))).toString('base64'),
+            };
+      cdp.send('Fetch.fulfillRequest', params, sessionId).catch(() => {});
+    });
+  }
+
   const consoleErrors = [];
   const requestUrls = new Map();
   cdp.on('Network.requestWillBeSent', (event) => {
@@ -449,6 +843,23 @@ async function main() {
 
   const report = [];
 
+  const clickTab = async (tab) => {
+    const { result } = await cdp.send(
+      'Runtime.evaluate',
+      {
+        expression: `(() => {
+          const button = document.querySelector('aside [data-tab="${tab}"]');
+          if (!button) return 'missing';
+          button.click();
+          return 'clicked';
+        })()`,
+        returnByValue: true,
+      },
+      sessionId,
+    );
+    return result.value;
+  };
+
   for (const route of ROUTES) {
     for (const width of WIDTHS) {
       const height = HEIGHTS[width] ?? 900;
@@ -466,37 +877,62 @@ async function main() {
       await waitForContent(cdp, sessionId);
       await sleep(SETTLE_MS);
 
-      const { result } = await cdp.send(
-        'Runtime.evaluate',
-        { expression: `(${collectMetrics.toString()})()`, returnByValue: true, awaitPromise: true },
-        sessionId,
-      );
-      const metrics = result.value ?? { error: result.description };
+      // Desktop tabs are reached through the sidebar; phones keep the bottom bar.
+      const tabs = STUDENT && TABS && width >= 1024 ? TAB_LIST : [null];
+      for (const tab of tabs) {
+        if (tab) {
+          const clicked = await clickTab(tab);
+          if (clicked === 'missing') {
+            consoleErrors.push(`sidebar tab "${tab}" missing`);
+            console.log(`  ! sidebar tab "${tab}" not found at ${width}px`);
+            continue;
+          }
+          await sleep(700);
+        }
 
-      const slug = `${route.replace(/\//g, '_').replace(/^_/, '') || 'root'}-${width}`;
-      const shot = await cdp.send(
-        'Page.captureScreenshot',
-        {
-          format: 'png',
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width, height: Math.min(metrics.documentHeight ?? height, 8000), scale: 1 },
-        },
-        sessionId,
-      );
-      const file = join(OUT, `${slug}.png`);
-      await writeFile(file, Buffer.from(shot.data, 'base64'));
+        const { result } = await cdp.send(
+          'Runtime.evaluate',
+          { expression: `(${collectMetrics.toString()})()`, returnByValue: true, awaitPromise: true },
+          sessionId,
+        );
+        const metrics = result.value ?? { error: result.description };
 
-      report.push({ route, width, height, screenshot: file, consoleErrors: [...consoleErrors], ...metrics });
-      const flags = [
-        metrics.overflowX > 0 ? `OVERFLOW +${metrics.overflowX}` : null,
-        metrics.unnamedControls ? `${metrics.unnamedControls} unnamed` : null,
-        metrics.imagesWithoutAlt ? `${metrics.imagesWithoutAlt} img/no-alt` : null,
-        metrics.contrastFailureCount ? `${metrics.contrastFailureCount} contrast` : null,
-        consoleErrors.length ? `${consoleErrors.length} console errors` : null,
-      ].filter(Boolean);
-      console.log(
-        `${route} @ ${width}x${height} — ${metrics.documentHeight}px tall${flags.length ? ' — ' + flags.join(', ') : ' — clean'}`,
-      );
+        const routeSlug = route.replace(/\//g, '_').replace(/^_/, '') || 'root';
+        const slug = `${routeSlug}${tab ? `-${tab}` : ''}-${width}`;
+        const shot = await cdp.send(
+          'Page.captureScreenshot',
+          {
+            format: 'png',
+            captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width, height: Math.min(metrics.documentHeight ?? height, 8000), scale: 1 },
+          },
+          sessionId,
+        );
+        const file = join(OUT, `${slug}.png`);
+        await writeFile(file, Buffer.from(shot.data, 'base64'));
+
+        report.push({
+          route,
+          tab,
+          width,
+          height,
+          screenshot: file,
+          consoleErrors: [...consoleErrors],
+          ...metrics,
+        });
+        const flags = [
+          metrics.overflowX > 0 ? `OVERFLOW +${metrics.overflowX}` : null,
+          metrics.unnamedControls ? `${metrics.unnamedControls} unnamed` : null,
+          metrics.imagesWithoutAlt ? `${metrics.imagesWithoutAlt} img/no-alt` : null,
+          metrics.contrastFailureCount ? `${metrics.contrastFailureCount} contrast` : null,
+          consoleErrors.length ? `${consoleErrors.length} console errors` : null,
+        ].filter(Boolean);
+        console.log(
+          `${route}${tab ? `#${tab}` : ''} @ ${width}x${height} — ${metrics.documentHeight}px tall${
+            flags.length ? ' — ' + flags.join(', ') : ' — clean'
+          }`,
+        );
+      }
     }
   }
 
@@ -509,6 +945,9 @@ async function main() {
     imagesWithoutAlt: report.reduce((total, item) => total + (item.imagesWithoutAlt ?? 0), 0),
     contrastFailures: report.reduce((total, item) => total + (item.contrastFailureCount ?? 0), 0),
     consoleErrorCount: report.reduce((total, item) => total + item.consoleErrors.length, 0),
+    // Evidence that the demo session stayed offline: every Supabase call was
+    // answered by the Fetch handler, so the counts below can be audited.
+    fixtureRequests: STUDENT ? Object.fromEntries([...fixtureHits].sort()) : null,
   };
 
   await writeFile(join(OUT, 'report.json'), JSON.stringify({ summary, results: report }, null, 2));

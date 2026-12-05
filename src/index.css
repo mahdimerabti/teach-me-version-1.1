@@ -50,6 +50,7 @@ svg.lucide {
   --tm-icon-well: #E6F0FF;
   --tm-icon-well-border: rgba(37, 99, 235, 0.16);
   --tm-brand-text: #2563EB;
+  --tm-brand-on-subtle: #1D4ED8;
   --tm-card-glow: rgba(37, 99, 235, 0.07);
 }
 
@@ -66,6 +67,7 @@ body.theme-dark {
   --tm-icon-well: rgba(59, 130, 246, 0.16);
   --tm-icon-well-border: rgba(96, 165, 250, 0.22);
   --tm-brand-text: #60A5FA;
+  --tm-brand-on-subtle: #93C5FD;
   --tm-card-glow: rgba(59, 130, 246, 0.14);
 }
 
@@ -78,6 +80,7 @@ body.theme-dark {
   .tm-ink { color: var(--tm-ink); }
   .tm-ink-muted { color: var(--tm-ink-muted); }
   .tm-brand-text { color: var(--tm-brand-text); }
+  .tm-brand-on-subtle { color: var(--tm-brand-on-subtle); }
   .tm-border { border-color: var(--tm-border); }
   .tm-divider > * + * { border-top: 1px solid var(--tm-border); }
 
@@ -199,6 +202,14 @@ select:focus-visible {
 @media (min-width: 1024px) {
   .tm-app-shell {
     max-width: 480px;
+  }
+
+  /* The signed-in shell swaps the phone column for sidebar + content. */
+  .tm-student-main > .tm-app-shell {
+    max-width: 980px;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
   }
 }
 
