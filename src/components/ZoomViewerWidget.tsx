@@ -42,7 +42,12 @@ import {
   Square,
   Circle,
   Triangle,
-  Sparkles
+  Sparkles,
+  Bold,
+  Italic,
+  AlignLeft,
+  AlignCenter,
+  AlignRight
 } from 'lucide-react';
 import {
   compressAndUploadWhiteboardImage,
@@ -79,7 +84,8 @@ import {
   type StudyBackground,
   type LaserTrailPoint,
   type PenStyle,
-  type BoardFontKey
+  type BoardFontKey,
+  type BoardTextAlign
 } from '../lib/whiteboardTools';
 
 interface Props {
@@ -317,7 +323,7 @@ export default function ZoomViewerWidget({
   const [penWidth, setPenWidth] = useState(4);
   const [penStyle, setPenStyle] = useState<PenStyle>('smooth');
   const [smartDraw, setSmartDraw] = useState(true);
-  const [boardFont, setBoardFont] = useState<BoardFontKey>('alexandria');
+  const [boardFont, setBoardFont] = useState<BoardFontKey>('sans');
   const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0]);
   const [highlighterWidth, setHighlighterWidth] = useState(20);
   const [eraserWidth, setEraserWidth] = useState(22);
@@ -363,6 +369,24 @@ export default function ZoomViewerWidget({
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<EditingOverlayState | null>(null);
+  const textEditorRef = useRef<HTMLTextAreaElement | null>(null);
+  const editingTextRef = useRef<EditingOverlayState | null>(null);
+  useEffect(() => {
+    editingTextRef.current = editingText;
+    if (editingText) {
+      const id = requestAnimationFrame(() => {
+        const el = textEditorRef.current;
+        if (el) {
+          el.focus();
+          const len = el.value.length;
+          try {
+            el.setSelectionRange(len, len);
+          } catch (_) {}
+        }
+      });
+      return () => cancelAnimationFrame(id);
+    }
+  }, [editingText?.id, editingText?.kind, Boolean(editingText)]);
 
   const strokesRef = useRef<WhiteboardStrokePayload[]>(strokes);
   const redoStackRef = useRef<WhiteboardStrokePayload[]>(redoStack);
@@ -555,10 +579,12 @@ export default function ZoomViewerWidget({
         const fontSize = obj.fontSize || 22;
         const text = String(obj.textContent);
         const isRtl = /[\u0600-\u06FF]/.test(text);
-        const { color, cssFamily } = decodeObjectColorAndFont(obj.color);
-        ctx.font = `600 ${fontSize}px ${cssFamily}`;
-        ctx.fillStyle = color || '#0F172A';
-        ctx.textAlign = 'center';
+        const { color, cssFamily, bold, italic, align } = decodeObjectColorAndFont(obj.color);
+        const weight = bold ? '700' : '500';
+        const italicPrefix = italic ? 'italic ' : '';
+        ctx.font = `${italicPrefix}${weight} ${fontSize}px ${cssFamily}`;
+        ctx.fillStyle = color || '#091747';
+        ctx.textAlign = align;
         ctx.textBaseline = 'middle';
         if ('direction' in ctx) {
           ctx.direction = isRtl ? 'rtl' : 'ltr';
@@ -566,8 +592,14 @@ export default function ZoomViewerWidget({
         const lines = text.split('\n');
         const lineHeight = fontSize * 1.35;
         const startY = -((lines.length - 1) * lineHeight) / 2;
+        const drawX =
+          align === 'left'
+            ? -obj.width / 2 + 12
+            : align === 'right'
+            ? obj.width / 2 - 12
+            : 0;
         lines.forEach((line, idx) => {
-          ctx.fillText(line, 0, startY + idx * lineHeight);
+          ctx.fillText(line, drawX, startY + idx * lineHeight);
         });
       }
       ctx.restore();
@@ -1119,6 +1151,7 @@ export default function ZoomViewerWidget({
   // Desktop keyboard shortcuts (ignored when focus is in INPUT/TEXTAREA)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (editingTextRef.current) return;
       const target = e.target as HTMLElement | null;
       const targetTag = target?.tagName;
       if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -1413,6 +1446,39 @@ export default function ZoomViewerWidget({
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     setOpenPopover('none');
+
+    // Clicking canvas outside an open text editor commits it (Miro behavior)
+    if (editingTextRef.current) {
+      void handleCommitText();
+      return;
+    }
+
+    // Open text editor without preventDefault / pointerCapture so <textarea> gets instant focus
+    if (
+      tool === 'text' &&
+      canDraw &&
+      !spacePressedRef.current &&
+      !(e.pointerType === 'mouse' && e.button !== 0)
+    ) {
+      const worldPt = screenToWorld(e.clientX, e.clientY);
+      setSelectedObjectId(null);
+      setSelectedStrokeId(null);
+      setEditingText({
+        kind: 'text',
+        worldX: worldPt.x,
+        worldY: worldPt.y,
+        fontSize: Math.max(18, Math.min(40, penWidth * 4 + 14)),
+        color: encodeObjectColorAndFont(penColor, {
+          font: boardFont,
+          bold: false,
+          italic: false,
+          align: 'center'
+        }),
+        value: ''
+      });
+      return;
+    }
+
     e.preventDefault();
 
     try {
@@ -2017,14 +2083,20 @@ export default function ZoomViewerWidget({
   };
 
   const measureTextBox = useCallback(
-    (text: string, fontSize: number, cssFamily: string): { width: number; height: number } => {
+    (
+      text: string,
+      fontSize: number,
+      cssFamily: string,
+      bold = false,
+      italic = false
+    ): { width: number; height: number } => {
       const lines = (text || '').split('\n');
       const lineHeight = Math.round(fontSize * 1.35);
       const ctx = canvasRef.current?.getContext('2d');
       let maxLineWidth = 0;
       if (ctx) {
         ctx.save();
-        ctx.font = `600 ${fontSize}px ${cssFamily}`;
+        ctx.font = `${italic ? 'italic ' : ''}${bold ? '700' : '500'} ${fontSize}px ${cssFamily}`;
         if ('direction' in ctx) {
           ctx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
         }
@@ -2038,7 +2110,7 @@ export default function ZoomViewerWidget({
         maxLineWidth = longest * fontSize * 0.62;
       }
       return {
-        width: Math.max(80, Math.round(maxLineWidth + 28)),
+        width: Math.max(84, Math.round(maxLineWidth + 32)),
         height: Math.max(44, Math.round(lines.length * lineHeight + 20))
       };
     },
@@ -2104,19 +2176,43 @@ export default function ZoomViewerWidget({
     commitObjectUpdate(updated, false);
   };
 
-  const changeObjectFont = (obj: WhiteboardObjectPayload, nextFont: BoardFontKey) => {
+  const updateObjectTextStyle = (
+    obj: WhiteboardObjectPayload,
+    patch: {
+      color?: string;
+      font?: BoardFontKey;
+      bold?: boolean;
+      italic?: boolean;
+      align?: BoardTextAlign;
+    }
+  ) => {
     if (!canDraw || (obj.kind !== 'text' && obj.kind !== 'sticky')) return;
     const decoded = decodeObjectColorAndFont(obj.color);
-    const baseColor =
-      decoded.color || (obj.kind === 'sticky' ? STICKY_COLORS[0] : '#0F172A');
-    const encodedColor = encodeObjectColorAndFont(baseColor, nextFont);
-    setBoardFont(nextFont);
+    const nextBaseColor =
+      patch.color || decoded.color || (obj.kind === 'sticky' ? STICKY_COLORS[0] : '#091747');
+    const nextFont = patch.font ?? decoded.font;
+    const nextBold = patch.bold ?? decoded.bold;
+    const nextItalic = patch.italic ?? decoded.italic;
+    const nextAlign = patch.align ?? decoded.align;
+    const encodedColor = encodeObjectColorAndFont(nextBaseColor, {
+      font: nextFont,
+      bold: nextBold,
+      italic: nextItalic,
+      align: nextAlign
+    });
+    if (patch.font) setBoardFont(patch.font);
 
     let updated: WhiteboardObjectPayload = { ...obj, color: encodedColor };
     if (obj.kind === 'text' && obj.textContent) {
       const nextCssFamily =
         BOARD_FONTS.find((f) => f.key === nextFont)?.cssFamily || BOARD_FONTS[0].cssFamily;
-      const measured = measureTextBox(obj.textContent, obj.fontSize || 22, nextCssFamily);
+      const measured = measureTextBox(
+        obj.textContent,
+        obj.fontSize || 22,
+        nextCssFamily,
+        nextBold,
+        nextItalic
+      );
       updated = {
         ...updated,
         x: Math.round(obj.x + (obj.width - measured.width) / 2),
@@ -2139,8 +2235,8 @@ export default function ZoomViewerWidget({
     const baseFontSize = obj.fontSize || 22;
     const nextFontSize = Math.max(10, Math.min(160, Math.round(baseFontSize + delta)));
     if (nextFontSize === baseFontSize) return;
-    const { cssFamily } = decodeObjectColorAndFont(obj.color);
-    const measured = measureTextBox(obj.textContent || '', nextFontSize, cssFamily);
+    const { cssFamily, bold, italic } = decodeObjectColorAndFont(obj.color);
+    const measured = measureTextBox(obj.textContent || '', nextFontSize, cssFamily, bold, italic);
     const updated: WhiteboardObjectPayload = {
       ...obj,
       fontSize: nextFontSize,
@@ -2230,15 +2326,17 @@ export default function ZoomViewerWidget({
     const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
     const encodedColor =
       editingText.color || prevExisting?.color || encodeObjectColorAndFont(penColor, boardFont);
-    const { cssFamily } = decodeObjectColorAndFont(encodedColor);
-    const fontSize = prevExisting?.fontSize || Math.max(18, Math.min(40, penWidth * 4 + 14));
-    const { width, height } = measureTextBox(text, fontSize, cssFamily);
+    const { cssFamily, bold, italic } = decodeObjectColorAndFont(encodedColor);
+    const fontSize =
+      editingText.fontSize || prevExisting?.fontSize || Math.max(18, Math.min(40, penWidth * 4 + 14));
+    const { width, height } = measureTextBox(text, fontSize, cssFamily, bold, italic);
 
     const newObj: WhiteboardObjectPayload = prevExisting
       ? {
           ...prevExisting,
           textContent: text,
           color: encodedColor,
+          fontSize,
           x: Math.round(prevExisting.x + (prevExisting.width - width) / 2),
           y: Math.round(prevExisting.y + (prevExisting.height - height) / 2),
           width,
@@ -2531,53 +2629,132 @@ export default function ZoomViewerWidget({
                 </>
               )}
 
-              {selectedObject.kind === 'text' && (
+              {(selectedObject.kind === 'text' || selectedObject.kind === 'sticky') && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => adjustTextFontSize(selectedObject, -4)}
-                    className={`h-8 px-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
-                    title={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
-                    aria-label={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
+                  {/* Miro-style Font Selector */}
+                  <select
+                    value={selectedDecoded?.font || 'sans'}
+                    onChange={(e) =>
+                      updateObjectTextStyle(selectedObject, {
+                        font: e.target.value as BoardFontKey
+                      })
+                    }
+                    className="h-8 px-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-xs font-semibold text-slate-800 outline-none cursor-pointer"
+                    aria-label={t('Font family', 'نوع الخط', 'Police')}
                   >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => adjustTextFontSize(selectedObject, 4)}
-                    className={`h-8 px-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
-                    title={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
-                    aria-label={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
-                  >
-                    A+
-                  </button>
+                    {BOARD_FONTS.map((f) => (
+                      <option key={f.key} value={f.key} style={{ fontFamily: f.cssFamily }}>
+                        {getFontLabel(f)}
+                      </option>
+                    ))}
+                  </select>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                 </>
               )}
 
-              {(selectedObject.kind === 'text' || selectedObject.kind === 'sticky') && (
+              {selectedObject.kind === 'text' && (
                 <>
-                  <div className="flex items-center gap-0.5 px-0.5">
-                    {BOARD_FONTS.map((f) => {
-                      const active = (selectedDecoded?.font || 'alexandria') === f.key;
-                      return (
-                        <button
-                          key={f.key}
-                          type="button"
-                          onClick={() => changeObjectFont(selectedObject, f.key)}
-                          style={{ fontFamily: f.cssFamily }}
-                          className={`h-7 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center ${BTN_PRESS} ${
-                            active
-                              ? 'bg-[#2563EB] text-white shadow-sm'
-                              : 'text-slate-600 hover:bg-slate-100'
-                          }`}
-                          title={getFontLabel(f)}
-                          aria-label={getFontLabel(f)}
-                        >
-                          {getFontLabel(f)}
-                        </button>
-                      );
-                    })}
+                  {/* Miro-style Size Stepper */}
+                  <button
+                    type="button"
+                    onClick={() => adjustTextFontSize(selectedObject, -4)}
+                    className={`w-7 h-8 rounded-xl hover:bg-slate-100 text-slate-700 text-sm font-bold flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
+                    aria-label={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
+                  >
+                    −
+                  </button>
+                  <span className="min-w-[26px] text-center text-[11px] font-bold tabular-nums text-slate-700">
+                    {Math.round(selectedObject.fontSize || 22)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => adjustTextFontSize(selectedObject, 4)}
+                    className={`w-7 h-8 rounded-xl hover:bg-slate-100 text-slate-700 text-sm font-bold flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
+                    aria-label={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
+                  >
+                    +
+                  </button>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+
+                  {/* Bold / Italic / Align */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateObjectTextStyle(selectedObject, { bold: !selectedDecoded?.bold })
+                    }
+                    className={`w-7 h-8 rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                      selectedDecoded?.bold
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={t('Bold', 'عريض', 'Gras')}
+                    aria-label={t('Bold', 'عريض', 'Gras')}
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateObjectTextStyle(selectedObject, { italic: !selectedDecoded?.italic })
+                    }
+                    className={`w-7 h-8 rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                      selectedDecoded?.italic
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={t('Italic', 'مائل', 'Italique')}
+                    aria-label={t('Italic', 'مائل', 'Italique')}
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const order: BoardTextAlign[] = ['left', 'center', 'right'];
+                      const cur = selectedDecoded?.align || 'center';
+                      const next = order[(order.indexOf(cur) + 1) % order.length];
+                      updateObjectTextStyle(selectedObject, { align: next });
+                    }}
+                    className={`w-7 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Text alignment', 'محاذاة النص', 'Alignement')}
+                    aria-label={t('Text alignment', 'محاذاة النص', 'Alignement')}
+                  >
+                    {selectedDecoded?.align === 'left' ? (
+                      <AlignLeft className="w-3.5 h-3.5" />
+                    ) : selectedDecoded?.align === 'right' ? (
+                      <AlignRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <AlignCenter className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+
+                  {/* Quick Text Colors */}
+                  <div className="flex items-center gap-1 px-0.5">
+                    {['#091747', '#2563EB', '#DC2626', '#16A34A', '#D97706', '#7C3AED'].map(
+                      (hex) => {
+                        const active =
+                          (selectedDecoded?.color || '#091747').toUpperCase() ===
+                          hex.toUpperCase();
+                        return (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => updateObjectTextStyle(selectedObject, { color: hex })}
+                            className={`w-4 h-4 rounded-full border ${BTN_PRESS} ${
+                              active
+                                ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
+                                : 'border-slate-300/80'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                            title={t('Text color', 'لون النص', 'Couleur du texte')}
+                            aria-label={t('Text color', 'لون النص', 'Couleur du texte')}
+                          />
+                        );
+                      }
+                    )}
                   </div>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                 </>
@@ -2684,7 +2861,7 @@ export default function ZoomViewerWidget({
           </div>
         )}
 
-        {/* Inline Text / Sticky Note Editor Overlay */}
+        {/* Inline Text / Sticky Note Editor Overlay (Miro-style floating formatting bar) */}
         {canDraw && editingText && (
           <div
             style={{
@@ -2694,16 +2871,199 @@ export default function ZoomViewerWidget({
               backgroundColor: editingStickyPalette ? editingStickyPalette.bg : '#FFFFFF',
               borderColor: editingStickyPalette ? editingStickyPalette.border : '#2563EB'
             }}
-            className="z-30 border-2 rounded-2xl shadow-[0_12px_32px_rgba(9,23,71,0.14)] p-2.5 flex flex-col gap-2 max-w-[280px]"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="z-30 border-2 rounded-2xl shadow-[0_12px_32px_rgba(9,23,71,0.16)] p-2.5 flex flex-col gap-2 min-w-[260px] max-w-[360px]"
           >
+            {/* Miro-style Top Text Formatting Bar */}
+            <div className="flex flex-wrap items-center gap-1 pb-1.5 border-b border-slate-200/70">
+              <select
+                value={editingDecoded?.font || 'sans'}
+                onChange={(e) => {
+                  const nextFont = e.target.value as BoardFontKey;
+                  const baseColor =
+                    editingDecoded?.color ||
+                    (editingText.kind === 'sticky' ? stickyColor : penColor);
+                  setBoardFont(nextFont);
+                  setEditingText({
+                    ...editingText,
+                    color: encodeObjectColorAndFont(baseColor, {
+                      font: nextFont,
+                      bold: editingDecoded?.bold,
+                      italic: editingDecoded?.italic,
+                      align: editingDecoded?.align
+                    })
+                  });
+                  requestAnimationFrame(() => textEditorRef.current?.focus());
+                }}
+                className="h-7 px-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-800 outline-none cursor-pointer"
+                aria-label={t('Font family', 'نوع الخط', 'Police')}
+              >
+                {BOARD_FONTS.map((f) => (
+                  <option key={f.key} value={f.key} style={{ fontFamily: f.cssFamily }}>
+                    {getFontLabel(f)}
+                  </option>
+                ))}
+              </select>
+
+              {editingText.kind === 'text' && (
+                <>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setEditingText({
+                        ...editingText,
+                        fontSize: Math.max(12, (editingText.fontSize || 22) - 4)
+                      })
+                    }
+                    className={`w-6 h-7 rounded-lg hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Smaller text', 'تصغير النص', 'Réduire')}
+                  >
+                    −
+                  </button>
+                  <span className="min-w-[22px] text-center text-[11px] font-bold tabular-nums text-slate-700">
+                    {Math.round(editingText.fontSize || 22)}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() =>
+                      setEditingText({
+                        ...editingText,
+                        fontSize: Math.min(120, (editingText.fontSize || 22) + 4)
+                      })
+                    }
+                    className={`w-6 h-7 rounded-lg hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Larger text', 'تكبير النص', 'Agrandir')}
+                  >
+                    +
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const baseColor = editingDecoded?.color || penColor;
+                      setEditingText({
+                        ...editingText,
+                        color: encodeObjectColorAndFont(baseColor, {
+                          font: editingDecoded?.font || 'sans',
+                          bold: !editingDecoded?.bold,
+                          italic: editingDecoded?.italic,
+                          align: editingDecoded?.align
+                        })
+                      });
+                    }}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                      editingDecoded?.bold
+                        ? 'bg-[#2563EB] text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={t('Bold', 'عريض', 'Gras')}
+                  >
+                    <Bold className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const baseColor = editingDecoded?.color || penColor;
+                      setEditingText({
+                        ...editingText,
+                        color: encodeObjectColorAndFont(baseColor, {
+                          font: editingDecoded?.font || 'sans',
+                          bold: editingDecoded?.bold,
+                          italic: !editingDecoded?.italic,
+                          align: editingDecoded?.align
+                        })
+                      });
+                    }}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                      editingDecoded?.italic
+                        ? 'bg-[#2563EB] text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title={t('Italic', 'مائل', 'Italique')}
+                  >
+                    <Italic className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const order: BoardTextAlign[] = ['left', 'center', 'right'];
+                      const cur = editingDecoded?.align || 'center';
+                      const next = order[(order.indexOf(cur) + 1) % order.length];
+                      const baseColor = editingDecoded?.color || penColor;
+                      setEditingText({
+                        ...editingText,
+                        color: encodeObjectColorAndFont(baseColor, {
+                          font: editingDecoded?.font || 'sans',
+                          bold: editingDecoded?.bold,
+                          italic: editingDecoded?.italic,
+                          align: next
+                        })
+                      });
+                    }}
+                    className={`w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Alignment', 'محاذاة', 'Alignement')}
+                  >
+                    {editingDecoded?.align === 'left' ? (
+                      <AlignLeft className="w-3.5 h-3.5" />
+                    ) : editingDecoded?.align === 'right' ? (
+                      <AlignRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <AlignCenter className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-1 ms-auto">
+                    {['#091747', '#2563EB', '#DC2626', '#16A34A', '#D97706'].map((hex) => {
+                      const active =
+                        (editingDecoded?.color || '#091747').toUpperCase() === hex.toUpperCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() =>
+                            setEditingText({
+                              ...editingText,
+                              color: encodeObjectColorAndFont(hex, {
+                                font: editingDecoded?.font || 'sans',
+                                bold: editingDecoded?.bold,
+                                italic: editingDecoded?.italic,
+                                align: editingDecoded?.align
+                              })
+                            })
+                          }
+                          className={`w-4 h-4 rounded-full border ${BTN_PRESS} ${
+                            active
+                              ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
+                              : 'border-slate-300/80'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          title={t('Text color', 'لون النص', 'Couleur')}
+                        />
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
             <div className="flex items-start gap-2">
               <textarea
+                ref={textEditorRef}
                 autoFocus
                 dir="auto"
                 rows={editingText.kind === 'sticky' ? 4 : 2}
                 value={editingText.value}
                 onChange={(e) => setEditingText({ ...editingText, value: e.target.value })}
                 onKeyDown={(e) => {
+                  e.stopPropagation();
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     void handleCommitText();
@@ -2725,15 +3085,19 @@ export default function ZoomViewerWidget({
                   color: editingStickyPalette
                     ? editingStickyPalette.ink
                     : editingDecoded?.color || '#091747',
-                  fontFamily: editingDecoded?.cssFamily || BOARD_FONTS[0].cssFamily
+                  fontFamily: editingDecoded?.cssFamily || BOARD_FONTS[0].cssFamily,
+                  fontWeight: editingDecoded?.bold ? 700 : 500,
+                  fontStyle: editingDecoded?.italic ? 'italic' : 'normal',
+                  textAlign: editingDecoded?.align || 'center'
                 }}
-                className="w-48 text-sm font-semibold text-center bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
+                className="flex-1 min-w-[180px] text-sm bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
               />
               <div className="flex flex-col gap-1">
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void handleCommitText()}
-                  className={`w-9 h-9 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shadow-sm ${BTN_PRESS}`}
+                  className={`w-8 h-8 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shadow-sm ${BTN_PRESS}`}
                   title={t('Save', 'حفظ', 'Enregistrer')}
                   aria-label={t('Save', 'حفظ', 'Enregistrer')}
                 >
@@ -2741,46 +3105,15 @@ export default function ZoomViewerWidget({
                 </button>
                 <button
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setEditingText(null)}
-                  className={`w-9 h-9 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200/80 flex items-center justify-center ${BTN_PRESS}`}
+                  className={`w-8 h-8 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200/80 flex items-center justify-center ${BTN_PRESS}`}
                   title={t('Cancel', 'إلغاء', 'Annuler')}
                   aria-label={t('Cancel', 'إلغاء', 'Annuler')}
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-            {/* Inline Font Family Switcher */}
-            <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/70">
-              {BOARD_FONTS.map((f) => {
-                const active = (editingDecoded?.font || 'alexandria') === f.key;
-                return (
-                  <button
-                    key={f.key}
-                    type="button"
-                    onClick={() => {
-                      const baseColor =
-                        editingDecoded?.color ||
-                        (editingText.kind === 'sticky' ? stickyColor : penColor);
-                      setBoardFont(f.key);
-                      setEditingText({
-                        ...editingText,
-                        color: encodeObjectColorAndFont(baseColor, f.key)
-                      });
-                    }}
-                    style={{ fontFamily: f.cssFamily }}
-                    className={`flex-1 h-7 px-1.5 rounded-lg text-[11px] font-semibold truncate ${BTN_PRESS} ${
-                      active
-                        ? 'bg-[#2563EB] text-white shadow-sm'
-                        : 'bg-white/75 text-slate-700 hover:bg-white border border-slate-200/70'
-                    }`}
-                    title={getFontLabel(f)}
-                    aria-label={getFontLabel(f)}
-                  >
-                    {getFontLabel(f)}
-                  </button>
-                );
-              })}
             </div>
           </div>
         )}
