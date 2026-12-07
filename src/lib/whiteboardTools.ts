@@ -314,6 +314,249 @@ export function generateShapePoints(
   }
 }
 
+export function stabilizeStrokePoint(
+  prev: Point2D,
+  raw: Point2D,
+  factor = 0.45
+): Point2D {
+  const f = Math.max(0.05, Math.min(1, factor));
+  return {
+    x: prev.x + (raw.x - prev.x) * f,
+    y: prev.y + (raw.y - prev.y) * f
+  };
+}
+
+function pointDist(a: Point2D, b: Point2D): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function perpDistToSegment(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-9) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function rdpSimplify(pts: Point2D[], epsilon: number): Point2D[] {
+  const n = pts.length;
+  if (n <= 2) return pts.slice();
+
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+
+  const stack: Array<[number, number]> = [[0, n - 1]];
+  while (stack.length > 0) {
+    const [start, end] = stack.pop()!;
+    let maxDist = -1;
+    let maxIdx = -1;
+    const a = pts[start];
+    const b = pts[end];
+    for (let i = start + 1; i < end; i++) {
+      const d = perpDistToSegment(pts[i], a, b);
+      if (d > maxDist) {
+        maxDist = d;
+        maxIdx = i;
+      }
+    }
+    if (maxDist > epsilon && maxIdx !== -1) {
+      keep[maxIdx] = 1;
+      stack.push([start, maxIdx], [maxIdx, end]);
+    }
+  }
+
+  const out: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) out.push(pts[i]);
+  }
+  return out;
+}
+
+function chaikinSmooth(pts: Point2D[], passes = 2): Point2D[] {
+  if (pts.length <= 3) return pts.slice();
+  let cur = pts;
+  for (let pass = 0; pass < passes; pass++) {
+    if (pass > 0 && cur.length > 180) break;
+    const next: Point2D[] = [cur[0]];
+    for (let i = 0; i < cur.length - 1; i++) {
+      const a = cur[i];
+      const b = cur[i + 1];
+      next.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y });
+      next.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y });
+    }
+    next.push(cur[cur.length - 1]);
+    cur = next;
+  }
+  return cur;
+}
+
+function cornerCosine(prev: Point2D, corner: Point2D, next: Point2D): number {
+  const ax = corner.x - prev.x;
+  const ay = corner.y - prev.y;
+  const bx = next.x - corner.x;
+  const by = next.y - corner.y;
+  const la = Math.hypot(ax, ay);
+  const lb = Math.hypot(bx, by);
+  if (la < 1e-6 || lb < 1e-6) return 1;
+  return (ax * bx + ay * by) / (la * lb);
+}
+
+export function beautifyStrokePoints(
+  points: Point2D[],
+  options?: { enableShapeSnap?: boolean; zoom?: number }
+): Point2D[] {
+  if (!points || points.length <= 2) return points ? points.slice() : [];
+
+  const zoom = Math.max(0.5, options?.zoom ?? 1);
+  const enableShapeSnap = options?.enableShapeSnap !== false;
+
+  // Step 1: Ramer-Douglas-Peucker simplification removes micro-jitter & redundant points
+  const simplified = rdpSimplify(points, 1.1 / zoom);
+
+  // Step 2: High-confidence geometric shape auto-snap
+  if (enableShapeSnap && simplified.length >= 2) {
+    const first = simplified[0];
+    const last = simplified[simplified.length - 1];
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let pathLen = 0;
+
+    for (let i = 0; i < simplified.length; i++) {
+      const p = simplified[i];
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+      if (i > 0) pathLen += pointDist(simplified[i - 1], p);
+    }
+
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const maxDim = Math.max(w, h);
+    const chord = pointDist(first, last);
+
+    // 2a. Straight line snap (with ±5° horizontal/vertical alignment)
+    if (pathLen >= 48 && chord / pathLen >= 0.94) {
+      let maxPerp = 0;
+      for (let i = 1; i < simplified.length - 1; i++) {
+        const d = perpDistToSegment(simplified[i], first, last);
+        if (d > maxPerp) maxPerp = d;
+      }
+      if (maxPerp <= Math.max(6, chord * 0.045)) {
+        const angle = Math.atan2(last.y - first.y, last.x - first.x);
+        const snapSin = Math.sin((5 * Math.PI) / 180);
+        let start = first;
+        let end = last;
+        if (Math.abs(Math.sin(angle)) <= snapSin) {
+          const midY = (first.y + last.y) / 2;
+          start = { x: first.x, y: midY };
+          end = { x: last.x, y: midY };
+        } else if (Math.abs(Math.cos(angle)) <= snapSin) {
+          const midX = (first.x + last.x) / 2;
+          start = { x: midX, y: first.y };
+          end = { x: midX, y: last.y };
+        }
+        return generateShapePoints('line', start, end);
+      }
+    }
+
+    // 2b. Closed shape snaps (circle/ellipse, rectangle, triangle)
+    if (
+      maxDim >= 48 &&
+      w >= 12 &&
+      h >= 12 &&
+      chord <= Math.max(26, maxDim * 0.28) &&
+      pathLen >= 2 * (w + h) * 0.62
+    ) {
+      // Circle / Ellipse check via normalized radial consistency
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const rx = w / 2;
+      const ry = h / 2;
+      let sumErr = 0;
+      let maxErr = 0;
+      for (const p of simplified) {
+        const normR = Math.hypot((p.x - cx) / rx, (p.y - cy) / ry);
+        const err = Math.abs(normR - 1);
+        sumErr += err;
+        if (err > maxErr) maxErr = err;
+      }
+      const meanErr = sumErr / simplified.length;
+      if (meanErr < 0.14 && maxErr < 0.3) {
+        if (Math.abs(w - h) / maxDim < 0.14) {
+          const r = (rx + ry) / 2;
+          return generateShapePoints(
+            'ellipse',
+            { x: cx - r, y: cy - r },
+            { x: cx + r, y: cy + r }
+          );
+        }
+        return generateShapePoints(
+          'ellipse',
+          { x: minX, y: minY },
+          { x: maxX, y: maxY }
+        );
+      }
+
+      // Rectangle / Triangle check via coarse closed-polygon RDP
+      const closedInput = [...simplified.slice(0, -1), first];
+      let poly = rdpSimplify(closedInput, Math.max(12, maxDim * 0.09));
+
+      // Drop redundant seam vertex if the stroke started/ended mid-edge
+      if (poly.length >= 5) {
+        const seamCos = cornerCosine(poly[poly.length - 2], poly[0], poly[1]);
+        if (seamCos > 0.88) {
+          poly = [...poly.slice(1, -1), poly[1]];
+        }
+      }
+
+      if (poly.length === 5 && Math.min(w, h) / maxDim >= 0.15) {
+        const corners = poly.slice(0, 4);
+        let allPerp = true;
+        for (let i = 0; i < 4; i++) {
+          const prev = corners[(i + 3) % 4];
+          const curr = corners[i];
+          const next = corners[(i + 1) % 4];
+          if (Math.abs(cornerCosine(prev, curr, next)) > 0.38) {
+            allPerp = false;
+            break;
+          }
+        }
+        if (allPerp) {
+          return generateShapePoints(
+            'rect',
+            { x: minX, y: minY },
+            { x: maxX, y: maxY }
+          );
+        }
+      }
+
+      if (poly.length === 4) {
+        const [a, b, c] = poly;
+        const minEdge = maxDim * 0.2;
+        if (
+          pointDist(a, b) >= minEdge &&
+          pointDist(b, c) >= minEdge &&
+          pointDist(c, a) >= minEdge &&
+          cornerCosine(c, a, b) < 0.85 &&
+          cornerCosine(a, b, c) < 0.85 &&
+          cornerCosine(b, c, a) < 0.85
+        ) {
+          return buildCrispPolyline([a, b, c, a]);
+        }
+      }
+    }
+  }
+
+  // Step 3: Calligraphic ink smoothing (preserves exact endpoints & tiny 2-3pt dots)
+  return chaikinSmooth(simplified, 2);
+}
+
 export function drawStudyBackground(
   ctx: CanvasRenderingContext2D,
   bg: StudyBackground,

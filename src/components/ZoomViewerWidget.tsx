@@ -41,7 +41,8 @@ import {
   MoveUpRight,
   Square,
   Circle,
-  Triangle
+  Triangle,
+  Sparkles
 } from 'lucide-react';
 import {
   compressAndUploadWhiteboardImage,
@@ -63,6 +64,8 @@ import {
   encodeObjectColorAndFont,
   decodeObjectColorAndFont,
   generateShapePoints,
+  stabilizeStrokePoint,
+  beautifyStrokePoints,
   drawStudyBackground,
   drawStickyNoteObject,
   drawLaserPointer,
@@ -298,6 +301,7 @@ export default function ZoomViewerWidget({
   const [penColor, setPenColor] = useState('#091747');
   const [penWidth, setPenWidth] = useState(4);
   const [penStyle, setPenStyle] = useState<PenStyle>('smooth');
+  const [smartDraw, setSmartDraw] = useState(true);
   const [boardFont, setBoardFont] = useState<BoardFontKey>('alexandria');
   const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0]);
   const [highlighterWidth, setHighlighterWidth] = useState(20);
@@ -1568,14 +1572,16 @@ export default function ZoomViewerWidget({
       typeof nativeEvt.getCoalescedEvents === 'function'
         ? nativeEvt.getCoalescedEvents()
         : [nativeEvt];
-    const pts = activeStrokeRef.current.points;
+    const stroke = activeStrokeRef.current;
+    const shouldStabilize = stroke.mode === 'draw' && !isHighlighterColor(stroke.color);
+    const pts = stroke.points;
     let added = false;
     const minDist = 1.5 / Math.max(0.4, cameraRef.current.zoom);
     for (const ev of coalesced) {
-      const pt = screenToWorld(ev.clientX, ev.clientY);
+      const worldPt = screenToWorld(ev.clientX, ev.clientY);
       const last = pts[pts.length - 1];
-      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= minDist) {
-        pts.push(pt);
+      if (!last || Math.hypot(worldPt.x - last.x, worldPt.y - last.y) >= minDist) {
+        pts.push(last && shouldStabilize ? stabilizeStrokePoint(last, worldPt, 0.55) : worldPt);
         added = true;
       }
     }
@@ -1667,15 +1673,26 @@ export default function ZoomViewerWidget({
       return;
     }
 
-    const nextStrokes = [...strokesRef.current, finished];
+    const finalStroke: WhiteboardStrokePayload =
+      finished.mode === 'draw' && !isHighlighterColor(finished.color)
+        ? {
+            ...finished,
+            points: beautifyStrokePoints(finished.points, {
+              enableShapeSnap: smartDraw,
+              zoom: cameraRef.current.zoom
+            })
+          }
+        : finished;
+
+    const nextStrokes = [...strokesRef.current, finalStroke];
     strokesRef.current = nextStrokes;
     redoStackRef.current = [];
     setStrokes(nextStrokes);
     setRedoStack([]);
-    Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finished })).then((ok) => {
+    Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finalStroke })).then((ok) => {
       if (ok === false) {
         setStrokes((prev) => {
-          const rolled = prev.filter((s) => s.id !== finished.id);
+          const rolled = prev.filter((s) => s.id !== finalStroke.id);
           strokesRef.current = rolled;
           return rolled;
         });
@@ -2864,41 +2881,67 @@ export default function ZoomViewerWidget({
               className={`${PILL_CHROME} px-3 py-2.5 flex flex-col items-center gap-2.5 max-w-[min(356px,calc(100vw-24px))]`}
             >
               {tool !== 'erase' && tool !== 'highlight' && (
-                <div className="w-full flex items-center gap-1 justify-center flex-wrap pb-2 border-b border-slate-200/80">
-                  {penStyleOptions.map((opt) => {
-                    const active = penStyle === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setPenStyle(opt.id);
-                          setTool('draw');
-                        }}
-                        className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
-                          active
-                            ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                        title={opt.label}
-                        aria-label={opt.label}
-                      >
-                        <span
-                          className="inline-block w-4 h-0.5 rounded-full"
-                          style={{
-                            borderTop:
-                              opt.id === 'dashed'
-                                ? `2px dashed ${active ? '#FFFFFF' : penColor}`
-                                : opt.id === 'calligraphy'
-                                ? `3px solid ${active ? '#FFFFFF' : penColor}`
-                                : `2px solid ${active ? '#FFFFFF' : penColor}`,
-                            opacity: opt.id === 'pencil' ? 0.65 : 1
+                <div className="w-full flex flex-col items-center gap-2 pb-2 border-b border-slate-200/80">
+                  <div className="w-full flex items-center gap-1 justify-center flex-wrap">
+                    {penStyleOptions.map((opt) => {
+                      const active = penStyle === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setPenStyle(opt.id);
+                            setTool('draw');
                           }}
-                        />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
+                          className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
+                            active
+                              ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                          title={opt.label}
+                          aria-label={opt.label}
+                        >
+                          <span
+                            className="inline-block w-4 h-0.5 rounded-full"
+                            style={{
+                              borderTop:
+                                opt.id === 'dashed'
+                                  ? `2px dashed ${active ? '#FFFFFF' : penColor}`
+                                  : opt.id === 'calligraphy'
+                                  ? `3px solid ${active ? '#FFFFFF' : penColor}`
+                                  : `2px solid ${active ? '#FFFFFF' : penColor}`,
+                              opacity: opt.id === 'pencil' ? 0.65 : 1
+                            }}
+                          />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSmartDraw((prev) => !prev)}
+                    aria-pressed={smartDraw}
+                    className={`w-full h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 border ${BTN_PRESS} ${
+                      smartDraw
+                        ? 'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/30'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t('Smart Draw', 'تحسين تلقائي للخط', 'Dessin intelligent')}</span>
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide ${
+                        smartDraw
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {smartDraw ? t('ON', 'مفعّل', 'ON') : t('OFF', 'متوقف', 'OFF')}
+                    </span>
+                  </button>
                 </div>
               )}
               <div className="flex items-center gap-2.5 flex-wrap justify-center">
