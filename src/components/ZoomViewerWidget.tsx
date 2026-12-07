@@ -263,6 +263,18 @@ function drawSmoothStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrok
       return;
     }
 
+    if (decoded.style === 'filled') {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
     traceSmoothPath(ctx, pts);
     ctx.stroke();
   } finally {
@@ -1516,12 +1528,13 @@ export default function ZoomViewerWidget({
 
     if (tool === 'shape') {
       setSelectedObjectId(null);
+      setSelectedStrokeId(null);
       activePointerIdRef.current = e.pointerId;
       shapeStartWorldRef.current = worldPt;
       previewShapeRef.current = {
         id: 'preview-shape',
         mode: 'draw',
-        color: penColor,
+        color: shapeKind === 'filled-rect' ? encodeStrokeColor(penColor, 'filled') : penColor,
         width: penWidth,
         points: [worldPt],
         senderId: currentUserId
@@ -1941,25 +1954,50 @@ export default function ZoomViewerWidget({
   const startStrokeResizeDrag = (
     e: React.PointerEvent,
     stroke: WhiteboardStrokePayload,
-    bounds: { x: number; y: number; width: number; height: number }
+    bounds: { x: number; y: number; width: number; height: number },
+    handle: 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se' = 'se'
   ) => {
     if (!canDraw) return;
     e.stopPropagation();
     e.preventDefault();
     const startPt = screenToWorld(e.clientX, e.clientY);
     const origPoints = stroke.points.map((p) => ({ x: p.x, y: p.y }));
-    const origW = Math.max(24, bounds.width);
-    const origH = Math.max(24, bounds.height);
+    const origW = Math.max(20, bounds.width);
+    const origH = Math.max(20, bounds.height);
+    const origRight = bounds.x + origW;
+    const origBottom = bounds.y + origH;
+
+    const resizeLeft = handle === 'w' || handle === 'nw' || handle === 'sw';
+    const resizeRight = handle === 'e' || handle === 'ne' || handle === 'se';
+    const resizeTop = handle === 'n' || handle === 'nw' || handle === 'ne';
+    const resizeBottom = handle === 's' || handle === 'sw' || handle === 'se';
+
+    const anchorX = resizeLeft ? origRight : bounds.x;
+    const anchorY = resizeTop ? origBottom : bounds.y;
 
     const onMove = (ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       const current = strokesRef.current.find((s) => s.id === stroke.id);
       if (!current) return;
-      const scaleX = Math.max(0.2, (origW + (cur.x - startPt.x)) / origW);
-      const scaleY = Math.max(0.2, (origH + (cur.y - startPt.y)) / origH);
+      const dx = cur.x - startPt.x;
+      const dy = cur.y - startPt.y;
+
+      let scaleX = 1;
+      let scaleY = 1;
+      if (resizeRight) {
+        scaleX = Math.max(0.15, (origW + dx) / origW);
+      } else if (resizeLeft) {
+        scaleX = Math.max(0.15, (origW - dx) / origW);
+      }
+      if (resizeBottom) {
+        scaleY = Math.max(0.15, (origH + dy) / origH);
+      } else if (resizeTop) {
+        scaleY = Math.max(0.15, (origH - dy) / origH);
+      }
+
       const updated: WhiteboardStrokePayload = {
         ...current,
-        points: transformStrokePoints(origPoints, 0, 0, scaleX, scaleY, bounds.x, bounds.y)
+        points: transformStrokePoints(origPoints, 0, 0, scaleX, scaleY, anchorX, anchorY)
       };
       const nextStrokes = strokesRef.current.map((s) => (s.id === stroke.id ? updated : s));
       strokesRef.current = nextStrokes;
@@ -2342,6 +2380,11 @@ export default function ZoomViewerWidget({
       icon: <Square className="w-4 h-4" />
     },
     {
+      kind: 'filled-rect',
+      label: t('Filled Square', 'مربع مملوء', 'Carré plein'),
+      icon: <Square className="w-4 h-4 fill-current" />
+    },
+    {
       kind: 'ellipse',
       label: t('Circle / Ellipse', 'دائرة / بيضاوي', 'Ellipse'),
       icon: <Circle className="w-4 h-4" />
@@ -2615,15 +2658,29 @@ export default function ZoomViewerWidget({
               </button>
             </div>
 
-            {/* Bottom-Right Resize Handle */}
-            <div
-              onPointerDown={(e) =>
-                startStrokeResizeDrag(e, selectedStroke, selectedStrokeBounds)
-              }
-              className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
-              title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
-              aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
-            />
+            {/* 8 Free Resize Handles (4 corners + 4 edges for independent width & height) */}
+            {(
+              [
+                { id: 'nw', cls: '-top-2 -left-2 w-4 h-4 rounded-full cursor-nwse-resize' },
+                { id: 'ne', cls: '-top-2 -right-2 w-4 h-4 rounded-full cursor-nesw-resize' },
+                { id: 'sw', cls: '-bottom-2 -left-2 w-4 h-4 rounded-full cursor-nesw-resize' },
+                { id: 'se', cls: '-bottom-2.5 -right-2.5 w-5 h-5 rounded-full cursor-nwse-resize' },
+                { id: 'n', cls: '-top-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
+                { id: 's', cls: '-bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
+                { id: 'w', cls: 'top-1/2 -left-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' },
+                { id: 'e', cls: 'top-1/2 -right-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' }
+              ] as const
+            ).map((h) => (
+              <div
+                key={h.id}
+                onPointerDown={(e) =>
+                  startStrokeResizeDrag(e, selectedStroke, selectedStrokeBounds, h.id)
+                }
+                className={`pointer-events-auto absolute ${h.cls} bg-[#2563EB] border-2 border-white shadow-md`}
+                title={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
+                aria-label={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
+              />
+            ))}
           </div>
         )}
 
