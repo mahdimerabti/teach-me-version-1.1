@@ -6,7 +6,8 @@
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'filled-rect' | 'ellipse' | 'triangle';
 export type StudyBackground = 'plain' | 'dots' | 'grid' | 'lined';
 export type PenStyle = 'smooth' | 'calligraphy' | 'pencil' | 'dashed' | 'filled';
-export type BoardFontKey = 'alexandria' | 'sans' | 'serif' | 'mono';
+export type BoardFontKey = 'sans' | 'alexandria' | 'serif' | 'mono' | 'hand';
+export type BoardTextAlign = 'left' | 'center' | 'right';
 
 export const BOARD_FONTS: Array<{
   key: BoardFontKey;
@@ -16,32 +17,39 @@ export const BOARD_FONTS: Array<{
   cssFamily: string;
 }> = [
   {
-    key: 'alexandria',
-    label: 'Alexandria',
-    labelAr: 'الإسكندرية',
-    labelFr: 'Alexandria',
-    cssFamily: 'Alexandria, sans-serif'
-  },
-  {
     key: 'sans',
     label: 'Sans',
-    labelAr: 'حديث',
+    labelAr: 'Sans',
     labelFr: 'Sans',
-    cssFamily: 'Inter, system-ui, sans-serif'
+    cssFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Alexandria, sans-serif'
+  },
+  {
+    key: 'alexandria',
+    label: 'Alexandria',
+    labelAr: 'Alexandria',
+    labelFr: 'Alexandria',
+    cssFamily: 'Alexandria, Inter, system-ui, sans-serif'
   },
   {
     key: 'serif',
     label: 'Serif',
-    labelAr: 'كلاسيكي',
+    labelAr: 'Serif',
     labelFr: 'Serif',
     cssFamily: 'Georgia, "Times New Roman", serif'
   },
   {
     key: 'mono',
     label: 'Mono',
-    labelAr: 'أحادي',
+    labelAr: 'Mono',
     labelFr: 'Mono',
-    cssFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace'
+    cssFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+  },
+  {
+    key: 'hand',
+    label: 'Marker',
+    labelAr: 'يدوي',
+    labelFr: 'Manuscrit',
+    cssFamily: '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive, sans-serif'
   }
 ];
 
@@ -68,31 +76,87 @@ export function decodeStrokeColor(raw: string): { color: string; style: PenStyle
   return { color: raw, style: 'smooth' };
 }
 
-export function encodeObjectColorAndFont(color: string, font: BoardFontKey): string {
-  const base = decodeObjectColorAndFont(color).color;
-  if (font === 'alexandria') return base;
-  return `${base}|font:${font}`;
+export interface ObjectTextStyleOptions {
+  font?: BoardFontKey;
+  bold?: boolean;
+  italic?: boolean;
+  align?: BoardTextAlign;
+}
+
+export function encodeObjectColorAndFont(
+  color: string,
+  fontOrOpts: BoardFontKey | ObjectTextStyleOptions
+): string {
+  const prev = decodeObjectColorAndFont(color);
+  const base = prev.color || '#091747';
+  const opts: ObjectTextStyleOptions =
+    typeof fontOrOpts === 'string'
+      ? { font: fontOrOpts, bold: prev.bold, italic: prev.italic, align: prev.align }
+      : {
+          font: fontOrOpts.font ?? prev.font,
+          bold: fontOrOpts.bold ?? prev.bold,
+          italic: fontOrOpts.italic ?? prev.italic,
+          align: fontOrOpts.align ?? prev.align
+        };
+
+  const parts: string[] = [base];
+  if (opts.font && opts.font !== 'sans') parts.push(`font:${opts.font}`);
+  if (opts.bold) parts.push('b');
+  if (opts.italic) parts.push('i');
+  if (opts.align && opts.align !== 'center') parts.push(`a:${opts.align}`);
+  return parts.join('|');
 }
 
 export function decodeObjectColorAndFont(raw?: string | null): {
   color: string;
   font: BoardFontKey;
   cssFamily: string;
+  bold: boolean;
+  italic: boolean;
+  align: BoardTextAlign;
 } {
   const defaultFamily = BOARD_FONTS[0].cssFamily;
   if (!raw) {
-    return { color: '', font: 'alexandria', cssFamily: defaultFamily };
+    return {
+      color: '',
+      font: 'sans',
+      cssFamily: defaultFamily,
+      bold: false,
+      italic: false,
+      align: 'center'
+    };
   }
-  const marker = '|font:';
-  const idx = raw.lastIndexOf(marker);
-  if (idx >= 0) {
-    const candidate = raw.slice(idx + marker.length).trim() as BoardFontKey;
-    const cssFamily = BOARD_FONT_MAP.get(candidate);
-    if (cssFamily) {
-      return { color: raw.slice(0, idx), font: candidate, cssFamily };
+
+  const tokens = raw.split('|');
+  const color = tokens[0] || '';
+  let font: BoardFontKey = 'sans';
+  let bold = false;
+  let italic = false;
+  let align: BoardTextAlign = 'center';
+
+  for (let i = 1; i < tokens.length; i++) {
+    const tok = tokens[i].trim();
+    if (tok.startsWith('font:')) {
+      const candidate = tok.slice(5) as BoardFontKey;
+      if (BOARD_FONT_MAP.has(candidate)) font = candidate;
+    } else if (tok === 'b') {
+      bold = true;
+    } else if (tok === 'i') {
+      italic = true;
+    } else if (tok.startsWith('a:')) {
+      const a = tok.slice(2) as BoardTextAlign;
+      if (a === 'left' || a === 'center' || a === 'right') align = a;
     }
   }
-  return { color: raw, font: 'alexandria', cssFamily: defaultFamily };
+
+  return {
+    color,
+    font,
+    cssFamily: BOARD_FONT_MAP.get(font) || defaultFamily,
+    bold,
+    italic,
+    align
+  };
 }
 
 export interface Point2D {
