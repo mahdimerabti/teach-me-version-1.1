@@ -33,7 +33,7 @@ public class MainActivity extends BridgeActivity {
     private static final String CLEAN_CHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36";
 
-    private PermissionRequest pendingWebPermissionRequest;
+    private final List<PermissionRequest> pendingWebPermissionRequests = new ArrayList<>();
     private int lastSafeTopDp = 0;
     private int lastSafeBottomDp = 0;
     private int lastSafeLeftDp = 0;
@@ -235,6 +235,7 @@ public class MainActivity extends BridgeActivity {
         String h = host.toLowerCase();
         return h.equals("teachmelearn.netlify.app")
                 || h.equals("teach-me-app-one.vercel.app")
+                || h.equals("teach-me-web.vercel.app")
                 || h.equals("meet.jit.si")
                 || h.endsWith(".jit.si")
                 || h.equals("localhost");
@@ -265,12 +266,18 @@ public class MainActivity extends BridgeActivity {
         if (missingPermissions.isEmpty()) {
             grantAuthorizedWebResources(request);
         } else {
-            this.pendingWebPermissionRequest = request;
-            ActivityCompat.requestPermissions(
-                    this,
-                    missingPermissions.toArray(new String[0]),
-                    WEBRTC_PERMISSION_REQUEST_CODE
-            );
+            boolean shouldRequest;
+            synchronized (pendingWebPermissionRequests) {
+                pendingWebPermissionRequests.add(request);
+                shouldRequest = pendingWebPermissionRequests.size() == 1;
+            }
+            if (shouldRequest) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        missingPermissions.toArray(new String[0]),
+                        WEBRTC_PERMISSION_REQUEST_CODE
+                );
+            }
         }
     }
 
@@ -300,10 +307,20 @@ public class MainActivity extends BridgeActivity {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (requestCode == WEBRTC_PERMISSION_REQUEST_CODE && this.pendingWebPermissionRequest != null) {
-            final PermissionRequest req = this.pendingWebPermissionRequest;
-            this.pendingWebPermissionRequest = null;
-            grantAuthorizedWebResources(req);
+        if (requestCode == WEBRTC_PERMISSION_REQUEST_CODE) {
+            List<PermissionRequest> drained;
+            synchronized (pendingWebPermissionRequests) {
+                if (pendingWebPermissionRequests.isEmpty()) {
+                    return;
+                }
+                drained = new ArrayList<>(pendingWebPermissionRequests);
+                pendingWebPermissionRequests.clear();
+            }
+            for (PermissionRequest req : drained) {
+                if (req != null) {
+                    grantAuthorizedWebResources(req);
+                }
+            }
         }
     }
 }

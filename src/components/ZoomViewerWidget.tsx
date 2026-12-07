@@ -27,6 +27,7 @@ import {
   Check,
   X
 } from 'lucide-react';
+import * as meetingService from '../lib/meetingService';
 import {
   compressAndUploadWhiteboardImage,
   getWhiteboardMediaSignedUrl,
@@ -47,6 +48,10 @@ interface Props {
   isTutor?: boolean;
   onBroadcastEvent?: (event: WhiteboardSyncEvent) => Promise<boolean> | void;
   incomingSyncEvent?: WhiteboardSyncEvent | null;
+  incomingEvent?: WhiteboardSyncEvent | null;
+  initialStrokes?: WhiteboardStrokePayload[];
+  initialObjects?: WhiteboardObjectPayload[];
+  registerSyncHandler?: (handler: (ev: WhiteboardSyncEvent) => void) => () => void;
   onCanvasStreamReady?: (stream: MediaStream | null) => void;
   isStreamingCanvas?: boolean;
   onToggleStreamCanvas?: () => void;
@@ -129,6 +134,10 @@ export default function ZoomViewerWidget({
   isTutor = false,
   onBroadcastEvent,
   incomingSyncEvent,
+  incomingEvent,
+  initialStrokes,
+  initialObjects,
+  registerSyncHandler,
   onCanvasStreamReady,
   isStreamingCanvas = false,
   onToggleStreamCanvas
@@ -162,9 +171,9 @@ export default function ZoomViewerWidget({
   }, [camera]);
 
   // Board content state
-  const [strokes, setStrokes] = useState<WhiteboardStrokePayload[]>([]);
+  const [strokes, setStrokes] = useState<WhiteboardStrokePayload[]>(() => initialStrokes ?? []);
   const [redoStack, setRedoStack] = useState<WhiteboardStrokePayload[]>([]);
-  const [objects, setObjects] = useState<WhiteboardObjectPayload[]>([]);
+  const [objects, setObjects] = useState<WhiteboardObjectPayload[]>(() => initialObjects ?? []);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<{
     id?: string;
@@ -173,8 +182,11 @@ export default function ZoomViewerWidget({
     value: string;
   } | null>(null);
 
-  const strokesRef = useRef<WhiteboardStrokePayload[]>([]);
-  const objectsRef = useRef<WhiteboardObjectPayload[]>([]);
+  const strokesRef = useRef<WhiteboardStrokePayload[]>(strokes);
+  const redoStackRef = useRef<WhiteboardStrokePayload[]>(redoStack);
+  const objectsRef = useRef<WhiteboardObjectPayload[]>(objects);
+  const isMountedRef = useRef(true);
+  const retriedStoragePathsRef = useRef<Set<string>>(new Set());
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const activeStrokeRef = useRef<WhiteboardStrokePayload | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -225,15 +237,44 @@ export default function ZoomViewerWidget({
   >(null);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     strokesRef.current = strokes;
   }, [strokes]);
+
+  useEffect(() => {
+    redoStackRef.current = redoStack;
+  }, [redoStack]);
 
   useEffect(() => {
     objectsRef.current = objects;
   }, [objects]);
 
-  // Switch to hand tool if drawing permission is revoked
   useEffect(() => {
+    if (initialStrokes && initialStrokes.length > 0 && strokesRef.current.length === 0) {
+      strokesRef.current = initialStrokes;
+      setStrokes(initialStrokes);
+    }
+  }, [initialStrokes]);
+
+  useEffect(() => {
+    if (initialObjects && initialObjects.length > 0 && objectsRef.current.length === 0) {
+      objectsRef.current = initialObjects;
+      setObjects(initialObjects);
+    }
+  }, [initialObjects]);
+
+  // Switch to hand tool if drawing permission is revoked, and auto-switch to draw when granted
+  const prevCanDrawRef = useRef(canDraw);
+  useEffect(() => {
+    const wasCanDraw = prevCanDrawRef.current;
+    prevCanDrawRef.current = canDraw;
+
     if (!canDraw) {
       if (activeStrokeRef.current) {
         activeStrokeRef.current = null;
@@ -243,8 +284,8 @@ export default function ZoomViewerWidget({
       setEditingText(null);
       setOpenPopover('none');
       setTool('hand');
-    } else if (tool === 'hand' && isTutor) {
-      setTool('draw');
+    } else if ((!wasCanDraw && !isTutor) || isTutor) {
+      setTool((cur) => (cur === 'hand' ? 'draw' : cur));
     }
   }, [canDraw, isTutor]);
 
@@ -379,33 +420,57 @@ export default function ZoomViewerWidget({
     });
   }, [redrawCanvas]);
 
-  // Preload image elements whenever objects change
+  // Preload image elements whenever objects change (never cancelled by unrelated objects updates)
   useEffect(() => {
-    let active = true;
     objects.forEach((obj) => {
       if (obj.kind !== 'image') return;
       if (obj.signedUrl) {
-        if (!imageCacheRef.current.has(obj.signedUrl)) {
+        const signedUrl = obj.signedUrl;
+        if (!imageCacheRef.current.has(signedUrl)) {
           const img = new Image();
           img.crossOrigin = 'anonymous';
           img.onload = () => {
-            if (active) scheduleRedraw();
+            if (isMountedRef.current) scheduleRedraw();
           };
-          img.src = obj.signedUrl;
-          imageCacheRef.current.set(obj.signedUrl, img);
+          img.onerror = () => {
+            imageCacheRef.current.delete(signedUrl);
+            const storagePath = obj.storagePath;
+            if (!storagePath || retriedStoragePathsRef.current.has(storagePath)) return;
+            retriedStoragePathsRef.current.add(storagePath);
+            const invalidate = (
+              meetingService as { invalidateWhiteboardMediaSignedUrl?: (path: string) => void }
+            ).invalidateWhiteboardMediaSignedUrl;
+            invalidate?.(storagePath);
+            getWhiteboardMediaSignedUrl(storagePath).then((freshUrl) => {
+              if (!isMountedRef.current || !freshUrl || freshUrl === signedUrl) return;
+              setObjects((prev) => {
+                const next = prev.map((item) =>
+                  item.id === obj.id || (item.storagePath && item.storagePath === storagePath)
+                    ? { ...item, signedUrl: freshUrl }
+                    : item
+                );
+                objectsRef.current = next;
+                return next;
+              });
+            });
+          };
+          img.src = signedUrl;
+          imageCacheRef.current.set(signedUrl, img);
         }
       } else if (obj.storagePath) {
-        getWhiteboardMediaSignedUrl(obj.storagePath).then((url) => {
-          if (!active || !url) return;
-          setObjects((prev) =>
-            prev.map((item) => (item.id === obj.id ? { ...item, signedUrl: url } : item))
-          );
+        const storagePath = obj.storagePath;
+        getWhiteboardMediaSignedUrl(storagePath).then((url) => {
+          if (!isMountedRef.current || !url) return;
+          setObjects((prev) => {
+            const next = prev.map((item) =>
+              item.id === obj.id ? { ...item, signedUrl: url } : item
+            );
+            objectsRef.current = next;
+            return next;
+          });
         });
       }
     });
-    return () => {
-      active = false;
-    };
   }, [objects, scheduleRedraw]);
 
   // ResizeObserver keeps infinite canvas sharp on phone rotation / window resize
@@ -437,80 +502,175 @@ export default function ZoomViewerWidget({
     }
   }, [onCanvasStreamReady]);
 
-  // Apply incoming realtime whiteboard events
-  useEffect(() => {
-    if (!incomingSyncEvent) return;
-
-    if (incomingSyncEvent.type === 'sync-history') {
-      setStrokes(incomingSyncEvent.strokes);
+  // Apply incoming realtime whiteboard events losslessly
+  const applySyncEvent = useCallback((ev: WhiteboardSyncEvent) => {
+    if (ev.type === 'sync-history') {
+      strokesRef.current = ev.strokes;
+      redoStackRef.current = [];
+      setStrokes(ev.strokes);
       setRedoStack([]);
-    } else if (incomingSyncEvent.type === 'sync-objects') {
-      setObjects(incomingSyncEvent.objects);
-    } else if (incomingSyncEvent.type === 'stroke') {
-      const incoming = incomingSyncEvent.stroke;
-      setStrokes((prev) => (prev.some((s) => s.id === incoming.id) ? prev : [...prev, incoming]));
-    } else if (incomingSyncEvent.type === 'object-upsert') {
-      const inc = incomingSyncEvent.object;
+    } else if (ev.type === 'sync-objects') {
       setObjects((prev) => {
-        const exists = prev.some((o) => o.id === inc.id);
-        if (!exists) return [...prev, inc];
-        return prev.map((o) =>
-          o.id === inc.id ? { ...o, ...inc, signedUrl: inc.signedUrl || o.signedUrl } : o
-        );
+        const prevById = new Map(prev.map((o) => [o.id, o]));
+        const next = ev.objects.map((inc) => {
+          const existing = prevById.get(inc.id);
+          if (
+            existing &&
+            existing.storagePath &&
+            existing.storagePath === inc.storagePath &&
+            existing.signedUrl
+          ) {
+            return { ...inc, signedUrl: existing.signedUrl };
+          }
+          return inc;
+        });
+        objectsRef.current = next;
+        return next;
       });
-    } else if (incomingSyncEvent.type === 'object-delete') {
-      setObjects((prev) => prev.filter((o) => o.id !== incomingSyncEvent.objectId));
-      setSelectedObjectId((cur) => (cur === incomingSyncEvent.objectId ? null : cur));
-    } else if (incomingSyncEvent.type === 'undo') {
-      const targetId = incomingSyncEvent.strokeId;
+    } else if (ev.type === 'stroke') {
+      const incoming = ev.stroke;
       setStrokes((prev) => {
-        const found = prev.find((s) => s.id === targetId);
-        if (!found) return prev;
-        setRedoStack((r) => (r.some((x) => x.id === found.id) ? r : [...r, found]));
-        return prev.filter((s) => s.id !== targetId);
+        if (prev.some((s) => s.id === incoming.id)) return prev;
+        const next = [...prev, incoming];
+        strokesRef.current = next;
+        return next;
       });
-    } else if (incomingSyncEvent.type === 'redo') {
-      const targetId = incomingSyncEvent.strokeId;
-      setRedoStack((prevRedo) => {
-        const found = prevRedo.find((s) => s.id === targetId);
-        if (!found) return prevRedo;
-        setStrokes((s) => (s.some((x) => x.id === found.id) ? s : [...s, found]));
-        return prevRedo.filter((s) => s.id !== targetId);
+    } else if (ev.type === 'object-upsert') {
+      const inc = ev.object;
+      setObjects((prev) => {
+        const existing = prev.find((o) => o.id === inc.id);
+        if (!existing) {
+          const next = [...prev, inc];
+          objectsRef.current = next;
+          return next;
+        }
+        const sameStoragePath =
+          Boolean(existing.storagePath) && existing.storagePath === inc.storagePath;
+        const merged: WhiteboardObjectPayload = {
+          ...existing,
+          ...inc,
+          signedUrl: sameStoragePath
+            ? existing.signedUrl || inc.signedUrl
+            : inc.signedUrl || existing.signedUrl
+        };
+        const next = prev.map((o) => (o.id === inc.id ? merged : o));
+        objectsRef.current = next;
+        return next;
       });
-    } else if (incomingSyncEvent.type === 'clear') {
+    } else if (ev.type === 'object-delete') {
+      setObjects((prev) => {
+        const next = prev.filter((o) => o.id !== ev.objectId);
+        objectsRef.current = next;
+        return next;
+      });
+      setSelectedObjectId((cur) => (cur === ev.objectId ? null : cur));
+    } else if (ev.type === 'undo') {
+      const targetId = ev.strokeId;
+      const found = strokesRef.current.find((s) => s.id === targetId);
+      if (found) {
+        const nextStrokes = strokesRef.current.filter((s) => s.id !== targetId);
+        strokesRef.current = nextStrokes;
+        setStrokes(nextStrokes);
+        setRedoStack((r) => {
+          if (r.some((x) => x.id === found.id)) return r;
+          const nextRedo = [...r, found];
+          redoStackRef.current = nextRedo;
+          return nextRedo;
+        });
+      }
+    } else if (ev.type === 'redo') {
+      const targetId = ev.strokeId;
+      const evStroke =
+        'stroke' in ev ? (ev as { stroke?: WhiteboardStrokePayload }).stroke : undefined;
+      const fromRedo = redoStackRef.current.find((s) => s.id === targetId);
+      const restored = evStroke || fromRedo;
+      if (restored) {
+        setStrokes((s) => {
+          if (s.some((x) => x.id === restored.id)) return s;
+          const next = [...s, restored];
+          strokesRef.current = next;
+          return next;
+        });
+        if (fromRedo) {
+          setRedoStack((r) => {
+            const next = r.filter((x) => x.id !== targetId);
+            redoStackRef.current = next;
+            return next;
+          });
+        }
+      }
+    } else if (ev.type === 'clear') {
+      strokesRef.current = [];
+      redoStackRef.current = [];
+      objectsRef.current = [];
       setStrokes([]);
       setRedoStack([]);
       setObjects([]);
       setSelectedObjectId(null);
     }
-  }, [incomingSyncEvent]);
+    // 'viewport' and other non-canvas events are safely ignored so local pan/zoom stays independent
+  }, []);
+
+  useEffect(() => {
+    if (!registerSyncHandler) return;
+    return registerSyncHandler(applySyncEvent);
+  }, [registerSyncHandler, applySyncEvent]);
+
+  useEffect(() => {
+    if (!incomingSyncEvent) return;
+    applySyncEvent(incomingSyncEvent);
+  }, [incomingSyncEvent, applySyncEvent]);
+
+  useEffect(() => {
+    if (!incomingEvent) return;
+    applySyncEvent(incomingEvent);
+  }, [incomingEvent, applySyncEvent]);
 
   const handleUndo = useCallback(() => {
     if (!canDraw) return;
-    setStrokes((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRedoStack((r) => [...r, last]);
-      onBroadcastEvent?.({ type: 'undo', strokeId: last.id, senderId: currentUserId });
-      return prev.slice(0, -1);
-    });
+    const currentStrokes = strokesRef.current;
+    if (currentStrokes.length === 0) return;
+    const last = currentStrokes[currentStrokes.length - 1];
+    const nextStrokes = currentStrokes.slice(0, -1);
+    const nextRedo = redoStackRef.current.some((x) => x.id === last.id)
+      ? redoStackRef.current
+      : [...redoStackRef.current, last];
+    strokesRef.current = nextStrokes;
+    redoStackRef.current = nextRedo;
+    setStrokes(nextStrokes);
+    setRedoStack(nextRedo);
+    onBroadcastEvent?.({ type: 'undo', strokeId: last.id, senderId: currentUserId });
   }, [canDraw, currentUserId, onBroadcastEvent]);
 
   const handleRedo = useCallback(() => {
     if (!canDraw) return;
-    setRedoStack((prevRedo) => {
-      if (prevRedo.length === 0) return prevRedo;
-      const restored = prevRedo[prevRedo.length - 1];
-      setStrokes((s) => (s.some((x) => x.id === restored.id) ? s : [...s, restored]));
-      onBroadcastEvent?.({ type: 'redo', strokeId: restored.id, senderId: currentUserId });
-      return prevRedo.slice(0, -1);
-    });
+    const currentRedo = redoStackRef.current;
+    if (currentRedo.length === 0) return;
+    const restored = currentRedo[currentRedo.length - 1];
+    const nextRedo = currentRedo.slice(0, -1);
+    const nextStrokes = strokesRef.current.some((x) => x.id === restored.id)
+      ? strokesRef.current
+      : [...strokesRef.current, restored];
+    redoStackRef.current = nextRedo;
+    strokesRef.current = nextStrokes;
+    setRedoStack(nextRedo);
+    setStrokes(nextStrokes);
+    onBroadcastEvent?.({
+      type: 'redo',
+      strokeId: restored.id,
+      senderId: currentUserId,
+      stroke: restored
+    } as WhiteboardSyncEvent);
   }, [canDraw, currentUserId, onBroadcastEvent]);
 
   const handleDeleteObject = useCallback(
     (objId: string) => {
       if (!canDraw) return;
-      setObjects((prev) => prev.filter((o) => o.id !== objId));
+      setObjects((prev) => {
+        const next = prev.filter((o) => o.id !== objId);
+        objectsRef.current = next;
+        return next;
+      });
       setSelectedObjectId(null);
       onBroadcastEvent?.({ type: 'object-delete', objectId: objId, senderId: currentUserId });
     },
@@ -522,7 +682,7 @@ export default function ZoomViewerWidget({
       if (!canDraw) return;
       if (ephemeral) {
         const now = Date.now();
-        if (now - lastEphemeralBroadcastRef.current < 80) return;
+        if (now - lastEphemeralBroadcastRef.current < 60) return;
         lastEphemeralBroadcastRef.current = now;
       }
       onBroadcastEvent?.({ type: 'object-upsert', object: updated, ephemeral });
@@ -547,9 +707,9 @@ export default function ZoomViewerWidget({
         const worldCenter = screenToWorld(centerClientX, centerClientY);
 
         const maxDisplayW = 380;
-        const aspect = result.width / Math.max(1, result.height);
-        const w = Math.min(maxDisplayW, result.width);
-        const h = Math.round(w / aspect);
+        const aspect = Math.max(1, result.width) / Math.max(1, result.height);
+        const w = Math.max(16, Math.round(Math.min(maxDisplayW, result.width)));
+        const h = Math.max(16, Math.round(w / aspect));
         const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
 
         const newObj: WhiteboardObjectPayload = {
@@ -847,15 +1007,14 @@ export default function ZoomViewerWidget({
         const pt = screenToWorld(e.clientX, e.clientY);
         const nx = Math.round(drag.origX + (pt.x - drag.startWorldX));
         const ny = Math.round(drag.origY + (pt.y - drag.startWorldY));
-        let moved: WhiteboardObjectPayload | null = null;
-        setObjects((prev) =>
-          prev.map((o) => {
-            if (o.id !== drag.objId) return o;
-            moved = { ...o, x: nx, y: ny };
-            return moved;
-          })
-        );
-        if (moved) commitObjectUpdate(moved, true);
+        const current = objectsRef.current.find((o) => o.id === drag.objId);
+        if (current) {
+          const moved: WhiteboardObjectPayload = { ...current, x: nx, y: ny };
+          const nextObjects = objectsRef.current.map((o) => (o.id === drag.objId ? moved : o));
+          objectsRef.current = nextObjects;
+          setObjects(nextObjects);
+          commitObjectUpdate(moved, true);
+        }
       }
       return;
     }
@@ -914,11 +1073,18 @@ export default function ZoomViewerWidget({
       return;
     }
 
-    setStrokes((prev) => [...prev, finished]);
+    const nextStrokes = [...strokesRef.current, finished];
+    strokesRef.current = nextStrokes;
+    redoStackRef.current = [];
+    setStrokes(nextStrokes);
     setRedoStack([]);
     Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finished })).then((ok) => {
       if (ok === false) {
-        setStrokes((prev) => prev.filter((s) => s.id !== finished.id));
+        setStrokes((prev) => {
+          const rolled = prev.filter((s) => s.id !== finished.id);
+          strokesRef.current = rolled;
+          return rolled;
+        });
       }
     });
   };
@@ -938,7 +1104,10 @@ export default function ZoomViewerWidget({
 
     const onMove = (ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
-      let updated: WhiteboardObjectPayload | null = null;
+      const current = objectsRef.current.find((o) => o.id === obj.id);
+      if (!current) return;
+
+      let updated: WhiteboardObjectPayload;
       if (mode === 'resize-obj') {
         const aspect = obj.width / Math.max(1, obj.height);
         const dx = cur.x - startPt.x;
@@ -958,32 +1127,24 @@ export default function ZoomViewerWidget({
           nextH = Math.max(24, Math.round(obj.height * effectiveScale));
         }
 
-        setObjects((prev) =>
-          prev.map((o) => {
-            if (o.id !== obj.id) return o;
-            updated = {
-              ...o,
-              width: nextW,
-              height: nextH,
-              ...(o.kind === 'text' ? { fontSize: nextFontSize } : {})
-            };
-            return updated;
-          })
-        );
+        updated = {
+          ...current,
+          width: nextW,
+          height: nextH,
+          ...(current.kind === 'text' ? { fontSize: nextFontSize } : {})
+        };
       } else {
         const startAngle = Math.atan2(startPt.y - cy, startPt.x - cx);
         const curAngle = Math.atan2(cur.y - cy, cur.x - cx);
         const deltaDeg = ((curAngle - startAngle) * 180) / Math.PI;
         const nextRot = Math.round(obj.rotation + deltaDeg);
-        setObjects((prev) =>
-          prev.map((o) => {
-            if (o.id !== obj.id) return o;
-            updated = { ...o, rotation: nextRot };
-            return updated;
-          })
-        );
+        updated = { ...current, rotation: nextRot };
       }
-      if (updated) commitObjectUpdate(updated, true);
+
+      const nextObjects = objectsRef.current.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = nextObjects;
+      setObjects(nextObjects);
+      commitObjectUpdate(updated, true);
     };
 
     const onUp = () => {
@@ -1021,7 +1182,7 @@ export default function ZoomViewerWidget({
     commitObjectUpdate(updated, false);
   };
 
-  const handleCommitText = () => {
+  const handleCommitText = async () => {
     if (!editingText || !canDraw) {
       setEditingText(null);
       return;
@@ -1053,20 +1214,38 @@ export default function ZoomViewerWidget({
       senderId: currentUserId
     };
 
-    setObjects((prev) =>
-      prev.some((o) => o.id === newObj.id)
-        ? prev.map((o) => (o.id === newObj.id ? newObj : o))
-        : [...prev, newObj]
-    );
+    const prevExisting = objectsRef.current.find((o) => o.id === newObj.id) || null;
+    const nextObjects = prevExisting
+      ? objectsRef.current.map((o) => (o.id === newObj.id ? newObj : o))
+      : [...objectsRef.current, newObj];
+    objectsRef.current = nextObjects;
+    setObjects(nextObjects);
     setSelectedObjectId(newObj.id);
     setEditingText(null);
     setTool('select');
-    onBroadcastEvent?.({ type: 'object-upsert', object: newObj });
+
+    const ok = await Promise.resolve(
+      onBroadcastEvent?.({ type: 'object-upsert', object: newObj })
+    );
+    if (ok === false) {
+      setObjects((prev) => {
+        const rolledBack = prevExisting
+          ? prev.map((o) => (o.id === newObj.id ? prevExisting : o))
+          : prev.filter((o) => o.id !== newObj.id);
+        objectsRef.current = rolledBack;
+        return rolledBack;
+      });
+      setSelectedObjectId((cur) => (cur === newObj.id ? null : cur));
+      setUploadError(t('Permission denied to add text.', 'لا تملك صلاحية إضافة نص.'));
+    }
   };
 
   const confirmClearBoard = () => {
     if (!canDraw) return;
     setShowClearConfirm(false);
+    strokesRef.current = [];
+    redoStackRef.current = [];
+    objectsRef.current = [];
     setStrokes([]);
     setRedoStack([]);
     setObjects([]);
