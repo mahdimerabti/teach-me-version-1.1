@@ -378,6 +378,18 @@ export default function LiveMeetingRoom({
       setWhiteboardStrokes((prev) =>
         prev.some((s) => s.id === event.stroke.id) ? prev : [...prev, event.stroke]
       );
+    } else if (event.type === 'stroke-update') {
+      setWhiteboardStrokes((prev) => {
+        const idx = prev.findIndex((s) => s.id === event.stroke.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = event.stroke;
+          return next;
+        }
+        return [...prev, event.stroke];
+      });
+    } else if (event.type === 'stroke-delete') {
+      setWhiteboardStrokes((prev) => prev.filter((s) => s.id !== event.strokeId));
     } else if (event.type === 'undo') {
       setWhiteboardStrokes((prev) => {
         const removed = prev.find((s) => s.id === event.strokeId);

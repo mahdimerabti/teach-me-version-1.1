@@ -46,6 +46,8 @@ export type WhiteboardObjectPayload = {
 
 export type WhiteboardSyncEvent =
   | { type: 'stroke'; stroke: WhiteboardStrokePayload }
+  | { type: 'stroke-update'; stroke: WhiteboardStrokePayload; ephemeral?: boolean }
+  | { type: 'stroke-delete'; strokeId: string; senderId: string }
   | { type: 'undo'; strokeId: string; senderId: string }
   | { type: 'redo'; strokeId: string; senderId: string; stroke?: WhiteboardStrokePayload }
   | { type: 'clear'; senderId: string }
@@ -707,12 +709,23 @@ export class LiveRoomController {
           }
           if (this.seenStrokeIds.has(ev.stroke.id)) return;
           this.markStrokeSeen(ev.stroke.id);
+        } else if (ev.type === 'stroke-update') {
+          if (!this.isUserAllowedToDraw(ev.stroke.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.stroke.senderId)) return;
+          }
         } else if (ev.type === 'object-upsert') {
           if (!this.isUserAllowedToDraw(ev.object.senderId)) {
             await this.refreshPermissions();
             if (this.isDestroyed || !this.isUserAllowedToDraw(ev.object.senderId)) return;
           }
-        } else if (ev.type === 'object-delete' || ev.type === 'clear' || ev.type === 'undo' || ev.type === 'redo') {
+        } else if (
+          ev.type === 'object-delete' ||
+          ev.type === 'stroke-delete' ||
+          ev.type === 'clear' ||
+          ev.type === 'undo' ||
+          ev.type === 'redo'
+        ) {
           if (!this.isUserAllowedToDraw(ev.senderId)) {
             await this.refreshPermissions();
             if (this.isDestroyed || !this.isUserAllowedToDraw(ev.senderId)) return;
@@ -788,12 +801,25 @@ export class LiveRoomController {
                 strokeId: row.id,
                 senderId: row.sender_id
               });
-            } else {
+            } else if (payload.old?.is_undone === true) {
               this.markStrokeSeen(row.id);
               this.callbacks.onWhiteboardSync({
                 type: 'redo',
                 strokeId: row.id,
                 senderId: row.sender_id,
+                stroke: {
+                  id: row.id,
+                  mode: row.mode === 'erase' ? 'erase' : 'draw',
+                  color: row.color || '#0F172A',
+                  width: Number(row.width || 3),
+                  points: Array.isArray(row.points) ? row.points : [],
+                  senderId: row.sender_id
+                }
+              });
+            } else {
+              this.markStrokeSeen(row.id);
+              this.callbacks.onWhiteboardSync({
+                type: 'stroke-update',
                 stroke: {
                   id: row.id,
                   mode: row.mode === 'erase' ? 'erase' : 'draw',
@@ -1679,6 +1705,8 @@ export class LiveRoomController {
     // Reject unauthorized mutating whiteboard actions before persisting or broadcasting
     if (
       event.type === 'stroke' ||
+      event.type === 'stroke-update' ||
+      event.type === 'stroke-delete' ||
       event.type === 'clear' ||
       event.type === 'undo' ||
       event.type === 'redo' ||
@@ -1703,6 +1731,30 @@ export class LiveRoomController {
         });
         if (error) {
           console.warn('Whiteboard stroke rejected by server RLS:', error.message);
+          return false;
+        }
+      } else if (event.type === 'stroke-update' && !event.ephemeral) {
+        const { error } = await supabase
+          .from('whiteboard_strokes')
+          .update({
+            points: event.stroke.points,
+            color: event.stroke.color,
+            width: event.stroke.width
+          })
+          .eq('id', event.stroke.id)
+          .eq('room_id', this.roomId);
+        if (error) {
+          console.warn('Whiteboard stroke update rejected by server RLS:', error.message);
+          return false;
+        }
+      } else if (event.type === 'stroke-delete') {
+        const { error } = await supabase
+          .from('whiteboard_strokes')
+          .delete()
+          .eq('id', event.strokeId)
+          .eq('room_id', this.roomId);
+        if (error) {
+          console.warn('Whiteboard stroke delete rejected by server RLS:', error.message);
           return false;
         }
       } else if (event.type === 'object-upsert' && !event.ephemeral) {
