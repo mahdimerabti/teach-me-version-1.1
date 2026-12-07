@@ -3,9 +3,9 @@
  * Zero external dependencies; crisp at any DPI with full RTL/LTR support.
  */
 
-export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle';
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'filled-rect' | 'ellipse' | 'triangle';
 export type StudyBackground = 'plain' | 'dots' | 'grid' | 'lined';
-export type PenStyle = 'smooth' | 'calligraphy' | 'pencil' | 'dashed';
+export type PenStyle = 'smooth' | 'calligraphy' | 'pencil' | 'dashed' | 'filled';
 export type BoardFontKey = 'alexandria' | 'sans' | 'serif' | 'mono';
 
 export const BOARD_FONTS: Array<{
@@ -45,7 +45,7 @@ export const BOARD_FONTS: Array<{
   }
 ];
 
-const PEN_STYLE_SET = new Set<PenStyle>(['smooth', 'calligraphy', 'pencil', 'dashed']);
+const PEN_STYLE_SET = new Set<PenStyle>(['smooth', 'calligraphy', 'pencil', 'dashed', 'filled']);
 const BOARD_FONT_MAP = new Map<BoardFontKey, string>(
   BOARD_FONTS.map((f) => [f.key, f.cssFamily])
 );
@@ -270,7 +270,8 @@ export function generateShapePoints(
       return buildCrispPolyline([start, end, wing1, end, wing2]);
     }
 
-    case 'rect': {
+    case 'rect':
+    case 'filled-rect': {
       const minX = Math.min(start.x, end.x);
       const maxX = Math.max(start.x, end.x);
       const minY = Math.min(start.y, end.y);
@@ -1240,7 +1241,7 @@ function pointToSegmentDistSq(
 }
 
 export function hitTestStroke(
-  stroke: { mode?: string; width?: number; points: Array<{ x: number; y: number }> },
+  stroke: { mode?: string; color?: string; width?: number; points: Array<{ x: number; y: number }> },
   worldX: number,
   worldY: number,
   zoom = 1
@@ -1264,6 +1265,11 @@ export function hitTestStroke(
   }
   if (worldX < minX - tol || worldX > maxX + tol || worldY < minY - tol || worldY > maxY + tol) {
     return false;
+  }
+
+  // Filled shapes can be selected by clicking anywhere inside their interior
+  if (stroke.color && decodeStrokeColor(stroke.color).style === 'filled') {
+    return true;
   }
 
   if (pts.length === 1) {
