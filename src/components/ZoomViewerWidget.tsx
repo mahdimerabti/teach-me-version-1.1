@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
 import { makeT } from '../i18n';
 import {
   ZoomIn,
@@ -9,6 +9,10 @@ import {
   Eraser,
   Trash2,
   PenTool,
+  Highlighter,
+  Shapes,
+  StickyNote,
+  Crosshair,
   Undo2,
   Redo2,
   Palette,
@@ -25,17 +29,45 @@ import {
   SlidersHorizontal,
   Loader2,
   Check,
-  X
+  X,
+  Pencil,
+  Grid3x3,
+  Download,
+  FileImage,
+  Printer,
+  Users,
+  Navigation,
+  Minus,
+  MoveUpRight,
+  Square,
+  Circle,
+  Triangle
 } from 'lucide-react';
-import * as meetingService from '../lib/meetingService';
 import {
   compressAndUploadWhiteboardImage,
   getWhiteboardMediaSignedUrl,
+  invalidateWhiteboardMediaSignedUrl,
   type WhiteboardObjectPayload,
   type WhiteboardStrokePayload,
   type WhiteboardStrokePoint,
   type WhiteboardSyncEvent
 } from '../lib/meetingService';
+import {
+  HIGHLIGHTER_COLORS,
+  STICKY_COLORS,
+  getStickyPalette,
+  isHighlighterColor,
+  generateShapePoints,
+  drawStudyBackground,
+  drawStickyNoteObject,
+  drawLaserPointer,
+  renderBoardToDataUrl,
+  downloadDataUrl,
+  openPrintPdfFromDataUrl,
+  type ShapeKind,
+  type StudyBackground,
+  type LaserTrailPoint
+} from '../lib/whiteboardTools';
 
 interface Props {
   roomId?: string;
@@ -57,7 +89,30 @@ interface Props {
   onToggleStreamCanvas?: () => void;
 }
 
-type ToolMode = 'select' | 'hand' | 'draw' | 'erase' | 'text';
+type ToolMode =
+  | 'select'
+  | 'hand'
+  | 'draw'
+  | 'highlight'
+  | 'shape'
+  | 'sticky'
+  | 'text'
+  | 'erase'
+  | 'laser';
+
+type PopoverKind = 'none' | 'color' | 'size' | 'shape' | 'bg' | 'export';
+
+interface EditingOverlayState {
+  id?: string;
+  kind: 'text' | 'sticky';
+  worldX: number;
+  worldY: number;
+  width?: number;
+  height?: number;
+  color?: string;
+  fontSize?: number;
+  value: string;
+}
 
 const PRESET_COLORS = [
   { hex: '#091747', label: 'Ink Navy' },
@@ -70,16 +125,36 @@ const PRESET_COLORS = [
   { hex: '#0D9488', label: 'Teal' }
 ];
 
+const HIGHLIGHTER_SWATCHES = [
+  { color: HIGHLIGHTER_COLORS[0], preview: '#FACC15', label: 'Yellow Highlighter' },
+  { color: HIGHLIGHTER_COLORS[1], preview: '#60A5FA', label: 'Blue Highlighter' },
+  { color: HIGHLIGHTER_COLORS[2], preview: '#34D399', label: 'Green Highlighter' },
+  { color: HIGHLIGHTER_COLORS[3], preview: '#F472B6', label: 'Pink Highlighter' },
+  { color: HIGHLIGHTER_COLORS[4], preview: '#FB923C', label: 'Orange Highlighter' }
+];
+
 const PEN_SIZE_PRESETS = [2, 5, 10, 16];
+const HIGHLIGHTER_SIZE_PRESETS = [12, 20, 28, 40];
 const ERASER_SIZE_PRESETS = [12, 22, 34, 48];
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4.0;
+const STICKY_DEFAULT_W = 220;
+const STICKY_DEFAULT_H = 170;
+
+const PILL_CHROME =
+  'bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-[0_10px_30px_rgba(9,23,71,0.08)] rounded-2xl';
+const BTN_PRESS =
+  'transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.96]';
 
 function genId(prefix: string): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+}
+
+function isStudyBackground(val: string): val is StudyBackground {
+  return val === 'plain' || val === 'dots' || val === 'grid' || val === 'lined';
 }
 
 function drawSmoothStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokePayload) {
@@ -130,6 +205,7 @@ export default function ZoomViewerWidget({
   onClose,
   isEmbedded = false,
   currentUserId = 'local-user',
+  currentUserName,
   canDraw = false,
   isTutor = false,
   onBroadcastEvent,
@@ -155,13 +231,23 @@ export default function ZoomViewerWidget({
   const [tool, setTool] = useState<ToolMode>(canDraw ? 'draw' : 'hand');
   const [penColor, setPenColor] = useState('#091747');
   const [penWidth, setPenWidth] = useState(4);
+  const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0]);
+  const [highlighterWidth, setHighlighterWidth] = useState(20);
   const [eraserWidth, setEraserWidth] = useState(22);
-  const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'size'>('none');
+  const [shapeKind, setShapeKind] = useState<ShapeKind>('rect');
+  const [stickyColor, setStickyColor] = useState<string>(STICKY_COLORS[0]);
+  const [bgMode, setBgMode] = useState<StudyBackground>('dots');
+  const [openPopover, setOpenPopover] = useState<PopoverKind>('none');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+
+  // Miro "Bring Everyone" / Knowunity "Follow Teacher" state
+  const [followTeacher, setFollowTeacher] = useState(true);
+  const [hasTeacherViewport, setHasTeacherViewport] = useState(false);
+  const [viewportSyncNotice, setViewportSyncNotice] = useState<string | null>(null);
 
   // Infinite camera state: world -> screen: sx = wx * zoom + x
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
@@ -170,17 +256,25 @@ export default function ZoomViewerWidget({
     cameraRef.current = camera;
   }, [camera]);
 
+  const bgModeRef = useRef<StudyBackground>(bgMode);
+  useEffect(() => {
+    bgModeRef.current = bgMode;
+  }, [bgMode]);
+
+  const followTeacherRef = useRef(followTeacher);
+  useEffect(() => {
+    followTeacherRef.current = followTeacher;
+  }, [followTeacher]);
+
+  const lastTeacherViewportRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const viewportNoticeTimerRef = useRef<number | null>(null);
+
   // Board content state
   const [strokes, setStrokes] = useState<WhiteboardStrokePayload[]>(() => initialStrokes ?? []);
   const [redoStack, setRedoStack] = useState<WhiteboardStrokePayload[]>([]);
   const [objects, setObjects] = useState<WhiteboardObjectPayload[]>(() => initialObjects ?? []);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
-  const [editingText, setEditingText] = useState<{
-    id?: string;
-    worldX: number;
-    worldY: number;
-    value: string;
-  } | null>(null);
+  const [editingText, setEditingText] = useState<EditingOverlayState | null>(null);
 
   const strokesRef = useRef<WhiteboardStrokePayload[]>(strokes);
   const redoStackRef = useRef<WhiteboardStrokePayload[]>(redoStack);
@@ -189,10 +283,21 @@ export default function ZoomViewerWidget({
   const retriedStoragePathsRef = useRef<Set<string>>(new Set());
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const activeStrokeRef = useRef<WhiteboardStrokePayload | null>(null);
+  const previewShapeRef = useRef<WhiteboardStrokePayload | null>(null);
+  const shapeStartWorldRef = useRef<WhiteboardStrokePoint | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
   const spacePressedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
+  const laserRafIdRef = useRef<number | null>(null);
   const lastEphemeralBroadcastRef = useRef<number>(0);
+  const lastLaserBroadcastRef = useRef<number>(0);
+  const lastLaserPointRef = useRef<WhiteboardStrokePoint | null>(null);
+  const isLaserActiveRef = useRef(false);
+
+  // Active laser trails keyed by senderId
+  const laserTrailsRef = useRef<
+    Map<string, { senderName: string; points: LaserTrailPoint[] }>
+  >(new Map());
 
   // Multi-touch pan / pinch tracking
   const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -240,6 +345,18 @@ export default function ZoomViewerWidget({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      if (laserRafIdRef.current !== null) {
+        window.cancelAnimationFrame(laserRafIdRef.current);
+        laserRafIdRef.current = null;
+      }
+      if (viewportNoticeTimerRef.current !== null) {
+        window.clearTimeout(viewportNoticeTimerRef.current);
+        viewportNoticeTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -280,6 +397,9 @@ export default function ZoomViewerWidget({
         activeStrokeRef.current = null;
         activePointerIdRef.current = null;
       }
+      previewShapeRef.current = null;
+      shapeStartWorldRef.current = null;
+      isLaserActiveRef.current = false;
       setSelectedObjectId(null);
       setEditingText(null);
       setOpenPopover('none');
@@ -288,6 +408,13 @@ export default function ZoomViewerWidget({
       setTool((cur) => (cur === 'hand' ? 'draw' : cur));
     }
   }, [canDraw, isTutor]);
+
+  const disableFollowOnManualNav = useCallback(() => {
+    if (!isTutor && followTeacherRef.current) {
+      followTeacherRef.current = false;
+      setFollowTeacher(false);
+    }
+  }, [isTutor]);
 
   const screenToWorld = useCallback((clientX: number, clientY: number): WhiteboardStrokePoint => {
     const canvas = canvasRef.current;
@@ -304,6 +431,11 @@ export default function ZoomViewerWidget({
 
   const drawObjectOnCtx = useCallback(
     (ctx: CanvasRenderingContext2D, obj: WhiteboardObjectPayload) => {
+      if (obj.kind === 'sticky') {
+        drawStickyNoteObject(ctx, obj);
+        return;
+      }
+
       ctx.save();
       const cx = obj.x + obj.width / 2;
       const cy = obj.y + obj.height / 2;
@@ -339,11 +471,11 @@ export default function ZoomViewerWidget({
     []
   );
 
-  const redrawCanvas = useCallback(() => {
+  const redrawCanvas = useCallback((): boolean => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return false;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return false;
 
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(1, Math.round(rect.width));
@@ -361,39 +493,66 @@ export default function ZoomViewerWidget({
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Pure white infinite background
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, cssW, cssH);
 
-    // Subtle infinite dot grid that moves with camera for spatial orientation
-    const gridSpacing = 40 * cam.zoom;
-    if (gridSpacing >= 14) {
-      const startX = ((cam.x % gridSpacing) + gridSpacing) % gridSpacing;
-      const startY = ((cam.y % gridSpacing) + gridSpacing) % gridSpacing;
-      ctx.fillStyle = '#E2E8F0';
-      for (let gx = startX; gx < cssW; gx += gridSpacing) {
-        for (let gy = startY; gy < cssH; gy += gridSpacing) {
-          ctx.fillRect(gx, gy, 1.2, 1.2);
-        }
-      }
-    }
+    // Knowunity study paper background (plain / dots / math grid / lined)
+    drawStudyBackground(ctx, bgModeRef.current, cssW, cssH, cam);
 
     // Apply infinite world transform
     ctx.translate(cam.x, cam.y);
     ctx.scale(cam.zoom, cam.zoom);
 
-    // 1. Render layered images & text objects sorted by zIndex
+    // 1. Render layered images, sticky notes & text objects sorted by zIndex
     const sortedObjects = [...objectsRef.current].sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
     for (const obj of sortedObjects) {
       drawObjectOnCtx(ctx, obj);
     }
 
-    // 2. Render smooth vector strokes on top
-    for (const s of strokesRef.current) {
-      drawSmoothStroke(ctx, s);
+    // 2. Render highlighter strokes underneath opaque pen/shape strokes
+    const allStrokes = strokesRef.current;
+    for (const s of allStrokes) {
+      if (s.mode === 'draw' && isHighlighterColor(s.color)) {
+        drawSmoothStroke(ctx, s);
+      }
     }
-    if (activeStrokeRef.current) {
+    if (
+      activeStrokeRef.current &&
+      activeStrokeRef.current.mode === 'draw' &&
+      isHighlighterColor(activeStrokeRef.current.color)
+    ) {
       drawSmoothStroke(ctx, activeStrokeRef.current);
+    }
+
+    // 3. Render opaque pen, shape & eraser strokes on top
+    for (const s of allStrokes) {
+      if (!(s.mode === 'draw' && isHighlighterColor(s.color))) {
+        drawSmoothStroke(ctx, s);
+      }
+    }
+    if (
+      activeStrokeRef.current &&
+      !(
+        activeStrokeRef.current.mode === 'draw' &&
+        isHighlighterColor(activeStrokeRef.current.color)
+      )
+    ) {
+      drawSmoothStroke(ctx, activeStrokeRef.current);
+    }
+    if (previewShapeRef.current) {
+      drawSmoothStroke(ctx, previewShapeRef.current);
+    }
+
+    // 4. Render active laser pointer trails (ephemeral, never persisted)
+    let hasActiveLaser = false;
+    if (laserTrailsRef.current.size > 0) {
+      const nowMs = Date.now();
+      for (const [senderId, trail] of Array.from(laserTrailsRef.current.entries())) {
+        const stillVisible = drawLaserPointer(ctx, trail.points, trail.senderName, nowMs, cam.zoom);
+        if (stillVisible) {
+          hasActiveLaser = true;
+        } else {
+          laserTrailsRef.current.delete(senderId);
+        }
+      }
     }
 
     ctx.restore();
@@ -410,6 +569,8 @@ export default function ZoomViewerWidget({
         cctx.restore();
       }
     }
+
+    return hasActiveLaser;
   }, [drawObjectOnCtx]);
 
   const scheduleRedraw = useCallback(() => {
@@ -418,6 +579,20 @@ export default function ZoomViewerWidget({
       rafIdRef.current = null;
       redrawCanvas();
     });
+  }, [redrawCanvas]);
+
+  // Dedicated RAF loop that runs ONLY while at least one laser trail is visible (0 idle CPU)
+  const ensureLaserLoop = useCallback(() => {
+    if (laserRafIdRef.current !== null) return;
+    const tick = () => {
+      laserRafIdRef.current = null;
+      if (!isMountedRef.current) return;
+      const stillActive = redrawCanvas();
+      if (stillActive) {
+        laserRafIdRef.current = window.requestAnimationFrame(tick);
+      }
+    };
+    laserRafIdRef.current = window.requestAnimationFrame(tick);
   }, [redrawCanvas]);
 
   // Preload image elements whenever objects change (never cancelled by unrelated objects updates)
@@ -437,10 +612,7 @@ export default function ZoomViewerWidget({
             const storagePath = obj.storagePath;
             if (!storagePath || retriedStoragePathsRef.current.has(storagePath)) return;
             retriedStoragePathsRef.current.add(storagePath);
-            const invalidate = (
-              meetingService as { invalidateWhiteboardMediaSignedUrl?: (path: string) => void }
-            ).invalidateWhiteboardMediaSignedUrl;
-            invalidate?.(storagePath);
+            invalidateWhiteboardMediaSignedUrl(storagePath);
             getWhiteboardMediaSignedUrl(storagePath).then((freshUrl) => {
               if (!isMountedRef.current || !freshUrl || freshUrl === signedUrl) return;
               setObjects((prev) => {
@@ -487,7 +659,7 @@ export default function ZoomViewerWidget({
 
   useEffect(() => {
     scheduleRedraw();
-  }, [strokes, objects, camera, scheduleRedraw]);
+  }, [strokes, objects, camera, bgMode, scheduleRedraw]);
 
   // Expose WebRTC board stream
   useEffect(() => {
@@ -503,113 +675,145 @@ export default function ZoomViewerWidget({
   }, [onCanvasStreamReady]);
 
   // Apply incoming realtime whiteboard events losslessly
-  const applySyncEvent = useCallback((ev: WhiteboardSyncEvent) => {
-    if (ev.type === 'sync-history') {
-      strokesRef.current = ev.strokes;
-      redoStackRef.current = [];
-      setStrokes(ev.strokes);
-      setRedoStack([]);
-    } else if (ev.type === 'sync-objects') {
-      setObjects((prev) => {
-        const prevById = new Map(prev.map((o) => [o.id, o]));
-        const next = ev.objects.map((inc) => {
-          const existing = prevById.get(inc.id);
-          if (
-            existing &&
-            existing.storagePath &&
-            existing.storagePath === inc.storagePath &&
-            existing.signedUrl
-          ) {
-            return { ...inc, signedUrl: existing.signedUrl };
-          }
-          return inc;
-        });
-        objectsRef.current = next;
-        return next;
-      });
-    } else if (ev.type === 'stroke') {
-      const incoming = ev.stroke;
-      setStrokes((prev) => {
-        if (prev.some((s) => s.id === incoming.id)) return prev;
-        const next = [...prev, incoming];
-        strokesRef.current = next;
-        return next;
-      });
-    } else if (ev.type === 'object-upsert') {
-      const inc = ev.object;
-      setObjects((prev) => {
-        const existing = prev.find((o) => o.id === inc.id);
-        if (!existing) {
-          const next = [...prev, inc];
+  const applySyncEvent = useCallback(
+    (ev: WhiteboardSyncEvent) => {
+      if (ev.type === 'sync-history') {
+        strokesRef.current = ev.strokes;
+        redoStackRef.current = [];
+        setStrokes(ev.strokes);
+        setRedoStack([]);
+      } else if (ev.type === 'sync-objects') {
+        setObjects((prev) => {
+          const prevById = new Map(prev.map((o) => [o.id, o]));
+          const next = ev.objects.map((inc) => {
+            const existing = prevById.get(inc.id);
+            if (
+              existing &&
+              existing.storagePath &&
+              existing.storagePath === inc.storagePath &&
+              existing.signedUrl
+            ) {
+              return { ...inc, signedUrl: existing.signedUrl };
+            }
+            return inc;
+          });
           objectsRef.current = next;
           return next;
-        }
-        const sameStoragePath =
-          Boolean(existing.storagePath) && existing.storagePath === inc.storagePath;
-        const merged: WhiteboardObjectPayload = {
-          ...existing,
-          ...inc,
-          signedUrl: sameStoragePath
-            ? existing.signedUrl || inc.signedUrl
-            : inc.signedUrl || existing.signedUrl
-        };
-        const next = prev.map((o) => (o.id === inc.id ? merged : o));
-        objectsRef.current = next;
-        return next;
-      });
-    } else if (ev.type === 'object-delete') {
-      setObjects((prev) => {
-        const next = prev.filter((o) => o.id !== ev.objectId);
-        objectsRef.current = next;
-        return next;
-      });
-      setSelectedObjectId((cur) => (cur === ev.objectId ? null : cur));
-    } else if (ev.type === 'undo') {
-      const targetId = ev.strokeId;
-      const found = strokesRef.current.find((s) => s.id === targetId);
-      if (found) {
-        const nextStrokes = strokesRef.current.filter((s) => s.id !== targetId);
-        strokesRef.current = nextStrokes;
-        setStrokes(nextStrokes);
-        setRedoStack((r) => {
-          if (r.some((x) => x.id === found.id)) return r;
-          const nextRedo = [...r, found];
-          redoStackRef.current = nextRedo;
-          return nextRedo;
         });
-      }
-    } else if (ev.type === 'redo') {
-      const targetId = ev.strokeId;
-      const evStroke =
-        'stroke' in ev ? (ev as { stroke?: WhiteboardStrokePayload }).stroke : undefined;
-      const fromRedo = redoStackRef.current.find((s) => s.id === targetId);
-      const restored = evStroke || fromRedo;
-      if (restored) {
-        setStrokes((s) => {
-          if (s.some((x) => x.id === restored.id)) return s;
-          const next = [...s, restored];
+      } else if (ev.type === 'stroke') {
+        const incoming = ev.stroke;
+        setStrokes((prev) => {
+          if (prev.some((s) => s.id === incoming.id)) return prev;
+          const next = [...prev, incoming];
           strokesRef.current = next;
           return next;
         });
-        if (fromRedo) {
-          setRedoStack((r) => {
-            const next = r.filter((x) => x.id !== targetId);
-            redoStackRef.current = next;
+      } else if (ev.type === 'object-upsert') {
+        const inc = ev.object;
+        setObjects((prev) => {
+          const existing = prev.find((o) => o.id === inc.id);
+          if (!existing) {
+            const next = [...prev, inc];
+            objectsRef.current = next;
             return next;
+          }
+          const sameStoragePath =
+            Boolean(existing.storagePath) && existing.storagePath === inc.storagePath;
+          const merged: WhiteboardObjectPayload = {
+            ...existing,
+            ...inc,
+            signedUrl: sameStoragePath
+              ? existing.signedUrl || inc.signedUrl
+              : inc.signedUrl || existing.signedUrl
+          };
+          const next = prev.map((o) => (o.id === inc.id ? merged : o));
+          objectsRef.current = next;
+          return next;
+        });
+      } else if (ev.type === 'object-delete') {
+        setObjects((prev) => {
+          const next = prev.filter((o) => o.id !== ev.objectId);
+          objectsRef.current = next;
+          return next;
+        });
+        setSelectedObjectId((cur) => (cur === ev.objectId ? null : cur));
+      } else if (ev.type === 'undo') {
+        const targetId = ev.strokeId;
+        const found = strokesRef.current.find((s) => s.id === targetId);
+        if (found) {
+          const nextStrokes = strokesRef.current.filter((s) => s.id !== targetId);
+          strokesRef.current = nextStrokes;
+          setStrokes(nextStrokes);
+          setRedoStack((r) => {
+            if (r.some((x) => x.id === found.id)) return r;
+            const nextRedo = [...r, found];
+            redoStackRef.current = nextRedo;
+            return nextRedo;
           });
         }
+      } else if (ev.type === 'redo') {
+        const targetId = ev.strokeId;
+        const evStroke =
+          'stroke' in ev ? (ev as { stroke?: WhiteboardStrokePayload }).stroke : undefined;
+        const fromRedo = redoStackRef.current.find((s) => s.id === targetId);
+        const restored = evStroke || fromRedo;
+        if (restored) {
+          setStrokes((s) => {
+            if (s.some((x) => x.id === restored.id)) return s;
+            const next = [...s, restored];
+            strokesRef.current = next;
+            return next;
+          });
+          if (fromRedo) {
+            setRedoStack((r) => {
+              const next = r.filter((x) => x.id !== targetId);
+              redoStackRef.current = next;
+              return next;
+            });
+          }
+        }
+      } else if (ev.type === 'clear') {
+        strokesRef.current = [];
+        redoStackRef.current = [];
+        objectsRef.current = [];
+        setStrokes([]);
+        setRedoStack([]);
+        setObjects([]);
+        setSelectedObjectId(null);
+      } else if (ev.type === 'material') {
+        if (isStudyBackground(ev.materialId)) {
+          bgModeRef.current = ev.materialId;
+          setBgMode(ev.materialId);
+        }
+      } else if (ev.type === 'viewport') {
+        if (!isTutor && ev.senderId !== currentUserId) {
+          const nextCam = {
+            zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(ev.scale) || 1)),
+            x: Number(ev.position?.x) || 0,
+            y: Number(ev.position?.y) || 0
+          };
+          lastTeacherViewportRef.current = nextCam;
+          setHasTeacherViewport(true);
+          if (followTeacherRef.current) {
+            setCamera(nextCam);
+          }
+        }
+      } else if (ev.type === 'laser') {
+        if (ev.senderId === currentUserId) return;
+        if (ev.visible) {
+          const existing = laserTrailsRef.current.get(ev.senderId);
+          const pt: LaserTrailPoint = { x: ev.x, y: ev.y, ts: Date.now() };
+          const pts = existing ? [...existing.points.slice(-39), pt] : [pt];
+          laserTrailsRef.current.set(ev.senderId, {
+            senderName: ev.senderName || 'Participant',
+            points: pts
+          });
+          ensureLaserLoop();
+        }
       }
-    } else if (ev.type === 'clear') {
-      strokesRef.current = [];
-      redoStackRef.current = [];
-      objectsRef.current = [];
-      setStrokes([]);
-      setRedoStack([]);
-      setObjects([]);
-      setSelectedObjectId(null);
-    }
-    // 'viewport' and other non-canvas events are safely ignored so local pan/zoom stays independent
-  }, []);
+    },
+    [currentUserId, isTutor, ensureLaserLoop]
+  );
 
   useEffect(() => {
     if (!registerSyncHandler) return;
@@ -690,6 +894,22 @@ export default function ZoomViewerWidget({
     [canDraw, onBroadcastEvent]
   );
 
+  const openEditorForObject = useCallback((obj: WhiteboardObjectPayload) => {
+    if (obj.kind !== 'text' && obj.kind !== 'sticky') return;
+    setSelectedObjectId(obj.id);
+    setEditingText({
+      id: obj.id,
+      kind: obj.kind,
+      worldX: obj.x,
+      worldY: obj.y,
+      width: obj.width,
+      height: obj.height,
+      color: obj.color,
+      fontSize: obj.fontSize,
+      value: obj.textContent || ''
+    });
+  }, []);
+
   const insertImageFile = useCallback(
     async (file: File, dropClientX?: number, dropClientY?: number) => {
       if (!canDraw || !file.type.startsWith('image/')) return;
@@ -702,8 +922,10 @@ export default function ZoomViewerWidget({
           return;
         }
         const stageRect = stageRef.current?.getBoundingClientRect();
-        const centerClientX = dropClientX ?? (stageRect ? stageRect.left + stageRect.width / 2 : 300);
-        const centerClientY = dropClientY ?? (stageRect ? stageRect.top + stageRect.height / 2 : 240);
+        const centerClientX =
+          dropClientX ?? (stageRect ? stageRect.left + stageRect.width / 2 : 300);
+        const centerClientY =
+          dropClientY ?? (stageRect ? stageRect.top + stageRect.height / 2 : 240);
         const worldCenter = screenToWorld(centerClientX, centerClientY);
 
         const maxDisplayW = 380;
@@ -735,33 +957,71 @@ export default function ZoomViewerWidget({
         );
         if (ok === false) {
           setObjects((prev) => prev.filter((o) => o.id !== newObj.id));
-          setUploadError(t('Permission denied to add image.', 'لا تملك صلاحية إضافة صور.'));
+          setUploadError(
+            t('Permission denied to add image.', 'لا تملك صلاحية إضافة صور.', 'Autorisation refusée.')
+          );
         }
       } finally {
         setUploadingImage(false);
       }
     },
-    [canDraw, roomId, screenToWorld, currentUserId, onBroadcastEvent, language]
+    [canDraw, roomId, screenToWorld, currentUserId, onBroadcastEvent, t]
   );
 
-  // Keyboard shortcuts: Space+drag pan, Ctrl+Z/Y undo/redo, Delete selected object, Ctrl+V paste image
+  // Desktop keyboard shortcuts (ignored when focus is in INPUT/TEXTAREA)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const targetTag = (e.target as HTMLElement)?.tagName;
-      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
+      const target = e.target as HTMLElement | null;
+      const targetTag = target?.tagName;
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || target?.isContentEditable) return;
+
+      const key = e.key.toLowerCase();
 
       if (e.code === 'Space') {
         spacePressedRef.current = true;
-      } else if (canDraw && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      } else if (e.key === 'Escape') {
+        setOpenPopover('none');
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
-      } else if (canDraw && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         handleRedo();
       } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedObjectId) {
         e.preventDefault();
         handleDeleteObject(selectedObjectId);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (key === 'h') {
+          setOpenPopover('none');
+          setTool('hand');
+        } else if (canDraw) {
+          if (key === 'v') {
+            setOpenPopover('none');
+            setTool('select');
+          } else if (key === 'p') {
+            setOpenPopover('none');
+            setTool('draw');
+          } else if (key === 'm') {
+            setOpenPopover('none');
+            setTool('highlight');
+          } else if (key === 's') {
+            setOpenPopover('none');
+            setTool('shape');
+          } else if (key === 'n') {
+            setOpenPopover('none');
+            setTool('sticky');
+          } else if (key === 't') {
+            setOpenPopover('none');
+            setTool('text');
+          } else if (key === 'e') {
+            setOpenPopover('none');
+            setTool('erase');
+          } else if (key === 'l') {
+            setOpenPopover('none');
+            setTool('laser');
+          }
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -793,24 +1053,28 @@ export default function ZoomViewerWidget({
     };
   }, [canDraw, handleUndo, handleRedo, selectedObjectId, handleDeleteObject, insertImageFile]);
 
-  const zoomAtPoint = useCallback((nextZoom: number, clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
+  const zoomAtPoint = useCallback(
+    (nextZoom: number, clientX: number, clientY: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
 
-    setCamera((prev) => {
-      const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
-      const worldX = (sx - prev.x) / prev.zoom;
-      const worldY = (sy - prev.y) / prev.zoom;
-      return {
-        zoom: Number(clamped.toFixed(3)),
-        x: sx - worldX * clamped,
-        y: sy - worldY * clamped
-      };
-    });
-  }, []);
+      disableFollowOnManualNav();
+      setCamera((prev) => {
+        const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
+        const worldX = (sx - prev.x) / prev.zoom;
+        const worldY = (sy - prev.y) / prev.zoom;
+        return {
+          zoom: Number(clamped.toFixed(3)),
+          x: sx - worldX * clamped,
+          y: sy - worldY * clamped
+        };
+      });
+    },
+    [disableFollowOnManualNav]
+  );
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -821,6 +1085,7 @@ export default function ZoomViewerWidget({
   const handleFitToContent = useCallback(() => {
     const stage = stageRef.current;
     if (!stage) return;
+    disableFollowOnManualNav();
     const rect = stage.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
@@ -853,7 +1118,10 @@ export default function ZoomViewerWidget({
     const pad = 48;
     const contentW = Math.max(80, maxX - minX);
     const contentH = Math.max(80, maxY - minY);
-    const zoom = Math.min(2, Math.max(MIN_ZOOM, Math.min((w - pad * 2) / contentW, (h - pad * 2) / contentH)));
+    const zoom = Math.min(
+      2,
+      Math.max(MIN_ZOOM, Math.min((w - pad * 2) / contentW, (h - pad * 2) / contentH))
+    );
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
     setCamera({
@@ -861,7 +1129,75 @@ export default function ZoomViewerWidget({
       x: w / 2 - centerX * zoom,
       y: h / 2 - centerY * zoom
     });
-  }, []);
+  }, [disableFollowOnManualNav]);
+
+  const handleChangeBackground = (nextBg: StudyBackground) => {
+    bgModeRef.current = nextBg;
+    setBgMode(nextBg);
+    setOpenPopover('none');
+    if (isTutor) {
+      onBroadcastEvent?.({
+        type: 'material',
+        materialId: nextBg,
+        senderId: currentUserId
+      });
+    }
+  };
+
+  const handleBringEveryoneToMe = () => {
+    if (!isTutor) return;
+    const cam = cameraRef.current;
+    onBroadcastEvent?.({
+      type: 'viewport',
+      scale: cam.zoom,
+      position: { x: cam.x, y: cam.y },
+      senderId: currentUserId
+    });
+    setViewportSyncNotice(
+      t('Brought everyone to your view', 'تمت مزامنة عرض الجميع', 'Tout le monde suit votre vue')
+    );
+    if (viewportNoticeTimerRef.current !== null) {
+      window.clearTimeout(viewportNoticeTimerRef.current);
+    }
+    viewportNoticeTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) setViewportSyncNotice(null);
+      viewportNoticeTimerRef.current = null;
+    }, 2200);
+  };
+
+  const handleSnapFollowTeacher = () => {
+    const target = lastTeacherViewportRef.current;
+    followTeacherRef.current = true;
+    setFollowTeacher(true);
+    if (target) {
+      setCamera(target);
+    }
+  };
+
+  const handleExportBoard = (format: 'png' | 'pdf') => {
+    setOpenPopover('none');
+    const orderedStrokes = [
+      ...strokesRef.current.filter((s) => s.mode === 'draw' && isHighlighterColor(s.color)),
+      ...strokesRef.current.filter((s) => !(s.mode === 'draw' && isHighlighterColor(s.color)))
+    ];
+    const dataUrl = renderBoardToDataUrl({
+      strokes: orderedStrokes,
+      objects: objectsRef.current,
+      imageCache: imageCacheRef.current,
+      bg: bgModeRef.current,
+      drawStroke: drawSmoothStroke,
+      drawTextObj: drawObjectOnCtx
+    });
+    if (!dataUrl) return;
+    if (format === 'png') {
+      downloadDataUrl(dataUrl, 'teachme-whiteboard.png');
+    } else {
+      openPrintPdfFromDataUrl(
+        dataUrl,
+        t('Teach Me Whiteboard', 'سبورة Teach Me', 'Tableau Teach Me')
+      );
+    }
+  };
 
   const hitTestObject = (worldX: number, worldY: number): WhiteboardObjectPayload | null => {
     const sorted = [...objectsRef.current].sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1));
@@ -871,6 +1207,37 @@ export default function ZoomViewerWidget({
       }
     }
     return null;
+  };
+
+  const pushLocalLaserPoint = (worldPt: WhiteboardStrokePoint, forceBroadcast = false) => {
+    const senderName = currentUserName || (isTutor ? 'Teacher' : 'Student');
+    const now = Date.now();
+    const existing = laserTrailsRef.current.get(currentUserId);
+    const pts = existing ? [...existing.points.slice(-39), { ...worldPt, ts: now }] : [{ ...worldPt, ts: now }];
+    laserTrailsRef.current.set(currentUserId, { senderName, points: pts });
+    lastLaserPointRef.current = worldPt;
+    ensureLaserLoop();
+
+    if (forceBroadcast || now - lastLaserBroadcastRef.current >= 40) {
+      lastLaserBroadcastRef.current = now;
+      onBroadcastEvent?.({
+        type: 'laser',
+        x: worldPt.x,
+        y: worldPt.y,
+        visible: true,
+        senderName,
+        senderId: currentUserId
+      });
+    }
+  };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!canDraw || tool !== 'select') return;
+    const worldPt = screenToWorld(e.clientX, e.clientY);
+    const hit = hitTestObject(worldPt.x, worldPt.y);
+    if (hit && (hit.kind === 'text' || hit.kind === 'sticky')) {
+      openEditorForObject(hit);
+    }
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -885,9 +1252,13 @@ export default function ZoomViewerWidget({
     if (e.pointerType === 'touch') {
       touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touchPointersRef.current.size === 2) {
-        // Cancel any in-progress single-finger stroke
+        // Cancel any in-progress single-finger stroke / shape / laser
         activeStrokeRef.current = null;
+        previewShapeRef.current = null;
+        shapeStartWorldRef.current = null;
+        isLaserActiveRef.current = false;
         dragActionRef.current = null;
+        disableFollowOnManualNav();
         const pts = Array.from(touchPointersRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
         const midX = (pts[0].x + pts[1].x) / 2;
@@ -900,6 +1271,7 @@ export default function ZoomViewerWidget({
           camY: cameraRef.current.y,
           camZoom: cameraRef.current.zoom
         };
+        scheduleRedraw();
         return;
       }
     }
@@ -911,6 +1283,7 @@ export default function ZoomViewerWidget({
       (e.pointerType === 'mouse' && e.button === 1);
 
     if (isPanGesture) {
+      disableFollowOnManualNav();
       activePointerIdRef.current = e.pointerId;
       dragActionRef.current = {
         kind: 'pan',
@@ -927,7 +1300,73 @@ export default function ZoomViewerWidget({
     const worldPt = screenToWorld(e.clientX, e.clientY);
 
     if (tool === 'text') {
-      setEditingText({ worldX: worldPt.x, worldY: worldPt.y, value: '' });
+      setSelectedObjectId(null);
+      setEditingText({
+        kind: 'text',
+        worldX: worldPt.x,
+        worldY: worldPt.y,
+        color: penColor,
+        value: ''
+      });
+      return;
+    }
+
+    if (tool === 'sticky') {
+      const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
+      const newSticky: WhiteboardObjectPayload = {
+        id: genId('stk'),
+        kind: 'sticky',
+        textContent: '',
+        color: stickyColor,
+        fontSize: 18,
+        x: Math.round(worldPt.x - STICKY_DEFAULT_W / 2),
+        y: Math.round(worldPt.y - STICKY_DEFAULT_H / 2),
+        width: STICKY_DEFAULT_W,
+        height: STICKY_DEFAULT_H,
+        rotation: 0,
+        zIndex: maxZ + 1,
+        senderId: currentUserId
+      };
+      const nextObjects = [...objectsRef.current, newSticky];
+      objectsRef.current = nextObjects;
+      setObjects(nextObjects);
+      setSelectedObjectId(newSticky.id);
+      setEditingText({
+        id: newSticky.id,
+        kind: 'sticky',
+        worldX: newSticky.x,
+        worldY: newSticky.y,
+        width: newSticky.width,
+        height: newSticky.height,
+        color: newSticky.color,
+        fontSize: newSticky.fontSize,
+        value: ''
+      });
+      void Promise.resolve(onBroadcastEvent?.({ type: 'object-upsert', object: newSticky }));
+      return;
+    }
+
+    if (tool === 'laser') {
+      setSelectedObjectId(null);
+      activePointerIdRef.current = e.pointerId;
+      isLaserActiveRef.current = true;
+      pushLocalLaserPoint(worldPt, true);
+      return;
+    }
+
+    if (tool === 'shape') {
+      setSelectedObjectId(null);
+      activePointerIdRef.current = e.pointerId;
+      shapeStartWorldRef.current = worldPt;
+      previewShapeRef.current = {
+        id: 'preview-shape',
+        mode: 'draw',
+        color: penColor,
+        width: penWidth,
+        points: [worldPt],
+        senderId: currentUserId
+      };
+      scheduleRedraw();
       return;
     }
 
@@ -950,14 +1389,16 @@ export default function ZoomViewerWidget({
       return;
     }
 
-    // Pen or Eraser stroke
+    // Pen, Highlighter, or Eraser stroke
     setSelectedObjectId(null);
     activePointerIdRef.current = e.pointerId;
+    const isHighlight = tool === 'highlight';
+    const isErase = tool === 'erase';
     activeStrokeRef.current = {
       id: genId('st'),
-      mode: tool === 'erase' ? 'erase' : 'draw',
-      color: tool === 'erase' ? '#FFFFFF' : penColor,
-      width: tool === 'erase' ? eraserWidth : penWidth,
+      mode: isErase ? 'erase' : 'draw',
+      color: isErase ? '#FFFFFF' : isHighlight ? highlighterColor : penColor,
+      width: isErase ? eraserWidth : isHighlight ? highlighterWidth : penWidth,
       points: [worldPt],
       senderId: currentUserId
     };
@@ -1019,12 +1460,32 @@ export default function ZoomViewerWidget({
       return;
     }
 
+    if (isLaserActiveRef.current && canDraw) {
+      e.preventDefault();
+      const pt = screenToWorld(e.clientX, e.clientY);
+      pushLocalLaserPoint(pt, false);
+      return;
+    }
+
+    if (previewShapeRef.current && shapeStartWorldRef.current && canDraw) {
+      e.preventDefault();
+      const cur = screenToWorld(e.clientX, e.clientY);
+      previewShapeRef.current = {
+        ...previewShapeRef.current,
+        points: generateShapePoints(shapeKind, shapeStartWorldRef.current, cur)
+      };
+      scheduleRedraw();
+      return;
+    }
+
     if (!canDraw || !activeStrokeRef.current) return;
     e.preventDefault();
 
     const nativeEvt = e.nativeEvent as PointerEvent;
     const coalesced =
-      typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : [nativeEvt];
+      typeof nativeEvt.getCoalescedEvents === 'function'
+        ? nativeEvt.getCoalescedEvents()
+        : [nativeEvt];
     const pts = activeStrokeRef.current.points;
     let added = false;
     const minDist = 1.5 / Math.max(0.4, cameraRef.current.zoom);
@@ -1056,11 +1517,62 @@ export default function ZoomViewerWidget({
     if (activePointerIdRef.current !== null && e.pointerId !== activePointerIdRef.current) return;
     activePointerIdRef.current = null;
 
+    if (isLaserActiveRef.current) {
+      isLaserActiveRef.current = false;
+      const lastPt = lastLaserPointRef.current || screenToWorld(e.clientX, e.clientY);
+      onBroadcastEvent?.({
+        type: 'laser',
+        x: lastPt.x,
+        y: lastPt.y,
+        visible: false,
+        senderName: currentUserName || (isTutor ? 'Teacher' : 'Student'),
+        senderId: currentUserId
+      });
+      return;
+    }
+
     const drag = dragActionRef.current;
     dragActionRef.current = null;
     if (drag && drag.kind === 'move-obj') {
       const finalObj = objectsRef.current.find((o) => o.id === drag.objId);
       if (finalObj) commitObjectUpdate(finalObj, false);
+      return;
+    }
+
+    if (previewShapeRef.current && shapeStartWorldRef.current) {
+      const startPt = shapeStartWorldRef.current;
+      const endPt = screenToWorld(e.clientX, e.clientY);
+      const draft = previewShapeRef.current;
+      previewShapeRef.current = null;
+      shapeStartWorldRef.current = null;
+
+      if (!canDraw || Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) < 3) {
+        scheduleRedraw();
+        return;
+      }
+
+      const finishedShape: WhiteboardStrokePayload = {
+        id: genId('shp'),
+        mode: 'draw',
+        color: draft.color,
+        width: draft.width,
+        points: generateShapePoints(shapeKind, startPt, endPt),
+        senderId: currentUserId
+      };
+      const nextStrokes = [...strokesRef.current, finishedShape];
+      strokesRef.current = nextStrokes;
+      redoStackRef.current = [];
+      setStrokes(nextStrokes);
+      setRedoStack([]);
+      Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finishedShape })).then((ok) => {
+        if (ok === false) {
+          setStrokes((prev) => {
+            const rolled = prev.filter((s) => s.id !== finishedShape.id);
+            strokesRef.current = rolled;
+            return rolled;
+          });
+        }
+      });
       return;
     }
 
@@ -1089,7 +1601,7 @@ export default function ZoomViewerWidget({
     });
   };
 
-  // Resize / Rotate overlay handle pointer handlers (for selected image/text)
+  // Resize / Rotate overlay handle pointer handlers (for selected image/text/sticky)
   const startObjectHandleDrag = (
     e: React.PointerEvent,
     obj: WhiteboardObjectPayload,
@@ -1109,30 +1621,39 @@ export default function ZoomViewerWidget({
 
       let updated: WhiteboardObjectPayload;
       if (mode === 'resize-obj') {
-        const aspect = obj.width / Math.max(1, obj.height);
-        const dx = cur.x - startPt.x;
-        const dy = cur.y - startPt.y;
-        const delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy * aspect;
-        let nextW = Math.max(48, Math.round(obj.width + delta));
-        let nextH = Math.max(24, Math.round(nextW / aspect));
-        let nextFontSize = obj.fontSize;
+        if (obj.kind === 'sticky') {
+          const nextW = Math.max(120, Math.round(obj.width + (cur.x - startPt.x)));
+          const nextH = Math.max(96, Math.round(obj.height + (cur.y - startPt.y)));
+          updated = { ...current, width: nextW, height: nextH };
+        } else {
+          const aspect = obj.width / Math.max(1, obj.height);
+          const dx = cur.x - startPt.x;
+          const dy = cur.y - startPt.y;
+          const delta = Math.abs(dx) >= Math.abs(dy) ? dx : dy * aspect;
+          let nextW = Math.max(48, Math.round(obj.width + delta));
+          let nextH = Math.max(24, Math.round(nextW / aspect));
+          let nextFontSize = obj.fontSize;
 
-        if (obj.kind === 'text') {
-          const baseFontSize = obj.fontSize || 22;
-          const rawScale = nextW / Math.max(1, obj.width);
-          const clampedFontSize = Math.max(10, Math.min(160, Math.round(baseFontSize * rawScale)));
-          const effectiveScale = clampedFontSize / Math.max(1, baseFontSize);
-          nextFontSize = clampedFontSize;
-          nextW = Math.max(48, Math.round(obj.width * effectiveScale));
-          nextH = Math.max(24, Math.round(obj.height * effectiveScale));
+          if (obj.kind === 'text') {
+            const baseFontSize = obj.fontSize || 22;
+            const rawScale = nextW / Math.max(1, obj.width);
+            const clampedFontSize = Math.max(
+              10,
+              Math.min(160, Math.round(baseFontSize * rawScale))
+            );
+            const effectiveScale = clampedFontSize / Math.max(1, baseFontSize);
+            nextFontSize = clampedFontSize;
+            nextW = Math.max(48, Math.round(obj.width * effectiveScale));
+            nextH = Math.max(24, Math.round(obj.height * effectiveScale));
+          }
+
+          updated = {
+            ...current,
+            width: nextW,
+            height: nextH,
+            ...(current.kind === 'text' ? { fontSize: nextFontSize } : {})
+          };
         }
-
-        updated = {
-          ...current,
-          width: nextW,
-          height: nextH,
-          ...(current.kind === 'text' ? { fontSize: nextFontSize } : {})
-        };
       } else {
         const startAngle = Math.atan2(startPt.y - cy, startPt.x - cx);
         const curAngle = Math.atan2(cur.y - cy, cur.x - cx);
@@ -1162,7 +1683,23 @@ export default function ZoomViewerWidget({
     if (!canDraw) return;
     const nextZ = Math.max(1, (obj.zIndex || 1) + delta);
     const updated = { ...obj, zIndex: nextZ };
-    setObjects((prev) => prev.map((o) => (o.id === obj.id ? updated : o)));
+    setObjects((prev) => {
+      const next = prev.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = next;
+      return next;
+    });
+    commitObjectUpdate(updated, false);
+  };
+
+  const recolorStickyObject = (obj: WhiteboardObjectPayload, colorHex: string) => {
+    if (!canDraw || obj.kind !== 'sticky') return;
+    const updated: WhiteboardObjectPayload = { ...obj, color: colorHex };
+    setStickyColor(colorHex);
+    setObjects((prev) => {
+      const next = prev.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = next;
+      return next;
+    });
     commitObjectUpdate(updated, false);
   };
 
@@ -1178,7 +1715,11 @@ export default function ZoomViewerWidget({
       width: Math.max(48, Math.round(obj.width * scale)),
       height: Math.max(24, Math.round(obj.height * scale))
     };
-    setObjects((prev) => prev.map((o) => (o.id === obj.id ? updated : o)));
+    setObjects((prev) => {
+      const next = prev.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = next;
+      return next;
+    });
     commitObjectUpdate(updated, false);
   };
 
@@ -1187,7 +1728,63 @@ export default function ZoomViewerWidget({
       setEditingText(null);
       return;
     }
+
     const text = editingText.value.trim();
+    const prevExisting = editingText.id
+      ? objectsRef.current.find((o) => o.id === editingText.id) || null
+      : null;
+
+    if (editingText.kind === 'sticky') {
+      const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
+      const updatedSticky: WhiteboardObjectPayload = prevExisting
+        ? {
+            ...prevExisting,
+            textContent: text,
+            color: editingText.color || prevExisting.color || stickyColor
+          }
+        : {
+            id: editingText.id || genId('stk'),
+            kind: 'sticky',
+            textContent: text,
+            color: editingText.color || stickyColor,
+            fontSize: editingText.fontSize || 18,
+            x: Math.round(editingText.worldX),
+            y: Math.round(editingText.worldY),
+            width: editingText.width || STICKY_DEFAULT_W,
+            height: editingText.height || STICKY_DEFAULT_H,
+            rotation: 0,
+            zIndex: maxZ + 1,
+            senderId: currentUserId
+          };
+
+      const nextObjects = prevExisting
+        ? objectsRef.current.map((o) => (o.id === updatedSticky.id ? updatedSticky : o))
+        : [...objectsRef.current, updatedSticky];
+      objectsRef.current = nextObjects;
+      setObjects(nextObjects);
+      setSelectedObjectId(updatedSticky.id);
+      setEditingText(null);
+      setTool('select');
+
+      const ok = await Promise.resolve(
+        onBroadcastEvent?.({ type: 'object-upsert', object: updatedSticky })
+      );
+      if (ok === false) {
+        setObjects((prev) => {
+          const rolledBack = prevExisting
+            ? prev.map((o) => (o.id === updatedSticky.id ? prevExisting : o))
+            : prev.filter((o) => o.id !== updatedSticky.id);
+          objectsRef.current = rolledBack;
+          return rolledBack;
+        });
+        setSelectedObjectId((cur) => (cur === updatedSticky.id ? null : cur));
+        setUploadError(
+          t('Permission denied to update note.', 'لا تملك صلاحية تعديل الملاحظة.', 'Autorisation refusée.')
+        );
+      }
+      return;
+    }
+
     if (!text) {
       setEditingText(null);
       return;
@@ -1195,26 +1792,32 @@ export default function ZoomViewerWidget({
     const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
     const lines = text.split('\n');
     const longest = Math.max(...lines.map((l) => l.length), 6);
-    const fontSize = Math.max(18, Math.min(40, penWidth * 4 + 14));
+    const fontSize = prevExisting?.fontSize || Math.max(18, Math.min(40, penWidth * 4 + 14));
     const width = Math.min(520, Math.max(120, Math.round(longest * fontSize * 0.62) + 16));
     const height = Math.max(40, Math.round(lines.length * fontSize * 1.35) + 12);
 
-    const newObj: WhiteboardObjectPayload = {
-      id: editingText.id || genId('txt'),
-      kind: 'text',
-      textContent: text,
-      color: penColor,
-      fontSize,
-      x: Math.round(editingText.worldX),
-      y: Math.round(editingText.worldY),
-      width,
-      height,
-      rotation: 0,
-      zIndex: maxZ + 1,
-      senderId: currentUserId
-    };
+    const newObj: WhiteboardObjectPayload = prevExisting
+      ? {
+          ...prevExisting,
+          textContent: text,
+          width,
+          height
+        }
+      : {
+          id: editingText.id || genId('txt'),
+          kind: 'text',
+          textContent: text,
+          color: editingText.color || penColor,
+          fontSize,
+          x: Math.round(editingText.worldX),
+          y: Math.round(editingText.worldY),
+          width,
+          height,
+          rotation: 0,
+          zIndex: maxZ + 1,
+          senderId: currentUserId
+        };
 
-    const prevExisting = objectsRef.current.find((o) => o.id === newObj.id) || null;
     const nextObjects = prevExisting
       ? objectsRef.current.map((o) => (o.id === newObj.id ? newObj : o))
       : [...objectsRef.current, newObj];
@@ -1236,7 +1839,9 @@ export default function ZoomViewerWidget({
         return rolledBack;
       });
       setSelectedObjectId((cur) => (cur === newObj.id ? null : cur));
-      setUploadError(t('Permission denied to add text.', 'لا تملك صلاحية إضافة نص.'));
+      setUploadError(
+        t('Permission denied to add text.', 'لا تملك صلاحية إضافة نص.', 'Autorisation refusée.')
+      );
     }
   };
 
@@ -1256,14 +1861,76 @@ export default function ZoomViewerWidget({
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      containerRef.current
+        .requestFullscreen()
+        .then(() => setIsFullscreen(true))
+        .catch(() => {});
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      document
+        .exitFullscreen()
+        .then(() => setIsFullscreen(false))
+        .catch(() => {});
     }
   };
 
-  const selectedObject = selectedObjectId ? objects.find((o) => o.id === selectedObjectId) || null : null;
-  const activeSize = tool === 'erase' ? eraserWidth : penWidth;
+  const selectedObject = selectedObjectId
+    ? objects.find((o) => o.id === selectedObjectId) || null
+    : null;
+
+  const activeSize =
+    tool === 'erase' ? eraserWidth : tool === 'highlight' ? highlighterWidth : penWidth;
+  const activeSwatchColor =
+    tool === 'highlight'
+      ? HIGHLIGHTER_SWATCHES.find((s) => s.color === highlighterColor)?.preview || '#FACC15'
+      : tool === 'sticky'
+      ? stickyColor
+      : penColor;
+
+  const stageWidth = stageRef.current?.clientWidth || 360;
+  const stageHeight = stageRef.current?.clientHeight || 480;
+  const editingScreenLeft = editingText
+    ? Math.max(12, Math.min(stageWidth - 264, editingText.worldX * camera.zoom + camera.x))
+    : 12;
+  const editingScreenTop = editingText
+    ? Math.max(60, Math.min(stageHeight - 190, editingText.worldY * camera.zoom + camera.y))
+    : 60;
+  const editingStickyPalette =
+    editingText?.kind === 'sticky' ? getStickyPalette(editingText.color || stickyColor) : null;
+
+  const shapeOptions: { kind: ShapeKind; label: string; icon: ReactNode }[] = [
+    {
+      kind: 'line',
+      label: t('Line', 'خط مستقيم', 'Ligne'),
+      icon: <Minus className="w-4 h-4 -rotate-45" />
+    },
+    {
+      kind: 'arrow',
+      label: t('Arrow', 'سهم', 'Flèche'),
+      icon: <MoveUpRight className="w-4 h-4" />
+    },
+    {
+      kind: 'rect',
+      label: t('Rectangle', 'مستطيل', 'Rectangle'),
+      icon: <Square className="w-4 h-4" />
+    },
+    {
+      kind: 'ellipse',
+      label: t('Circle / Ellipse', 'دائرة / بيضاوي', 'Ellipse'),
+      icon: <Circle className="w-4 h-4" />
+    },
+    {
+      kind: 'triangle',
+      label: t('Triangle', 'مثلث', 'Triangle'),
+      icon: <Triangle className="w-4 h-4" />
+    }
+  ];
+
+  const bgOptions: { id: StudyBackground; label: string }[] = [
+    { id: 'plain', label: t('Plain', 'ورقة بيضاء', 'Uni') },
+    { id: 'dots', label: t('Dots', 'نقاط', 'Points') },
+    { id: 'grid', label: t('Math Grid', 'شبكة رياضيات', 'Quadrillage') },
+    { id: 'lined', label: t('Lined', 'ورقة مسطّرة', 'Ligné') }
+  ];
 
   return (
     <div
@@ -1285,7 +1952,7 @@ export default function ZoomViewerWidget({
       }}
       className={`bg-white flex flex-col text-slate-900 font-sans select-none overflow-hidden relative ${
         isEmbedded
-          ? 'w-full h-full min-h-[300px] rounded-2xl border border-slate-200 shadow-sm'
+          ? 'w-full h-full min-h-[300px] rounded-2xl border border-slate-200/90 shadow-sm'
           : 'fixed inset-0 z-50'
       }`}
     >
@@ -1303,7 +1970,7 @@ export default function ZoomViewerWidget({
         }}
       />
 
-      {/* Full-Bleed Infinite White Canvas Stage */}
+      {/* Full-Bleed Infinite Study Canvas Stage */}
       <div
         ref={stageRef}
         onWheel={handleWheel}
@@ -1315,6 +1982,7 @@ export default function ZoomViewerWidget({
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
+          onDoubleClick={handleCanvasDoubleClick}
           style={{ touchAction: 'none' }}
           className={`w-full h-full block bg-white ${
             tool === 'hand' || !canDraw
@@ -1329,7 +1997,7 @@ export default function ZoomViewerWidget({
           }`}
         />
 
-        {/* Selected Object Interactive Selection Box (Resize, Rotate, Layer, Delete) */}
+        {/* Selected Object Interactive Selection Box (Edit, Sticky Colors, Resize, Rotate, Layer, Delete) */}
         {canDraw && selectedObject && (
           <div
             style={{
@@ -1341,112 +2009,185 @@ export default function ZoomViewerWidget({
               transform: `rotate(${selectedObject.rotation || 0}deg)`,
               transformOrigin: 'center center'
             }}
-            className="pointer-events-none border-2 border-blue-600 rounded-lg z-20"
+            className="pointer-events-none border-2 border-[#2563EB] rounded-xl z-20"
           >
-            {/* Object Mini Action Pill */}
-            <div className="pointer-events-auto absolute -top-11 left-1/2 -translate-x-1/2 bg-white border border-slate-200 shadow-md rounded-xl px-1 py-1 flex items-center gap-0.5 whitespace-nowrap">
+            {/* Object Floating Mini Action Pill */}
+            <div
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
+            >
+              {(selectedObject.kind === 'text' || selectedObject.kind === 'sticky') && (
+                <button
+                  type="button"
+                  onClick={() => openEditorForObject(selectedObject)}
+                  className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center ${BTN_PRESS}`}
+                  title={t('Edit text', 'تعديل النص', 'Modifier le texte')}
+                  aria-label={t('Edit text', 'تعديل النص', 'Modifier le texte')}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {selectedObject.kind === 'sticky' && (
+                <>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                  <div className="flex items-center gap-1 px-1">
+                    {STICKY_COLORS.map((hex) => {
+                      const active =
+                        (selectedObject.color || STICKY_COLORS[0]).toUpperCase() ===
+                        hex.toUpperCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => recolorStickyObject(selectedObject, hex)}
+                          className={`w-5 h-5 rounded-full border ${BTN_PRESS} ${
+                            active
+                              ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
+                              : 'border-slate-300/90'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          title={t('Change note color', 'تغيير لون الملاحظة', 'Changer la couleur')}
+                          aria-label={t(
+                            'Change note color',
+                            'تغيير لون الملاحظة',
+                            'Changer la couleur'
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                </>
+              )}
+
               {selectedObject.kind === 'text' && (
                 <>
                   <button
                     type="button"
                     onClick={() => adjustTextFontSize(selectedObject, -4)}
-                    className="h-8 px-2 rounded-lg hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center"
+                    className={`h-8 px-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
                     title={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
+                    aria-label={t('Smaller text', 'تصغير النص', 'Réduire le texte')}
                   >
                     A-
                   </button>
                   <button
                     type="button"
                     onClick={() => adjustTextFontSize(selectedObject, 4)}
-                    className="h-8 px-2 rounded-lg hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center"
+                    className={`h-8 px-2 rounded-xl hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center ${BTN_PRESS}`}
                     title={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
+                    aria-label={t('Larger text', 'تكبير النص', 'Agrandir le texte')}
                   >
                     A+
                   </button>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                 </>
               )}
+
               <button
                 type="button"
                 onClick={() => adjustObjectLayer(selectedObject, 1)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center"
+                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Bring Forward', 'للأمام', 'Avancer')}
+                aria-label={t('Bring Forward', 'للأمام', 'Avancer')}
               >
                 <ArrowUp className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => adjustObjectLayer(selectedObject, -1)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center"
+                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Send Backward', 'للخلف', 'Reculer')}
+                aria-label={t('Send Backward', 'للخلف', 'Reculer')}
               >
                 <ArrowDown className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onPointerDown={(e) => startObjectHandleDrag(e, selectedObject, 'rotate-obj')}
-                className="w-8 h-8 rounded-lg hover:bg-blue-50 text-blue-600 flex items-center justify-center cursor-grab"
+                className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center cursor-grab ${BTN_PRESS}`}
                 title={t('Rotate', 'تدوير', 'Pivoter')}
+                aria-label={t('Rotate', 'تدوير', 'Pivoter')}
               >
                 <RotateCw className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => handleDeleteObject(selectedObject.id)}
-                className="w-8 h-8 rounded-lg hover:bg-rose-50 text-rose-600 flex items-center justify-center"
+                className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Delete', 'حذف', 'Supprimer')}
+                aria-label={t('Delete', 'حذف', 'Supprimer')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Bottom-Right Aspect-Ratio Resize Handle */}
+            {/* Bottom-Right Resize Handle */}
             <div
               onPointerDown={(e) => startObjectHandleDrag(e, selectedObject, 'resize-obj')}
-              className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-blue-600 border-2 border-white shadow-md cursor-nwse-resize"
+              className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
               title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
+              aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
             />
           </div>
         )}
 
-        {/* Inline Text Placement Input */}
+        {/* Inline Text / Sticky Note Editor Overlay */}
         {canDraw && editingText && (
           <div
             style={{
               position: 'absolute',
-              left: `${Math.max(12, editingText.worldX * camera.zoom + camera.x)}px`,
-              top: `${Math.max(56, editingText.worldY * camera.zoom + camera.y)}px`
+              left: `${editingScreenLeft}px`,
+              top: `${editingScreenTop}px`,
+              backgroundColor: editingStickyPalette ? editingStickyPalette.bg : '#FFFFFF',
+              borderColor: editingStickyPalette ? editingStickyPalette.border : '#2563EB'
             }}
-            className="z-30 bg-white border-2 border-blue-500 rounded-xl shadow-lg p-2 flex items-start gap-1.5 max-w-[260px]"
+            className="z-30 border-2 rounded-2xl shadow-[0_12px_32px_rgba(9,23,71,0.14)] p-2.5 flex items-start gap-2 max-w-[260px]"
           >
             <textarea
               autoFocus
-              rows={2}
+              rows={editingText.kind === 'sticky' ? 4 : 2}
               value={editingText.value}
               onChange={(e) => setEditingText({ ...editingText, value: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  handleCommitText();
+                  void handleCommitText();
                 } else if (e.key === 'Escape') {
                   setEditingText(null);
                 }
               }}
-              placeholder={t('Type text...', 'اكتب نصاً...', 'Saisir du texte...')}
-              className="w-44 text-sm text-slate-900 bg-transparent outline-none resize-none"
+              placeholder={
+                editingText.kind === 'sticky'
+                  ? t('Write a study note...', 'اكتب ملاحظة دراسية...', 'Écrire une note...')
+                  : t('Type text...', 'اكتب نصاً...', 'Saisir du texte...')
+              }
+              aria-label={
+                editingText.kind === 'sticky'
+                  ? t('Sticky note text', 'نص الملاحظة', 'Texte du post-it')
+                  : t('Whiteboard text', 'نص السبورة', 'Texte du tableau')
+              }
+              style={{
+                color: editingStickyPalette ? editingStickyPalette.ink : '#091747'
+              }}
+              className="w-44 text-sm font-medium bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
             />
             <div className="flex flex-col gap-1">
               <button
                 type="button"
-                onClick={handleCommitText}
-                className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center"
+                onClick={() => void handleCommitText()}
+                className={`w-9 h-9 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shadow-sm ${BTN_PRESS}`}
+                title={t('Save', 'حفظ', 'Enregistrer')}
+                aria-label={t('Save', 'حفظ', 'Enregistrer')}
               >
                 <Check className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setEditingText(null)}
-                className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center"
+                className={`w-9 h-9 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200/80 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Cancel', 'إلغاء', 'Annuler')}
+                aria-label={t('Cancel', 'إلغاء', 'Annuler')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1456,69 +2197,161 @@ export default function ZoomViewerWidget({
 
         {/* Drag-Drop Overlay */}
         {isDragOver && canDraw && (
-          <div className="absolute inset-3 z-30 rounded-2xl border-2 border-dashed border-blue-500 bg-blue-50/70 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 pointer-events-none">
-            <ImagePlus className="w-8 h-8 text-blue-600" />
-            <p className="text-sm font-bold text-blue-700">
-              {t('Drop image onto whiteboard', 'أفلت الصورة على السبورة', 'Déposez l\'image ici')}
+          <div className="absolute inset-3 z-30 rounded-2xl border-2 border-dashed border-[#2563EB] bg-blue-50/75 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 pointer-events-none">
+            <ImagePlus className="w-8 h-8 text-[#2563EB]" />
+            <p className="text-sm font-bold text-[#2563EB]">
+              {t('Drop image onto whiteboard', 'أفلت الصورة على السبورة', "Déposez l'image ici")}
             </p>
           </div>
         )}
 
-        {/* Top-Left Compact Status Pill */}
-        <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 pointer-events-none">
+        {/* Top-Left Compact Status Pill + Student "Follow Teacher" Pill */}
+        <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(50%-12px)] pointer-events-none">
           {canDraw ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/95 backdrop-blur text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full shadow-sm">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-emerald-700 border border-emerald-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {isTutor
-                ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
-                : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')}
+              <span className="hidden sm:inline">
+                {isTutor
+                  ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
+                  : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')}
+              </span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white/95 backdrop-blur text-slate-600 border border-slate-200 px-2.5 py-1 rounded-full shadow-sm">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-slate-600 border border-slate-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
               <Eye className="w-3.5 h-3.5 text-slate-500" />
-              {t('View only', 'للعرض فقط', 'Lecture seule')}
+              <span className="hidden sm:inline">
+                {t('View only', 'للعرض فقط', 'Lecture seule')}
+              </span>
             </span>
           )}
+
+          {!isTutor && !followTeacher && hasTeacherViewport && (
+            <button
+              type="button"
+              onClick={handleSnapFollowTeacher}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-1.5 min-h-[36px] rounded-full shadow-[0_8px_22px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
+              title={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
+              aria-label={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}</span>
+            </button>
+          )}
+
           {uploadingImage && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-blue-600 text-white px-2.5 py-1 rounded-full shadow-sm">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 py-1.5 rounded-full shadow-sm">
               <Loader2 className="w-3 h-3 animate-spin" />
               {t('Uploading...', 'جاري الرفع...', 'Envoi...')}
             </span>
           )}
         </div>
 
-        {/* Top-Right Compact Zoom + Fit + Stream + Fullscreen Pill */}
-        <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 bg-white/95 backdrop-blur border border-slate-200/90 p-1 rounded-xl shadow-sm">
+        {/* Brief Miro Sync Confirmation Pill */}
+        {viewportSyncNotice && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none">
+            <Check className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{viewportSyncNotice}</span>
+          </div>
+        )}
+
+        {/* Top-Right Floating Pill: Study Paper, Bring Everyone, Export, Zoom, Fit, Broadcast, Fullscreen */}
+        <div
+          className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 max-w-[calc(100%-72px)] overflow-x-auto ${PILL_CHROME}`}
+        >
+          {/* Study Paper Grid Switcher */}
+          <button
+            type="button"
+            onClick={() => setOpenPopover((p) => (p === 'bg' ? 'none' : 'bg'))}
+            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'bg'
+                ? 'bg-[#2563EB] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+            title={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
+            aria-label={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
+          >
+            <Grid3x3 className="w-4 h-4" />
+          </button>
+
+          {/* Miro "Bring Everyone to Me" (Tutor only) */}
+          {isTutor && (
+            <button
+              type="button"
+              onClick={handleBringEveryoneToMe}
+              className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
+              title={t('Bring everyone to me', 'جذب الجميع لعرضي', 'Amener tout le monde ici')}
+              aria-label={t(
+                'Bring everyone to me',
+                'جذب الجميع لعرضي',
+                'Amener tout le monde ici'
+              )}
+            >
+              <Users className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Export PNG / PDF */}
+          <button
+            type="button"
+            onClick={() => setOpenPopover((p) => (p === 'export' ? 'none' : 'export'))}
+            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'export'
+                ? 'bg-[#2563EB] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+            title={t('Export Board (PNG / PDF)', 'تصدير السبورة (PNG / PDF)', 'Exporter (PNG / PDF)')}
+            aria-label={t(
+              'Export Board (PNG / PDF)',
+              'تصدير السبورة (PNG / PDF)',
+              'Exporter (PNG / PDF)'
+            )}
+          >
+            <Download className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
+
           <button
             type="button"
             onClick={() => {
               const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(cameraRef.current.zoom * 0.8, r ? r.left + r.width / 2 : 200, r ? r.top + r.height / 2 : 200);
+              zoomAtPoint(
+                cameraRef.current.zoom * 0.8,
+                r ? r.left + r.width / 2 : 200,
+                r ? r.top + r.height / 2 : 200
+              );
             }}
-            className="w-9 h-9 rounded-lg text-slate-600 hover:bg-slate-100 flex items-center justify-center"
+            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
             title={t('Zoom Out', 'تصغير', 'Dézoomer')}
+            aria-label={t('Zoom Out', 'تصغير', 'Dézoomer')}
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className="text-[11px] font-bold font-mono text-slate-700 px-1 min-w-[38px] text-center">
+          <span className="hidden sm:inline text-[11px] font-bold font-mono text-slate-700 px-1 min-w-[38px] text-center">
             {Math.round(camera.zoom * 100)}%
           </span>
           <button
             type="button"
             onClick={() => {
               const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(cameraRef.current.zoom * 1.25, r ? r.left + r.width / 2 : 200, r ? r.top + r.height / 2 : 200);
+              zoomAtPoint(
+                cameraRef.current.zoom * 1.25,
+                r ? r.left + r.width / 2 : 200,
+                r ? r.top + r.height / 2 : 200
+              );
             }}
-            className="w-9 h-9 rounded-lg text-slate-600 hover:bg-slate-100 flex items-center justify-center"
+            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
             title={t('Zoom In', 'تكبير', 'Zoomer')}
+            aria-label={t('Zoom In', 'تكبير', 'Zoomer')}
           >
             <ZoomIn className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleFitToContent}
-            className="w-9 h-9 rounded-lg text-blue-600 hover:bg-blue-50 flex items-center justify-center"
+            className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
             title={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
+            aria-label={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
           >
             <Scan className="w-4 h-4" />
           </button>
@@ -1526,10 +2359,13 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={onToggleStreamCanvas}
-              className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-                isStreamingCanvas ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                isStreamingCanvas
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
               }`}
-              title={t('Broadcast Board', 'بث السبورة')}
+              title={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
+              aria-label={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
             >
               <Radio className="w-4 h-4" />
             </button>
@@ -1537,8 +2373,9 @@ export default function ZoomViewerWidget({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="w-9 h-9 rounded-lg text-slate-600 hover:bg-slate-100 flex items-center justify-center"
+            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
             title={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
+            aria-label={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -1546,84 +2383,256 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center ml-0.5"
+              className={`w-9 h-9 min-w-[36px] rounded-xl bg-slate-900 text-white flex items-center justify-center ml-0.5 ${BTN_PRESS}`}
               title={t('Close', 'إغلاق', 'Fermer')}
+              aria-label={t('Close', 'إغلاق', 'Fermer')}
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
+        {/* Top-Right Popover: Study Paper Grid */}
+        {openPopover === 'bg' && (
+          <div
+            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
+              {t('Study Paper', 'خلفية الورقة', 'Fond de page')}
+            </span>
+            {bgOptions.map((opt) => {
+              const active = bgMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeBackground(opt.id)}
+                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between ${BTN_PRESS} ${
+                    active
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {active && <Check className="w-3.5 h-3.5" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Top-Right Popover: Export PNG / PDF */}
+        {openPopover === 'export' && (
+          <div
+            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
+              {t('Export Notes', 'تصدير الملاحظات', 'Exporter')}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleExportBoard('png')}
+              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+            >
+              <FileImage className="w-4 h-4 text-[#2563EB]" />
+              <span>{t('Download PNG', 'تنزيل صورة PNG', 'Télécharger PNG')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportBoard('pdf')}
+              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+            >
+              <Printer className="w-4 h-4 text-[#2563EB]" />
+              <span>{t('Save / Print PDF', 'حفظ / طباعة PDF', 'Enregistrer PDF')}</span>
+            </button>
+          </div>
+        )}
+
         {/* Upload Error Notice */}
         {uploadError && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2 max-w-[calc(100%-24px)]">
             <span>{uploadError}</span>
-            <button type="button" onClick={() => setUploadError(null)}>
+            <button
+              type="button"
+              onClick={() => setUploadError(null)}
+              aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
+            >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* ONE Compact Floating Mobile-First Toolbar (Bottom Center) */}
+        {/* Bottom Center Knowunity + Miro Floating Pill Toolbar */}
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] flex flex-col items-center gap-2">
-          {/* Collapsible Color Popover */}
-          {canDraw && openPopover === 'color' && (
-            <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-2xl shadow-xl p-2.5 flex items-center gap-2 flex-wrap justify-center max-w-[320px]">
-              {PRESET_COLORS.map((c) => {
-                const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
+          {/* Collapsible Shapes Popover */}
+          {canDraw && openPopover === 'shape' && (
+            <div
+              className={`${PILL_CHROME} p-1.5 flex items-center gap-1 flex-wrap justify-center max-w-[calc(100vw-24px)]`}
+            >
+              {shapeOptions.map((opt) => {
+                const active = shapeKind === opt.kind;
                 return (
                   <button
-                    key={c.hex}
+                    key={opt.kind}
                     type="button"
                     onClick={() => {
-                      setPenColor(c.hex);
+                      setShapeKind(opt.kind);
+                      setTool('shape');
                       setOpenPopover('none');
                     }}
-                    aria-label={c.label}
-                    className={`w-8 h-8 rounded-full transition-transform ${
-                      isSelected ? 'ring-2 ring-blue-600 ring-offset-2 scale-105' : 'border border-slate-300'
+                    className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                      active
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'text-slate-700 hover:bg-slate-100'
                     }`}
-                    style={{ backgroundColor: c.hex }}
-                  />
+                    title={opt.label}
+                    aria-label={opt.label}
+                  >
+                    {opt.icon}
+                  </button>
                 );
               })}
-              <input
-                ref={customColorInputRef}
-                type="color"
-                value={penColor}
-                onChange={(e) => setPenColor(e.target.value)}
-                className="sr-only"
-              />
-              <button
-                type="button"
-                onClick={() => customColorInputRef.current?.click()}
-                className="h-8 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
-              >
-                <Palette className="w-3.5 h-3.5 text-blue-600" />
-                <span>{t('Custom', 'مخصص', 'Perso')}</span>
-              </button>
             </div>
           )}
 
-          {/* Collapsible Size Popover */}
+          {/* Collapsible Context-Aware Color Popover (Pen / Highlighter / Sticky) */}
+          {canDraw && openPopover === 'color' && (
+            <div
+              className={`${PILL_CHROME} p-2.5 flex items-center gap-2 flex-wrap justify-center max-w-[min(320px,calc(100vw-24px))]`}
+            >
+              {tool === 'highlight' ? (
+                HIGHLIGHTER_SWATCHES.map((swatch) => {
+                  const isSelected = highlighterColor === swatch.color;
+                  return (
+                    <button
+                      key={swatch.color}
+                      type="button"
+                      onClick={() => {
+                        setHighlighterColor(swatch.color);
+                        setOpenPopover('none');
+                      }}
+                      aria-label={swatch.label}
+                      title={swatch.label}
+                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
+                        isSelected
+                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
+                          : 'border border-slate-300/80'
+                      }`}
+                      style={{ backgroundColor: swatch.preview }}
+                    />
+                  );
+                })
+              ) : tool === 'sticky' ? (
+                STICKY_COLORS.map((hex) => {
+                  const isSelected = stickyColor.toUpperCase() === hex.toUpperCase();
+                  return (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => {
+                        setStickyColor(hex);
+                        setOpenPopover('none');
+                      }}
+                      aria-label={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                      title={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
+                        isSelected
+                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
+                          : 'border border-slate-300/90'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  );
+                })
+              ) : (
+                <>
+                  {PRESET_COLORS.map((c) => {
+                    const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onClick={() => {
+                          setPenColor(c.hex);
+                          setOpenPopover('none');
+                        }}
+                        aria-label={c.label}
+                        title={c.label}
+                        className={`w-8 h-8 rounded-full ${BTN_PRESS} ${
+                          isSelected
+                            ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
+                            : 'border border-slate-300'
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                  <input
+                    ref={customColorInputRef}
+                    type="color"
+                    value={penColor}
+                    onChange={(e) => setPenColor(e.target.value)}
+                    className="sr-only"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => customColorInputRef.current?.click()}
+                    className={`h-8 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 ${BTN_PRESS}`}
+                    aria-label={t('Custom color', 'لون مخصص', 'Couleur personnalisée')}
+                  >
+                    <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
+                    <span>{t('Custom', 'مخصص', 'Perso')}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Collapsible Size Popover (Pen / Highlighter / Eraser) */}
           {canDraw && openPopover === 'size' && (
-            <div className="bg-white/95 backdrop-blur border border-slate-200 rounded-2xl shadow-xl px-3 py-2.5 flex items-center gap-2.5 flex-wrap justify-center max-w-[330px]">
+            <div
+              className={`${PILL_CHROME} px-3 py-2.5 flex items-center gap-2.5 flex-wrap justify-center max-w-[min(336px,calc(100vw-24px))]`}
+            >
               <div className="flex items-center gap-1.5">
-                {(tool === 'erase' ? ERASER_SIZE_PRESETS : PEN_SIZE_PRESETS).map((preset) => (
+                {(tool === 'erase'
+                  ? ERASER_SIZE_PRESETS
+                  : tool === 'highlight'
+                  ? HIGHLIGHTER_SIZE_PRESETS
+                  : PEN_SIZE_PRESETS
+                ).map((preset) => (
                   <button
                     key={preset}
                     type="button"
-                    onClick={() => (tool === 'erase' ? setEraserWidth(preset) : setPenWidth(preset))}
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
-                      activeSize === preset ? 'bg-blue-50 border-blue-500' : 'bg-white border-slate-200'
+                    onClick={() => {
+                      if (tool === 'erase') setEraserWidth(preset);
+                      else if (tool === 'highlight') setHighlighterWidth(preset);
+                      else setPenWidth(preset);
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
+                      activeSize === preset
+                        ? 'bg-blue-50 border-[#2563EB]'
+                        : 'bg-white border-slate-200'
                     }`}
+                    aria-label={`${preset}px`}
+                    title={`${preset}px`}
                   >
                     <span
                       className="rounded-full"
                       style={{
-                        width: `${Math.min(18, Math.max(4, tool === 'erase' ? preset / 2.4 : preset))}px`,
-                        height: `${Math.min(18, Math.max(4, tool === 'erase' ? preset / 2.4 : preset))}px`,
-                        backgroundColor: tool === 'erase' ? '#94A3B8' : penColor
+                        width: `${Math.min(
+                          20,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
+                        )}px`,
+                        height: `${Math.min(
+                          20,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
+                        )}px`,
+                        backgroundColor:
+                          tool === 'erase'
+                            ? '#94A3B8'
+                            : tool === 'highlight'
+                            ? activeSwatchColor
+                            : penColor
                       }}
                     />
                   </button>
@@ -1631,27 +2640,41 @@ export default function ZoomViewerWidget({
               </div>
               <input
                 type="range"
-                min={tool === 'erase' ? 8 : 1}
-                max={tool === 'erase' ? 48 : 20}
+                min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
+                max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
                 value={activeSize}
-                onChange={(e) =>
-                  tool === 'erase' ? setEraserWidth(Number(e.target.value)) : setPenWidth(Number(e.target.value))
-                }
-                className="w-24 accent-blue-600"
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (tool === 'erase') setEraserWidth(val);
+                  else if (tool === 'highlight') setHighlighterWidth(val);
+                  else setPenWidth(val);
+                }}
+                aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                className="w-24 accent-[#2563EB]"
               />
-              <span className="text-xs font-mono font-bold text-slate-700 min-w-[32px]">{activeSize}px</span>
+              <span className="text-xs font-mono font-bold text-slate-700 min-w-[34px]">
+                {activeSize}px
+              </span>
             </div>
           )}
 
-          {/* Single Compact Floating Pill Bar */}
-          <div className="bg-white/95 backdrop-blur border border-slate-200/90 rounded-2xl shadow-lg px-1.5 py-1.5 flex items-center gap-1 overflow-x-auto max-w-full">
+          {/* Main Compact Floating Pill Bar */}
+          <div
+            className={`${PILL_CHROME} px-1.5 py-1.5 flex items-center gap-1 overflow-x-auto max-w-full`}
+          >
             <button
               type="button"
-              onClick={() => setTool('hand')}
-              className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                tool === 'hand' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              onClick={() => {
+                setOpenPopover('none');
+                setTool('hand');
+              }}
+              className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                tool === 'hand'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
               }`}
-              title={t('Pan / Hand Tool (Space+Drag)', 'أداة التحريك', 'Main')}
+              title={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
+              aria-label={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
             >
               <Hand className="w-4 h-4" />
             </button>
@@ -1660,54 +2683,151 @@ export default function ZoomViewerWidget({
               <>
                 <button
                   type="button"
-                  onClick={() => setTool('select')}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                    tool === 'select' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('select');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'select'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
-                  title={t('Select & Move', 'تحديد وتحريك', 'Sélectionner')}
+                  title={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
+                  aria-label={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
                 >
                   <MousePointer2 className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setTool('draw')}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                    tool === 'draw' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('draw');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'draw'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
-                  title={t('Pen', 'قلم', 'Stylo')}
+                  title={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
+                  aria-label={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
                 >
                   <PenTool className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setTool('erase')}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                    tool === 'erase' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('highlight');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'highlight'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
-                  title={t('Eraser', 'ممحاة', 'Gomme')}
+                  title={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
+                  aria-label={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
                 >
-                  <Eraser className="w-4 h-4" />
+                  <Highlighter className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setTool('text')}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                    tool === 'text' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                  onClick={() => {
+                    if (tool === 'shape') {
+                      setOpenPopover((p) => (p === 'shape' ? 'none' : 'shape'));
+                    } else {
+                      setTool('shape');
+                      setOpenPopover('shape');
+                    }
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'shape'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
-                  title={t('Text', 'نص', 'Texte')}
+                  title={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
+                  aria-label={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
+                >
+                  <Shapes className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('sticky');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'sticky'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
+                  aria-label={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
+                >
+                  <StickyNote className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('text');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'text'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title={t('Text (T)', 'نص (T)', 'Texte (T)')}
+                  aria-label={t('Text (T)', 'نص (T)', 'Texte (T)')}
                 >
                   <Type className="w-4 h-4" />
                 </button>
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('erase');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'erase'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
+                  aria-label={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
+                >
+                  <Eraser className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPopover('none');
+                    setTool('laser');
+                  }}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'laser'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
+                  aria-label={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
+                >
+                  <Crosshair className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingImage}
-                  className="w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 ${BTN_PRESS}`}
                   title={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
+                  aria-label={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
                 >
                   <ImagePlus className="w-4 h-4" />
                 </button>
@@ -1718,14 +2838,17 @@ export default function ZoomViewerWidget({
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center border transition-all ${
-                    openPopover === 'color' ? 'border-blue-500 bg-blue-50' : 'border-transparent hover:bg-slate-100'
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
+                    openPopover === 'color'
+                      ? 'border-[#2563EB] bg-blue-50'
+                      : 'border-transparent hover:bg-slate-100'
                   }`}
                   title={t('Color', 'اللون', 'Couleur')}
+                  aria-label={t('Color', 'اللون', 'Couleur')}
                 >
                   <span
                     className="w-5 h-5 rounded-full border-2 border-white shadow ring-1 ring-slate-300"
-                    style={{ backgroundColor: penColor }}
+                    style={{ backgroundColor: activeSwatchColor }}
                   />
                 </button>
 
@@ -1733,10 +2856,13 @@ export default function ZoomViewerWidget({
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'size' ? 'none' : 'size'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center transition-all ${
-                    openPopover === 'size' ? 'bg-blue-50 text-blue-600' : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+                    openPopover === 'size'
+                      ? 'bg-blue-50 text-[#2563EB]'
+                      : 'text-slate-600 hover:bg-slate-100'
                   }`}
                   title={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
                 </button>
@@ -1747,8 +2873,9 @@ export default function ZoomViewerWidget({
                   type="button"
                   onClick={handleUndo}
                   disabled={strokes.length === 0}
-                  className="w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30"
-                  title={t('Undo', 'تراجع', 'Annuler')}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
+                  title={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
+                  aria-label={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
                 >
                   <Undo2 className="w-4 h-4" />
                 </button>
@@ -1757,8 +2884,9 @@ export default function ZoomViewerWidget({
                   type="button"
                   onClick={handleRedo}
                   disabled={redoStack.length === 0}
-                  className="w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30"
-                  title={t('Redo', 'إعادة', 'Rétablir')}
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
+                  title={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
+                  aria-label={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
                 >
                   <Redo2 className="w-4 h-4" />
                 </button>
@@ -1767,8 +2895,9 @@ export default function ZoomViewerWidget({
                   type="button"
                   onClick={() => setShowClearConfirm(true)}
                   disabled={strokes.length === 0 && objects.length === 0}
-                  className="w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30"
+                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30 ${BTN_PRESS}`}
                   title={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
+                  aria-label={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1792,9 +2921,9 @@ export default function ZoomViewerWidget({
                 </h3>
                 <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                   {t(
-                    'This removes all drawings, images, and text for everyone in the session.',
-                    'سيؤدي هذا إلى مسح جميع الرسومات والصور والنصوص لدى الجميع في الحصة.',
-                    'Cela supprimera tous les dessins, images et textes pour tous les participants.'
+                    'This removes all drawings, notes, images, and text for everyone in the session.',
+                    'سيؤدي هذا إلى مسح جميع الرسومات والملاحظات والصور والنصوص لدى الجميع في الحصة.',
+                    'Cela supprimera tous les dessins, notes, images et textes pour tous les participants.'
                   )}
                 </p>
               </div>
@@ -1803,14 +2932,14 @@ export default function ZoomViewerWidget({
               <button
                 type="button"
                 onClick={() => setShowClearConfirm(false)}
-                className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 ${BTN_PRESS}`}
               >
                 {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
               <button
                 type="button"
                 onClick={confirmClearBoard}
-                className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700"
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 ${BTN_PRESS}`}
               >
                 {t('Clear Board', 'مسح السبورة', 'Effacer')}
               </button>
