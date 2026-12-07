@@ -5,6 +5,95 @@
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle';
 export type StudyBackground = 'plain' | 'dots' | 'grid' | 'lined';
+export type PenStyle = 'smooth' | 'calligraphy' | 'pencil' | 'dashed';
+export type BoardFontKey = 'alexandria' | 'sans' | 'serif' | 'mono';
+
+export const BOARD_FONTS: Array<{
+  key: BoardFontKey;
+  label: string;
+  labelAr: string;
+  labelFr: string;
+  cssFamily: string;
+}> = [
+  {
+    key: 'alexandria',
+    label: 'Alexandria',
+    labelAr: 'الإسكندرية',
+    labelFr: 'Alexandria',
+    cssFamily: 'Alexandria, sans-serif'
+  },
+  {
+    key: 'sans',
+    label: 'Sans',
+    labelAr: 'حديث',
+    labelFr: 'Sans',
+    cssFamily: 'Inter, system-ui, sans-serif'
+  },
+  {
+    key: 'serif',
+    label: 'Serif',
+    labelAr: 'كلاسيكي',
+    labelFr: 'Serif',
+    cssFamily: 'Georgia, "Times New Roman", serif'
+  },
+  {
+    key: 'mono',
+    label: 'Mono',
+    labelAr: 'أحادي',
+    labelFr: 'Mono',
+    cssFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace'
+  }
+];
+
+const PEN_STYLE_SET = new Set<PenStyle>(['smooth', 'calligraphy', 'pencil', 'dashed']);
+const BOARD_FONT_MAP = new Map<BoardFontKey, string>(
+  BOARD_FONTS.map((f) => [f.key, f.cssFamily])
+);
+
+export function encodeStrokeColor(color: string, style: PenStyle): string {
+  const base = decodeStrokeColor(color).color;
+  if (style === 'smooth') return base;
+  return `${base}|${style}`;
+}
+
+export function decodeStrokeColor(raw: string): { color: string; style: PenStyle } {
+  if (!raw) return { color: '#091747', style: 'smooth' };
+  const idx = raw.lastIndexOf('|');
+  if (idx > 0) {
+    const candidate = raw.slice(idx + 1).trim() as PenStyle;
+    if (PEN_STYLE_SET.has(candidate)) {
+      return { color: raw.slice(0, idx), style: candidate };
+    }
+  }
+  return { color: raw, style: 'smooth' };
+}
+
+export function encodeObjectColorAndFont(color: string, font: BoardFontKey): string {
+  const base = decodeObjectColorAndFont(color).color;
+  if (font === 'alexandria') return base;
+  return `${base}|font:${font}`;
+}
+
+export function decodeObjectColorAndFont(raw?: string | null): {
+  color: string;
+  font: BoardFontKey;
+  cssFamily: string;
+} {
+  const defaultFamily = BOARD_FONTS[0].cssFamily;
+  if (!raw) {
+    return { color: '', font: 'alexandria', cssFamily: defaultFamily };
+  }
+  const marker = '|font:';
+  const idx = raw.lastIndexOf(marker);
+  if (idx >= 0) {
+    const candidate = raw.slice(idx + marker.length).trim() as BoardFontKey;
+    const cssFamily = BOARD_FONT_MAP.get(candidate);
+    if (cssFamily) {
+      return { color: raw.slice(0, idx), font: candidate, cssFamily };
+    }
+  }
+  return { color: raw, font: 'alexandria', cssFamily: defaultFamily };
+}
 
 export interface Point2D {
   x: number;
@@ -81,7 +170,8 @@ const STICKY_PALETTE_MAP: Record<string, StickyPalette> = {
 };
 
 export function getStickyPalette(hex?: string | null): StickyPalette {
-  const normalized = (hex || '').trim().toUpperCase();
+  const baseColor = decodeObjectColorAndFont(hex).color;
+  const normalized = baseColor.trim().toUpperCase();
   if (normalized && STICKY_PALETTE_MAP[normalized]) {
     return STICKY_PALETTE_MAP[normalized];
   }
@@ -96,9 +186,9 @@ export function getStickyPalette(hex?: string | null): StickyPalette {
   return STICKY_PALETTE_MAP['#FEF08A'];
 }
 
-export function isHighlighterColor(color: string): boolean {
-  if (!color) return false;
-  const trimmed = color.trim().toLowerCase();
+export function isHighlighterColor(raw: string): boolean {
+  if (!raw) return false;
+  const trimmed = decodeStrokeColor(raw).color.trim().toLowerCase();
 
   const rgbaMatch = trimmed.match(
     /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/
@@ -476,27 +566,32 @@ export function drawStickyNoteObject(
     const fontSize = obj.fontSize || 18;
     const lineHeight = Math.round(fontSize * 1.42);
     const isRtl = ARABIC_CHAR_RE.test(text);
+    const { cssFamily } = decodeObjectColorAndFont(obj.color);
 
     ctx.save();
     traceRoundedRect(ctx, -halfW + 2, -halfH + 2, w - 4, h - 4, Math.max(0, radius - 2));
     ctx.clip();
 
-    ctx.font = `600 ${fontSize}px Inter, Cairo, system-ui, sans-serif`;
+    ctx.font = `600 ${fontSize}px ${cssFamily}`;
     ctx.fillStyle = palette.ink;
-    ctx.textBaseline = 'top';
-    ctx.textAlign = isRtl ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
     if ('direction' in ctx) {
       ctx.direction = isRtl ? 'rtl' : 'ltr';
     }
 
     const lines = wrapTextLines(ctx, text, innerW);
-    const textX = isRtl ? halfW - padX : -halfW + padX;
-    let y = -halfH + padY;
+    const totalTextH = lines.length * lineHeight;
+    const availH = Math.max(lineHeight, h - padY * 2);
+    const startY =
+      totalTextH <= availH
+        ? -totalTextH / 2 + lineHeight / 2
+        : -halfH + padY + lineHeight / 2;
 
-    for (const line of lines) {
-      if (y > halfH - padY) break;
-      ctx.fillText(line, textX, y);
-      y += lineHeight;
+    for (let i = 0; i < lines.length; i++) {
+      const y = startY + i * lineHeight;
+      if (y - lineHeight / 2 > halfH - padY) break;
+      ctx.fillText(lines[i], 0, y);
     }
 
     ctx.restore();

@@ -55,8 +55,13 @@ import {
 import {
   HIGHLIGHTER_COLORS,
   STICKY_COLORS,
+  BOARD_FONTS,
   getStickyPalette,
   isHighlighterColor,
+  encodeStrokeColor,
+  decodeStrokeColor,
+  encodeObjectColorAndFont,
+  decodeObjectColorAndFont,
   generateShapePoints,
   drawStudyBackground,
   drawStickyNoteObject,
@@ -66,7 +71,9 @@ import {
   openPrintPdfFromDataUrl,
   type ShapeKind,
   type StudyBackground,
-  type LaserTrailPoint
+  type LaserTrailPoint,
+  type PenStyle,
+  type BoardFontKey
 } from '../lib/whiteboardTools';
 
 interface Props {
@@ -157,37 +164,13 @@ function isStudyBackground(val: string): val is StudyBackground {
   return val === 'plain' || val === 'dots' || val === 'grid' || val === 'lined';
 }
 
-function drawSmoothStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokePayload) {
-  const pts = stroke.points;
-  if (!pts || pts.length === 0) return;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.globalCompositeOperation = 'source-over';
-
-  const isErase = stroke.mode === 'erase';
-  ctx.strokeStyle = isErase ? '#FFFFFF' : stroke.color;
-  ctx.fillStyle = isErase ? '#FFFFFF' : stroke.color;
-  ctx.lineWidth = Math.max(1, stroke.width);
-
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0].x, pts[0].y, Math.max(1, stroke.width) / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
+function traceSmoothPath(ctx: CanvasRenderingContext2D, pts: WhiteboardStrokePoint[]) {
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   if (pts.length === 2) {
     ctx.lineTo(pts[1].x, pts[1].y);
-    ctx.stroke();
-    ctx.restore();
     return;
   }
-
   for (let i = 1; i < pts.length - 1; i++) {
     const midX = (pts[i].x + pts[i + 1].x) / 2;
     const midY = (pts[i].y + pts[i + 1].y) / 2;
@@ -195,8 +178,91 @@ function drawSmoothStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrok
   }
   const last = pts[pts.length - 1];
   ctx.lineTo(last.x, last.y);
-  ctx.stroke();
-  ctx.restore();
+}
+
+function drawSmoothStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokePayload) {
+  const pts = stroke.points;
+  if (!pts || pts.length === 0) return;
+
+  ctx.save();
+  try {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalCompositeOperation = 'source-over';
+
+    const isErase = stroke.mode === 'erase';
+    const decoded = isErase
+      ? { color: '#FFFFFF', style: 'smooth' as PenStyle }
+      : decodeStrokeColor(stroke.color);
+    const w = Math.max(1, stroke.width);
+
+    ctx.strokeStyle = decoded.color;
+    ctx.fillStyle = decoded.color;
+    ctx.lineWidth = w;
+
+    if (pts.length === 1) {
+      if (decoded.style === 'pencil') ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, w / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (decoded.style === 'calligraphy') {
+      const nibAngle = Math.PI / 4;
+      let prevMidX = pts[0].x;
+      let prevMidY = pts[0].y;
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1];
+        const p1 = pts[i];
+        const dx = p1.x - p0.x;
+        const dy = p1.y - p0.y;
+        const dist = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const dirFactor = 0.42 + 0.88 * Math.abs(Math.sin(angle - nibAngle));
+        const velFactor = Math.max(0.75, Math.min(1.12, 1.08 - dist * 0.008));
+        ctx.lineWidth = Math.max(1, w * dirFactor * velFactor);
+
+        const nextMidX = i < pts.length - 1 ? (p0.x + p1.x) / 2 : p1.x;
+        const nextMidY = i < pts.length - 1 ? (p0.y + p1.y) / 2 : p1.y;
+        ctx.beginPath();
+        ctx.moveTo(prevMidX, prevMidY);
+        ctx.quadraticCurveTo(p0.x, p0.y, nextMidX, nextMidY);
+        ctx.stroke();
+        prevMidX = nextMidX;
+        prevMidY = nextMidY;
+      }
+      return;
+    }
+
+    if (decoded.style === 'pencil') {
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = Math.max(1, w * 0.9);
+      traceSmoothPath(ctx, pts);
+      ctx.stroke();
+
+      const off = Math.max(0.6, w * 0.16);
+      ctx.translate(off, off * 0.7);
+      ctx.globalAlpha = 0.34;
+      ctx.lineWidth = Math.max(1, w * 0.55);
+      traceSmoothPath(ctx, pts);
+      ctx.stroke();
+      return;
+    }
+
+    if (decoded.style === 'dashed') {
+      ctx.setLineDash([Math.max(6, w * 2.4), Math.max(5, w * 1.8)]);
+      traceSmoothPath(ctx, pts);
+      ctx.stroke();
+      return;
+    }
+
+    traceSmoothPath(ctx, pts);
+    ctx.stroke();
+  } finally {
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 }
 
 export default function ZoomViewerWidget({
@@ -231,6 +297,8 @@ export default function ZoomViewerWidget({
   const [tool, setTool] = useState<ToolMode>(canDraw ? 'draw' : 'hand');
   const [penColor, setPenColor] = useState('#091747');
   const [penWidth, setPenWidth] = useState(4);
+  const [penStyle, setPenStyle] = useState<PenStyle>('smooth');
+  const [boardFont, setBoardFont] = useState<BoardFontKey>('alexandria');
   const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0]);
   const [highlighterWidth, setHighlighterWidth] = useState(20);
   const [eraserWidth, setEraserWidth] = useState(22);
@@ -458,12 +526,21 @@ export default function ZoomViewerWidget({
         }
       } else if (obj.kind === 'text' && obj.textContent) {
         const fontSize = obj.fontSize || 22;
-        ctx.font = `600 ${fontSize}px Inter, Cairo, sans-serif`;
-        ctx.fillStyle = obj.color || '#0F172A';
-        ctx.textBaseline = 'top';
-        const lines = String(obj.textContent).split('\n');
+        const text = String(obj.textContent);
+        const isRtl = /[\u0600-\u06FF]/.test(text);
+        const { color, cssFamily } = decodeObjectColorAndFont(obj.color);
+        ctx.font = `600 ${fontSize}px ${cssFamily}`;
+        ctx.fillStyle = color || '#0F172A';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if ('direction' in ctx) {
+          ctx.direction = isRtl ? 'rtl' : 'ltr';
+        }
+        const lines = text.split('\n');
+        const lineHeight = fontSize * 1.35;
+        const startY = -((lines.length - 1) * lineHeight) / 2;
         lines.forEach((line, idx) => {
-          ctx.fillText(line, -obj.width / 2 + 4, -obj.height / 2 + 4 + idx * fontSize * 1.3);
+          ctx.fillText(line, 0, startY + idx * lineHeight);
         });
       }
       ctx.restore();
@@ -944,7 +1021,7 @@ export default function ZoomViewerWidget({
           width: w,
           height: h,
           rotation: 0,
-          zIndex: maxZ + 1,
+          zIndex: Math.max(10, maxZ + 2),
           senderId: currentUserId
         };
 
@@ -1305,7 +1382,7 @@ export default function ZoomViewerWidget({
         kind: 'text',
         worldX: worldPt.x,
         worldY: worldPt.y,
-        color: penColor,
+        color: encodeObjectColorAndFont(penColor, boardFont),
         value: ''
       });
       return;
@@ -1313,18 +1390,19 @@ export default function ZoomViewerWidget({
 
     if (tool === 'sticky') {
       const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
+      const encodedStickyColor = encodeObjectColorAndFont(stickyColor, boardFont);
       const newSticky: WhiteboardObjectPayload = {
         id: genId('stk'),
         kind: 'sticky',
         textContent: '',
-        color: stickyColor,
+        color: encodedStickyColor,
         fontSize: 18,
         x: Math.round(worldPt.x - STICKY_DEFAULT_W / 2),
         y: Math.round(worldPt.y - STICKY_DEFAULT_H / 2),
         width: STICKY_DEFAULT_W,
         height: STICKY_DEFAULT_H,
         rotation: 0,
-        zIndex: maxZ + 1,
+        zIndex: Math.max(10, maxZ + 2),
         senderId: currentUserId
       };
       const nextObjects = [...objectsRef.current, newSticky];
@@ -1397,7 +1475,11 @@ export default function ZoomViewerWidget({
     activeStrokeRef.current = {
       id: genId('st'),
       mode: isErase ? 'erase' : 'draw',
-      color: isErase ? '#FFFFFF' : isHighlight ? highlighterColor : penColor,
+      color: isErase
+        ? '#FFFFFF'
+        : isHighlight
+        ? highlighterColor
+        : encodeStrokeColor(penColor, penStyle),
       width: isErase ? eraserWidth : isHighlight ? highlighterWidth : penWidth,
       points: [worldPt],
       senderId: currentUserId
@@ -1679,10 +1761,86 @@ export default function ZoomViewerWidget({
     window.addEventListener('pointerup', onUp);
   };
 
+  const measureTextBox = useCallback(
+    (text: string, fontSize: number, cssFamily: string): { width: number; height: number } => {
+      const lines = (text || '').split('\n');
+      const lineHeight = Math.round(fontSize * 1.35);
+      const ctx = canvasRef.current?.getContext('2d');
+      let maxLineWidth = 0;
+      if (ctx) {
+        ctx.save();
+        ctx.font = `600 ${fontSize}px ${cssFamily}`;
+        if ('direction' in ctx) {
+          ctx.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
+        }
+        for (const line of lines) {
+          const w = ctx.measureText(line).width;
+          if (w > maxLineWidth) maxLineWidth = w;
+        }
+        ctx.restore();
+      } else {
+        const longest = Math.max(...lines.map((l) => l.length), 1);
+        maxLineWidth = longest * fontSize * 0.62;
+      }
+      return {
+        width: Math.max(80, Math.round(maxLineWidth + 28)),
+        height: Math.max(44, Math.round(lines.length * lineHeight + 20))
+      };
+    },
+    []
+  );
+
   const adjustObjectLayer = (obj: WhiteboardObjectPayload, delta: 1 | -1) => {
     if (!canDraw) return;
-    const nextZ = Math.max(1, (obj.zIndex || 1) + delta);
-    const updated = { ...obj, zIndex: nextZ };
+    const all = objectsRef.current;
+    if (delta === 1) {
+      const maxZ = Math.max(0, ...all.map((o) => o.zIndex || 1));
+      const updated: WhiteboardObjectPayload = { ...obj, zIndex: maxZ + 1 };
+      const next = all.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = next;
+      setObjects(next);
+      commitObjectUpdate(updated, false);
+      return;
+    }
+
+    const others = all.filter((o) => o.id !== obj.id);
+    if (others.length === 0) return;
+    const minOtherZ = Math.min(...others.map((o) => o.zIndex || 1));
+
+    if (minOtherZ > 1) {
+      const updated: WhiteboardObjectPayload = { ...obj, zIndex: minOtherZ - 1 };
+      const next = all.map((o) => (o.id === obj.id ? updated : o));
+      objectsRef.current = next;
+      setObjects(next);
+      commitObjectUpdate(updated, false);
+      return;
+    }
+
+    // Shift other objects up by +1 so the selected object immediately drops strictly beneath all of them at zIndex 1
+    const changed: WhiteboardObjectPayload[] = [];
+    const next = all.map((o) => {
+      if (o.id === obj.id) {
+        const lowered: WhiteboardObjectPayload = { ...o, zIndex: 1 };
+        changed.push(lowered);
+        return lowered;
+      }
+      const bumped: WhiteboardObjectPayload = { ...o, zIndex: (o.zIndex || 1) + 1 };
+      changed.push(bumped);
+      return bumped;
+    });
+    objectsRef.current = next;
+    setObjects(next);
+    changed.forEach((item) => commitObjectUpdate(item, false));
+  };
+
+  const recolorStickyObject = (obj: WhiteboardObjectPayload, colorHex: string) => {
+    if (!canDraw || obj.kind !== 'sticky') return;
+    const { font } = decodeObjectColorAndFont(obj.color);
+    const updated: WhiteboardObjectPayload = {
+      ...obj,
+      color: encodeObjectColorAndFont(colorHex, font)
+    };
+    setStickyColor(colorHex);
     setObjects((prev) => {
       const next = prev.map((o) => (o.id === obj.id ? updated : o));
       objectsRef.current = next;
@@ -1691,10 +1849,28 @@ export default function ZoomViewerWidget({
     commitObjectUpdate(updated, false);
   };
 
-  const recolorStickyObject = (obj: WhiteboardObjectPayload, colorHex: string) => {
-    if (!canDraw || obj.kind !== 'sticky') return;
-    const updated: WhiteboardObjectPayload = { ...obj, color: colorHex };
-    setStickyColor(colorHex);
+  const changeObjectFont = (obj: WhiteboardObjectPayload, nextFont: BoardFontKey) => {
+    if (!canDraw || (obj.kind !== 'text' && obj.kind !== 'sticky')) return;
+    const decoded = decodeObjectColorAndFont(obj.color);
+    const baseColor =
+      decoded.color || (obj.kind === 'sticky' ? STICKY_COLORS[0] : '#0F172A');
+    const encodedColor = encodeObjectColorAndFont(baseColor, nextFont);
+    setBoardFont(nextFont);
+
+    let updated: WhiteboardObjectPayload = { ...obj, color: encodedColor };
+    if (obj.kind === 'text' && obj.textContent) {
+      const nextCssFamily =
+        BOARD_FONTS.find((f) => f.key === nextFont)?.cssFamily || BOARD_FONTS[0].cssFamily;
+      const measured = measureTextBox(obj.textContent, obj.fontSize || 22, nextCssFamily);
+      updated = {
+        ...updated,
+        x: Math.round(obj.x + (obj.width - measured.width) / 2),
+        y: Math.round(obj.y + (obj.height - measured.height) / 2),
+        width: measured.width,
+        height: measured.height
+      };
+    }
+
     setObjects((prev) => {
       const next = prev.map((o) => (o.id === obj.id ? updated : o));
       objectsRef.current = next;
@@ -1708,12 +1884,15 @@ export default function ZoomViewerWidget({
     const baseFontSize = obj.fontSize || 22;
     const nextFontSize = Math.max(10, Math.min(160, Math.round(baseFontSize + delta)));
     if (nextFontSize === baseFontSize) return;
-    const scale = nextFontSize / Math.max(1, baseFontSize);
+    const { cssFamily } = decodeObjectColorAndFont(obj.color);
+    const measured = measureTextBox(obj.textContent || '', nextFontSize, cssFamily);
     const updated: WhiteboardObjectPayload = {
       ...obj,
       fontSize: nextFontSize,
-      width: Math.max(48, Math.round(obj.width * scale)),
-      height: Math.max(24, Math.round(obj.height * scale))
+      x: Math.round(obj.x + (obj.width - measured.width) / 2),
+      y: Math.round(obj.y + (obj.height - measured.height) / 2),
+      width: measured.width,
+      height: measured.height
     };
     setObjects((prev) => {
       const next = prev.map((o) => (o.id === obj.id ? updated : o));
@@ -1736,24 +1915,28 @@ export default function ZoomViewerWidget({
 
     if (editingText.kind === 'sticky') {
       const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
+      const encodedSticky =
+        editingText.color ||
+        prevExisting?.color ||
+        encodeObjectColorAndFont(stickyColor, boardFont);
       const updatedSticky: WhiteboardObjectPayload = prevExisting
         ? {
             ...prevExisting,
             textContent: text,
-            color: editingText.color || prevExisting.color || stickyColor
+            color: encodedSticky
           }
         : {
             id: editingText.id || genId('stk'),
             kind: 'sticky',
             textContent: text,
-            color: editingText.color || stickyColor,
+            color: encodedSticky,
             fontSize: editingText.fontSize || 18,
             x: Math.round(editingText.worldX),
             y: Math.round(editingText.worldY),
             width: editingText.width || STICKY_DEFAULT_W,
             height: editingText.height || STICKY_DEFAULT_H,
             rotation: 0,
-            zIndex: maxZ + 1,
+            zIndex: Math.max(10, maxZ + 2),
             senderId: currentUserId
           };
 
@@ -1790,16 +1973,19 @@ export default function ZoomViewerWidget({
       return;
     }
     const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
-    const lines = text.split('\n');
-    const longest = Math.max(...lines.map((l) => l.length), 6);
+    const encodedColor =
+      editingText.color || prevExisting?.color || encodeObjectColorAndFont(penColor, boardFont);
+    const { cssFamily } = decodeObjectColorAndFont(encodedColor);
     const fontSize = prevExisting?.fontSize || Math.max(18, Math.min(40, penWidth * 4 + 14));
-    const width = Math.min(520, Math.max(120, Math.round(longest * fontSize * 0.62) + 16));
-    const height = Math.max(40, Math.round(lines.length * fontSize * 1.35) + 12);
+    const { width, height } = measureTextBox(text, fontSize, cssFamily);
 
     const newObj: WhiteboardObjectPayload = prevExisting
       ? {
           ...prevExisting,
           textContent: text,
+          color: encodedColor,
+          x: Math.round(prevExisting.x + (prevExisting.width - width) / 2),
+          y: Math.round(prevExisting.y + (prevExisting.height - height) / 2),
           width,
           height
         }
@@ -1807,14 +1993,14 @@ export default function ZoomViewerWidget({
           id: editingText.id || genId('txt'),
           kind: 'text',
           textContent: text,
-          color: editingText.color || penColor,
+          color: encodedColor,
           fontSize,
-          x: Math.round(editingText.worldX),
-          y: Math.round(editingText.worldY),
+          x: Math.round(editingText.worldX - width / 2),
+          y: Math.round(editingText.worldY - height / 2),
           width,
           height,
           rotation: 0,
-          zIndex: maxZ + 1,
+          zIndex: Math.max(10, maxZ + 2),
           senderId: currentUserId
         };
 
@@ -1896,6 +2082,24 @@ export default function ZoomViewerWidget({
     : 60;
   const editingStickyPalette =
     editingText?.kind === 'sticky' ? getStickyPalette(editingText.color || stickyColor) : null;
+  const editingDecoded = editingText
+    ? decodeObjectColorAndFont(
+        editingText.color || (editingText.kind === 'sticky' ? stickyColor : penColor)
+      )
+    : null;
+  const selectedDecoded = selectedObject
+    ? decodeObjectColorAndFont(selectedObject.color)
+    : null;
+
+  const getFontLabel = (f: (typeof BOARD_FONTS)[number]) =>
+    language === 'ar' ? f.labelAr : language === 'fr' ? f.labelFr : f.label;
+
+  const penStyleOptions: { id: PenStyle; label: string }[] = [
+    { id: 'smooth', label: t('Smooth', 'ناعم', 'Lisse') },
+    { id: 'calligraphy', label: t('Calligraphy', 'خطاط', 'Calligraphie') },
+    { id: 'pencil', label: t('Pencil', 'رصاص', 'Crayon') },
+    { id: 'dashed', label: t('Dashed', 'متقطع', 'Pointillé') }
+  ];
 
   const shapeOptions: { kind: ShapeKind; label: string; icon: ReactNode }[] = [
     {
@@ -2033,7 +2237,7 @@ export default function ZoomViewerWidget({
                   <div className="flex items-center gap-1 px-1">
                     {STICKY_COLORS.map((hex) => {
                       const active =
-                        (selectedObject.color || STICKY_COLORS[0]).toUpperCase() ===
+                        (selectedDecoded?.color || STICKY_COLORS[0]).toUpperCase() ===
                         hex.toUpperCase();
                       return (
                         <button
@@ -2080,6 +2284,34 @@ export default function ZoomViewerWidget({
                   >
                     A+
                   </button>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                </>
+              )}
+
+              {(selectedObject.kind === 'text' || selectedObject.kind === 'sticky') && (
+                <>
+                  <div className="flex items-center gap-0.5 px-0.5">
+                    {BOARD_FONTS.map((f) => {
+                      const active = (selectedDecoded?.font || 'alexandria') === f.key;
+                      return (
+                        <button
+                          key={f.key}
+                          type="button"
+                          onClick={() => changeObjectFont(selectedObject, f.key)}
+                          style={{ fontFamily: f.cssFamily }}
+                          className={`h-7 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center ${BTN_PRESS} ${
+                            active
+                              ? 'bg-[#2563EB] text-white shadow-sm'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                          title={getFontLabel(f)}
+                          aria-label={getFontLabel(f)}
+                        >
+                          {getFontLabel(f)}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                 </>
               )}
@@ -2142,55 +2374,93 @@ export default function ZoomViewerWidget({
               backgroundColor: editingStickyPalette ? editingStickyPalette.bg : '#FFFFFF',
               borderColor: editingStickyPalette ? editingStickyPalette.border : '#2563EB'
             }}
-            className="z-30 border-2 rounded-2xl shadow-[0_12px_32px_rgba(9,23,71,0.14)] p-2.5 flex items-start gap-2 max-w-[260px]"
+            className="z-30 border-2 rounded-2xl shadow-[0_12px_32px_rgba(9,23,71,0.14)] p-2.5 flex flex-col gap-2 max-w-[280px]"
           >
-            <textarea
-              autoFocus
-              rows={editingText.kind === 'sticky' ? 4 : 2}
-              value={editingText.value}
-              onChange={(e) => setEditingText({ ...editingText, value: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleCommitText();
-                } else if (e.key === 'Escape') {
-                  setEditingText(null);
+            <div className="flex items-start gap-2">
+              <textarea
+                autoFocus
+                dir="auto"
+                rows={editingText.kind === 'sticky' ? 4 : 2}
+                value={editingText.value}
+                onChange={(e) => setEditingText({ ...editingText, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleCommitText();
+                  } else if (e.key === 'Escape') {
+                    setEditingText(null);
+                  }
+                }}
+                placeholder={
+                  editingText.kind === 'sticky'
+                    ? t('Write a study note...', 'اكتب ملاحظة دراسية...', 'Écrire une note...')
+                    : t('Type text...', 'اكتب نصاً...', 'Saisir du texte...')
                 }
-              }}
-              placeholder={
-                editingText.kind === 'sticky'
-                  ? t('Write a study note...', 'اكتب ملاحظة دراسية...', 'Écrire une note...')
-                  : t('Type text...', 'اكتب نصاً...', 'Saisir du texte...')
-              }
-              aria-label={
-                editingText.kind === 'sticky'
-                  ? t('Sticky note text', 'نص الملاحظة', 'Texte du post-it')
-                  : t('Whiteboard text', 'نص السبورة', 'Texte du tableau')
-              }
-              style={{
-                color: editingStickyPalette ? editingStickyPalette.ink : '#091747'
-              }}
-              className="w-44 text-sm font-medium bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
-            />
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => void handleCommitText()}
-                className={`w-9 h-9 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shadow-sm ${BTN_PRESS}`}
-                title={t('Save', 'حفظ', 'Enregistrer')}
-                aria-label={t('Save', 'حفظ', 'Enregistrer')}
-              >
-                <Check className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingText(null)}
-                className={`w-9 h-9 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200/80 flex items-center justify-center ${BTN_PRESS}`}
-                title={t('Cancel', 'إلغاء', 'Annuler')}
-                aria-label={t('Cancel', 'إلغاء', 'Annuler')}
-              >
-                <X className="w-4 h-4" />
-              </button>
+                aria-label={
+                  editingText.kind === 'sticky'
+                    ? t('Sticky note text', 'نص الملاحظة', 'Texte du post-it')
+                    : t('Whiteboard text', 'نص السبورة', 'Texte du tableau')
+                }
+                style={{
+                  color: editingStickyPalette
+                    ? editingStickyPalette.ink
+                    : editingDecoded?.color || '#091747',
+                  fontFamily: editingDecoded?.cssFamily || BOARD_FONTS[0].cssFamily
+                }}
+                className="w-48 text-sm font-semibold text-center bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
+              />
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCommitText()}
+                  className={`w-9 h-9 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shadow-sm ${BTN_PRESS}`}
+                  title={t('Save', 'حفظ', 'Enregistrer')}
+                  aria-label={t('Save', 'حفظ', 'Enregistrer')}
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingText(null)}
+                  className={`w-9 h-9 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200/80 flex items-center justify-center ${BTN_PRESS}`}
+                  title={t('Cancel', 'إلغاء', 'Annuler')}
+                  aria-label={t('Cancel', 'إلغاء', 'Annuler')}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            {/* Inline Font Family Switcher */}
+            <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/70">
+              {BOARD_FONTS.map((f) => {
+                const active = (editingDecoded?.font || 'alexandria') === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => {
+                      const baseColor =
+                        editingDecoded?.color ||
+                        (editingText.kind === 'sticky' ? stickyColor : penColor);
+                      setBoardFont(f.key);
+                      setEditingText({
+                        ...editingText,
+                        color: encodeObjectColorAndFont(baseColor, f.key)
+                      });
+                    }}
+                    style={{ fontFamily: f.cssFamily }}
+                    className={`flex-1 h-7 px-1.5 rounded-lg text-[11px] font-semibold truncate ${BTN_PRESS} ${
+                      active
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'bg-white/75 text-slate-700 hover:bg-white border border-slate-200/70'
+                    }`}
+                    title={getFontLabel(f)}
+                    aria-label={getFontLabel(f)}
+                  >
+                    {getFontLabel(f)}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -2588,73 +2858,113 @@ export default function ZoomViewerWidget({
             </div>
           )}
 
-          {/* Collapsible Size Popover (Pen / Highlighter / Eraser) */}
+          {/* Collapsible Size & Pen Style Popover (Pen / Highlighter / Eraser) */}
           {canDraw && openPopover === 'size' && (
             <div
-              className={`${PILL_CHROME} px-3 py-2.5 flex items-center gap-2.5 flex-wrap justify-center max-w-[min(336px,calc(100vw-24px))]`}
+              className={`${PILL_CHROME} px-3 py-2.5 flex flex-col items-center gap-2.5 max-w-[min(356px,calc(100vw-24px))]`}
             >
-              <div className="flex items-center gap-1.5">
-                {(tool === 'erase'
-                  ? ERASER_SIZE_PRESETS
-                  : tool === 'highlight'
-                  ? HIGHLIGHTER_SIZE_PRESETS
-                  : PEN_SIZE_PRESETS
-                ).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      if (tool === 'erase') setEraserWidth(preset);
-                      else if (tool === 'highlight') setHighlighterWidth(preset);
-                      else setPenWidth(preset);
-                    }}
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
-                      activeSize === preset
-                        ? 'bg-blue-50 border-[#2563EB]'
-                        : 'bg-white border-slate-200'
-                    }`}
-                    aria-label={`${preset}px`}
-                    title={`${preset}px`}
-                  >
-                    <span
-                      className="rounded-full"
-                      style={{
-                        width: `${Math.min(
-                          20,
-                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                        )}px`,
-                        height: `${Math.min(
-                          20,
-                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                        )}px`,
-                        backgroundColor:
-                          tool === 'erase'
-                            ? '#94A3B8'
-                            : tool === 'highlight'
-                            ? activeSwatchColor
-                            : penColor
+              {tool !== 'erase' && tool !== 'highlight' && (
+                <div className="w-full flex items-center gap-1 justify-center flex-wrap pb-2 border-b border-slate-200/80">
+                  {penStyleOptions.map((opt) => {
+                    const active = penStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPenStyle(opt.id);
+                          setTool('draw');
+                        }}
+                        className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
+                          active
+                            ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                        title={opt.label}
+                        aria-label={opt.label}
+                      >
+                        <span
+                          className="inline-block w-4 h-0.5 rounded-full"
+                          style={{
+                            borderTop:
+                              opt.id === 'dashed'
+                                ? `2px dashed ${active ? '#FFFFFF' : penColor}`
+                                : opt.id === 'calligraphy'
+                                ? `3px solid ${active ? '#FFFFFF' : penColor}`
+                                : `2px solid ${active ? '#FFFFFF' : penColor}`,
+                            opacity: opt.id === 'pencil' ? 0.65 : 1
+                          }}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="flex items-center gap-2.5 flex-wrap justify-center">
+                <div className="flex items-center gap-1.5">
+                  {(tool === 'erase'
+                    ? ERASER_SIZE_PRESETS
+                    : tool === 'highlight'
+                    ? HIGHLIGHTER_SIZE_PRESETS
+                    : PEN_SIZE_PRESETS
+                  ).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        if (tool === 'erase') setEraserWidth(preset);
+                        else if (tool === 'highlight') setHighlighterWidth(preset);
+                        else setPenWidth(preset);
                       }}
-                    />
-                  </button>
-                ))}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
+                        activeSize === preset
+                          ? 'bg-blue-50 border-[#2563EB]'
+                          : 'bg-white border-slate-200'
+                      }`}
+                      aria-label={`${preset}px`}
+                      title={`${preset}px`}
+                    >
+                      <span
+                        className="rounded-full"
+                        style={{
+                          width: `${Math.min(
+                            20,
+                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
+                          )}px`,
+                          height: `${Math.min(
+                            20,
+                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
+                          )}px`,
+                          backgroundColor:
+                            tool === 'erase'
+                              ? '#94A3B8'
+                              : tool === 'highlight'
+                              ? activeSwatchColor
+                              : penColor
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="range"
+                  min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
+                  max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
+                  value={activeSize}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (tool === 'erase') setEraserWidth(val);
+                    else if (tool === 'highlight') setHighlighterWidth(val);
+                    else setPenWidth(val);
+                  }}
+                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                  className="w-24 accent-[#2563EB]"
+                />
+                <span className="text-xs font-mono font-bold text-slate-700 min-w-[34px]">
+                  {activeSize}px
+                </span>
               </div>
-              <input
-                type="range"
-                min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
-                max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
-                value={activeSize}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  if (tool === 'erase') setEraserWidth(val);
-                  else if (tool === 'highlight') setHighlighterWidth(val);
-                  else setPenWidth(val);
-                }}
-                aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
-                className="w-24 accent-[#2563EB]"
-              />
-              <span className="text-xs font-mono font-bold text-slate-700 min-w-[34px]">
-                {activeSize}px
-              </span>
             </div>
           )}
 
@@ -2701,8 +3011,12 @@ export default function ZoomViewerWidget({
                 <button
                   type="button"
                   onClick={() => {
-                    setOpenPopover('none');
-                    setTool('draw');
+                    if (tool === 'draw') {
+                      setOpenPopover((p) => (p === 'size' ? 'none' : 'size'));
+                    } else {
+                      setOpenPopover('none');
+                      setTool('draw');
+                    }
                   }}
                   className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
                     tool === 'draw'
