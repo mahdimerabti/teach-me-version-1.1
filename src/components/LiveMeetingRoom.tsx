@@ -33,6 +33,7 @@ import {
 import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
 import { sanitizeExternalUrl } from '../lib/security';
+import { useBackHandler } from '../lib/backNavigation';
 import {
   LiveRoomController,
   isNativeDisplayMediaSupported,
@@ -40,8 +41,40 @@ import {
   logMeetingStart,
   type RoomChatMessage,
   type RoomParticipantState,
+  type WhiteboardObjectPayload,
+  type WhiteboardStrokePayload,
   type WhiteboardSyncEvent
 } from '../lib/meetingService';
+
+function withMediaTimeout(
+  promise: Promise<MediaStream>,
+  timeoutMs = 8000
+): Promise<MediaStream> {
+  let timedOut = false;
+  let timerId: number | undefined;
+  return new Promise<MediaStream>((resolve, reject) => {
+    timerId = window.setTimeout(() => {
+      timedOut = true;
+      reject(new Error('Media acquisition timed out'));
+    }, timeoutMs);
+
+    promise.then(
+      (stream) => {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (timedOut) {
+          // Stop tracks if hardware resolves after timeout to prevent camera/mic lock leaks
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        resolve(stream);
+      },
+      (err) => {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (!timedOut) reject(err);
+      }
+    );
+  });
+}
 
 interface Props {
   roomId: string;
@@ -95,6 +128,12 @@ function VideoStreamTile({
   const videoRef = useRef<HTMLVideoElement>(null);
   const t = makeT(language);
 
+  const hasLiveVideo = Boolean(
+    stream &&
+      stream.getVideoTracks().some((tr) => tr.readyState === 'live') &&
+      (!participant.isCameraOff || participant.isSharingScreen)
+  );
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
@@ -104,12 +143,7 @@ function VideoStreamTile({
     if (stream) {
       el.play().catch(() => {});
     }
-  }, [stream, participant.isCameraOff, participant.isSharingScreen]);
-
-  const hasLiveVideo =
-    Boolean(stream) &&
-    stream!.getVideoTracks().length > 0 &&
-    (!participant.isCameraOff || participant.isSharingScreen);
+  }, [stream, hasLiveVideo, participant.isCameraOff, participant.isSharingScreen]);
 
   const initials = (participant.displayName || 'U')
     .split(' ')
@@ -131,17 +165,17 @@ function VideoStreamTile({
         autoPlay
         playsInline
         muted={muted}
-        className={`w-full h-full ${
+        className={`absolute inset-0 w-full h-full ${
           isFullscreen || participant.isSharingScreen
             ? 'object-contain bg-slate-950'
             : 'object-cover lg:object-contain lg:bg-slate-950'
         } ${mirror && !participant.isSharingScreen ? '-scale-x-100' : ''} ${
-          hasLiveVideo ? 'block' : 'hidden'
+          hasLiveVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       />
 
       {!hasLiveVideo && (
-        <div className="flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+        <div className="relative z-10 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
           {(() => {
             const safeAvatarUrl = sanitizeExternalUrl(participant.avatarUrl);
             return safeAvatarUrl ? (
@@ -321,6 +355,67 @@ export default function LiveMeetingRoom({
   const [chatInput, setChatInput] = useState('');
   const [incomingWhiteboardEvent, setIncomingWhiteboardEvent] =
     useState<WhiteboardSyncEvent | null>(null);
+  const [whiteboardStrokes, setWhiteboardStrokes] = useState<WhiteboardStrokePayload[]>([]);
+  const [whiteboardObjects, setWhiteboardObjects] = useState<WhiteboardObjectPayload[]>([]);
+  const whiteboardRedoRef = useRef<WhiteboardStrokePayload[]>([]);
+  const whiteboardListenersRef = useRef<Set<(ev: WhiteboardSyncEvent) => void>>(new Set());
+
+  const registerWhiteboardSyncHandler = useCallback(
+    (fn: (ev: WhiteboardSyncEvent) => void) => {
+      whiteboardListenersRef.current.add(fn);
+      return () => {
+        whiteboardListenersRef.current.delete(fn);
+      };
+    },
+    []
+  );
+
+  const applyWhiteboardEventToState = useCallback((event: WhiteboardSyncEvent) => {
+    if (event.type === 'sync-history') {
+      setWhiteboardStrokes(event.strokes || []);
+      whiteboardRedoRef.current = [];
+    } else if (event.type === 'sync-objects') {
+      setWhiteboardObjects(event.objects || []);
+    } else if (event.type === 'stroke') {
+      setWhiteboardStrokes((prev) =>
+        prev.some((s) => s.id === event.stroke.id) ? prev : [...prev, event.stroke]
+      );
+    } else if (event.type === 'undo') {
+      setWhiteboardStrokes((prev) => {
+        const removed = prev.find((s) => s.id === event.strokeId);
+        if (removed && !whiteboardRedoRef.current.some((s) => s.id === removed.id)) {
+          whiteboardRedoRef.current = [...whiteboardRedoRef.current, removed];
+        }
+        return prev.filter((s) => s.id !== event.strokeId);
+      });
+    } else if (event.type === 'redo') {
+      const restored = whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
+      if (restored) {
+        whiteboardRedoRef.current = whiteboardRedoRef.current.filter(
+          (s) => s.id !== event.strokeId
+        );
+        setWhiteboardStrokes((prev) =>
+          prev.some((s) => s.id === restored.id) ? prev : [...prev, restored]
+        );
+      }
+    } else if (event.type === 'clear') {
+      setWhiteboardStrokes([]);
+      setWhiteboardObjects([]);
+      whiteboardRedoRef.current = [];
+    } else if (event.type === 'object-upsert') {
+      setWhiteboardObjects((prev) => {
+        const idx = prev.findIndex((o) => o.id === event.object.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = event.object;
+          return next;
+        }
+        return [...prev, event.object];
+      });
+    } else if (event.type === 'object-delete') {
+      setWhiteboardObjects((prev) => prev.filter((o) => o.id !== event.objectId));
+    }
+  }, []);
   const [floatingReactions, setFloatingReactions] = useState<
     Array<{ id: string; emoji: string; senderName: string }>
   >([]);
@@ -490,9 +585,9 @@ export default function LiveMeetingRoom({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Acquire camera + microphone with graceful fallback for Android WebView & permissions
+  // Acquire camera + microphone with fast mobile constraints, 8s timeout & 5-step fallback
   const acquireMediaStream = useCallback(
-    async (targetFacingMode: 'user' | 'environment'): Promise<MediaStream | null> => {
+    async (preferredFacing: 'user' | 'environment'): Promise<MediaStream | null> => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setMediaNotice(
           t(
@@ -503,49 +598,80 @@ export default function LiveMeetingRoom({
         return null;
       }
 
+      // Attempt 1: Fast mobile-friendly audio + video constraints
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          },
-          video: {
-            facingMode: targetFacingMode,
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        });
-        setMediaNotice(null);
-        return stream;
-      } catch (_errVideo) {
-        try {
-          const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
+        const stream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
             audio: {
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true
             },
-            video: false
-          });
-          setIsCameraOff(true);
-          setMediaNotice(
-            t(
-              'Joined with microphone only (camera unavailable).',
-              'تم الانضمام بالميكروفون فقط (الكاميرا غير متاحة).'
-            )
+            video: {
+              facingMode: preferredFacing,
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 },
+              frameRate: { ideal: 24, max: 30 }
+            }
+          }),
+          8000
+        );
+        setMediaNotice(null);
+        return stream;
+      } catch (_err1) {
+        // Attempt 2: Generic constraints fallback (handles OverconstrainedError)
+        try {
+          const fallbackStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({ audio: true, video: true }),
+            8000
           );
-          return audioOnlyStream;
-        } catch (_errAudio) {
-          setIsMuted(true);
-          setIsCameraOff(true);
-          setMediaNotice(
-            t(
-              'Joined in view/listen mode. Grant Camera & Mic permissions to speak.',
-              'تم الدخول بوضع المشاهدة والاستماع. يرجى منح صلاحية الكاميرا والميكروفون للتحدث.'
-            )
-          );
-          return null;
+          setMediaNotice(null);
+          return fallbackStream;
+        } catch (_err2) {
+          // Attempt 3: Audio-only fallback (camera busy/denied)
+          try {
+            const audioOnlyStream = await withMediaTimeout(
+              navigator.mediaDevices.getUserMedia({
+                audio: {
+                  echoCancellation: true,
+                  noiseSuppression: true
+                },
+                video: false
+              }),
+              8000
+            );
+            setMediaNotice(
+              t(
+                'Joined with microphone only (camera unavailable).',
+                'تم الانضمام بالميكروفون فقط (الكاميرا غير متاحة).'
+              )
+            );
+            return audioOnlyStream;
+          } catch (_err3) {
+            // Attempt 4: Video-only fallback (microphone busy/denied)
+            try {
+              const videoOnlyStream = await withMediaTimeout(
+                navigator.mediaDevices.getUserMedia({ audio: false, video: true }),
+                8000
+              );
+              setMediaNotice(
+                t(
+                  'Joined with camera only (microphone unavailable).',
+                  'تم الانضمام بالكاميرا فقط (الميكروفون غير متاح).'
+                )
+              );
+              return videoOnlyStream;
+            } catch (_err4) {
+              // Attempt 5: View/listen-only mode
+              setMediaNotice(
+                t(
+                  'Joined in view/listen mode. Grant Camera & Mic permissions to speak.',
+                  'تم الدخول بوضع المشاهدة والاستماع. يرجى منح صلاحية الكاميرا والميكروفون للتحدث.'
+                )
+              );
+              return null;
+            }
+          }
         }
       }
     },
@@ -613,7 +739,13 @@ export default function LiveMeetingRoom({
         },
         onWhiteboardSync: (event) => {
           if (!mounted) return;
+          applyWhiteboardEventToState(event);
           setIncomingWhiteboardEvent(event);
+          whiteboardListenersRef.current.forEach((fn) => {
+            try {
+              fn(event);
+            } catch (_) {}
+          });
         },
         onActiveModeChanged: (mode) => {
           if (!mounted) return;
@@ -748,6 +880,10 @@ export default function LiveMeetingRoom({
 
     controllerRef.current = controller;
 
+    // Instant session entry: connect Realtime, chat, whiteboard & signaling immediately without waiting for camera hardware
+    controller.connect(null);
+
+    // Acquire local camera/mic in parallel and attach tracks as soon as hardware is ready
     acquireMediaStream('user').then((stream) => {
       if (!mounted) {
         stream?.getTracks().forEach((tr) => tr.stop());
@@ -755,7 +891,12 @@ export default function LiveMeetingRoom({
       }
       localStreamRef.current = stream;
       setLocalStream(stream);
-      controller.connect(stream);
+      const hasAudio = Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
+      const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
+      setIsMuted(!hasAudio);
+      setIsCameraOff(!hasVideo);
+      (controller as any).setLocalStream?.(stream);
+      controller.updateLocalState({ isMuted: !hasAudio, isCameraOff: !hasVideo });
     });
 
     return () => {
@@ -765,34 +906,170 @@ export default function LiveMeetingRoom({
     };
   }, [roomId, localUserId]);
 
-  const toggleMute = () => {
+  const toggleMute = async () => {
     if (!isTutor && isMicLockedByHost && isMuted) {
       showToast(t('Microphone is locked by the teacher.', 'الميكروفون مقفل من طرف الأستاذ.', 'Micro verrouillé par le professeur.'));
       return;
     }
     const nextMuted = !isMuted;
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((track) => {
-        track.enabled = !nextMuted;
-      });
+    if (nextMuted) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+      setIsMuted(true);
+      controllerRef.current?.updateLocalState({ isMuted: true });
+      return;
     }
-    setIsMuted(nextMuted);
-    controllerRef.current?.updateLocalState({ isMuted: nextMuted });
+
+    // Unmuting: reuse existing live audio track if present, otherwise actively request microphone
+    const hasLiveAudio = Boolean(
+      localStreamRef.current?.getAudioTracks().some((tr) => tr.readyState === 'live')
+    );
+    if (hasLiveAudio && localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((track) => {
+        if (track.readyState === 'live') track.enabled = true;
+      });
+      setIsMuted(false);
+      controllerRef.current?.updateLocalState({ isMuted: false });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast(
+        t(
+          'Microphone unavailable in this browser.',
+          'الميكروفون غير متاح في هذا المتصفح.',
+          'Microphone indisponible dans ce navigateur.'
+        )
+      );
+      setIsMuted(true);
+      return;
+    }
+
+    try {
+      const micStream = await withMediaTimeout(
+        navigator.mediaDevices.getUserMedia({ audio: true }),
+        8000
+      );
+      const newAudioTrack = micStream.getAudioTracks().find((tr) => tr.readyState === 'live');
+      if (!newAudioTrack) {
+        micStream.getTracks().forEach((tr) => tr.stop());
+        throw new Error('No live audio track');
+      }
+      const existingVideoTracks = localStreamRef.current
+        ? localStreamRef.current.getVideoTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getAudioTracks().forEach((tr) => tr.stop());
+      const freshStream = new MediaStream([...existingVideoTracks, newAudioTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
+      await (controllerRef.current as any)?.replaceOutgoingAudioTrack?.(newAudioTrack);
+      setIsMuted(false);
+      setMediaNotice(null);
+      controllerRef.current?.updateLocalState({ isMuted: false });
+    } catch (_) {
+      showToast(
+        t(
+          'Could not access microphone. Please check permissions.',
+          'تعذر تشغيل الميكروفون. يرجى التحقق من الصلاحيات.',
+          "Impossible d'accéder au microphone. Vérifiez les autorisations."
+        )
+      );
+      setIsMuted(true);
+      controllerRef.current?.updateLocalState({ isMuted: true });
+    }
   };
 
-  const toggleCamera = () => {
+  const toggleCamera = async () => {
     if (!isTutor && isCameraLockedByHost && isCameraOff) {
       showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
       return;
     }
     const nextCamOff = !isCameraOff;
-    if (localStreamRef.current) {
-      localStreamRef.current.getVideoTracks().forEach((track) => {
-        track.enabled = !nextCamOff;
-      });
+    if (nextCamOff) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getVideoTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+      setIsCameraOff(true);
+      controllerRef.current?.updateLocalState({ isCameraOff: true });
+      return;
     }
-    setIsCameraOff(nextCamOff);
-    controllerRef.current?.updateLocalState({ isCameraOff: nextCamOff });
+
+    // Turning camera ON: reuse existing live video track if present, otherwise actively request camera
+    const hasLiveVideo = Boolean(
+      localStreamRef.current?.getVideoTracks().some((tr) => tr.readyState === 'live')
+    );
+    if (hasLiveVideo && localStreamRef.current) {
+      localStreamRef.current.getVideoTracks().forEach((track) => {
+        if (track.readyState === 'live') track.enabled = true;
+      });
+      setIsCameraOff(false);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast(
+        t(
+          'Camera unavailable in this browser.',
+          'الكاميرا غير متاحة في هذا المتصفح.',
+          'Caméra indisponible dans ce navigateur.'
+        )
+      );
+      setIsCameraOff(true);
+      return;
+    }
+
+    try {
+      let camStream: MediaStream;
+      try {
+        camStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode,
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 }
+            }
+          }),
+          8000
+        );
+      } catch (_errConstraints) {
+        camStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({ video: true }),
+          8000
+        );
+      }
+      const newVideoTrack = camStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+      if (!newVideoTrack) {
+        camStream.getTracks().forEach((tr) => tr.stop());
+        throw new Error('No live video track');
+      }
+      const existingAudioTracks = localStreamRef.current
+        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+      const freshStream = new MediaStream([...existingAudioTracks, newVideoTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
+      await replaceOutgoingVideoTrack(newVideoTrack, false);
+      setIsCameraOff(false);
+      setMediaNotice(null);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+    } catch (_) {
+      showToast(
+        t(
+          'Could not access camera. Please check camera permissions.',
+          'تعذر تشغيل الكاميرا. يرجى التحقق من صلاحيات الكاميرا.',
+          "Impossible d'accéder à la caméra. Vérifiez les autorisations."
+        )
+      );
+      setIsCameraOff(true);
+      controllerRef.current?.updateLocalState({ isCameraOff: true });
+    }
   };
 
   const flipCamera = async () => {
@@ -800,27 +1077,44 @@ export default function LiveMeetingRoom({
       showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
       return;
     }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { exact: nextFacing },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
-      const newVideoTrack = newStream.getVideoTracks()[0];
-      if (!newVideoTrack || !localStreamRef.current) {
+      let newStream: MediaStream;
+      try {
+        newStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { exact: nextFacing },
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 }
+            },
+            audio: false
+          }),
+          8000
+        );
+      } catch (_exactErr) {
+        newStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: { facingMode: nextFacing },
+            audio: false
+          }),
+          8000
+        );
+      }
+      const newVideoTrack = newStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+      if (!newVideoTrack) {
         newStream.getTracks().forEach((tr) => tr.stop());
         return;
       }
-      const oldVideoTracks = localStreamRef.current.getVideoTracks();
-      oldVideoTracks.forEach((tr) => {
-        localStreamRef.current?.removeTrack(tr);
-        tr.stop();
-      });
-      localStreamRef.current.addTrack(newVideoTrack);
+      const audioTracks = localStreamRef.current
+        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+      // Always create a fresh MediaStream reference so VideoStreamTile re-binds srcObject on Android WebView/Safari
+      const freshStream = new MediaStream([...audioTracks, newVideoTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
       setFacingMode(nextFacing);
       setIsCameraOff(false);
       await replaceOutgoingVideoTrack(newVideoTrack, false);
@@ -929,9 +1223,13 @@ export default function LiveMeetingRoom({
     }
   };
 
-  const handleBroadcastWhiteboardEvent = useCallback((ev: WhiteboardSyncEvent) => {
-    return controllerRef.current?.broadcastWhiteboardEvent(ev);
-  }, []);
+  const handleBroadcastWhiteboardEvent = useCallback(
+    (ev: WhiteboardSyncEvent) => {
+      applyWhiteboardEventToState(ev);
+      return controllerRef.current?.broadcastWhiteboardEvent(ev);
+    },
+    [applyWhiteboardEventToState]
+  );
 
   const handleCanvasStreamReady = useCallback((cStream: MediaStream | null) => {
     canvasStreamRef.current = cStream;
@@ -1105,6 +1403,16 @@ export default function LiveMeetingRoom({
       onCloseRef.current();
     }
   }, [isTutor, handleEndRoomForAll, exitStageFullscreen, stopAllMediaTracks]);
+
+  // Android hardware Back cleanly ends the session for all when pressed by the tutor
+  useBackHandler(() => {
+    if (isStageFullscreen) {
+      exitStageFullscreen();
+      return true;
+    }
+    void handleEndRoomForAll();
+    return true;
+  }, isTutor);
 
   // Best-effort end-room broadcast when the tutor closes the tab/window
   useEffect(() => {
@@ -1536,6 +1844,9 @@ export default function LiveMeetingRoom({
                     isTutor={isTutor}
                     onBroadcastEvent={handleBroadcastWhiteboardEvent}
                     incomingSyncEvent={incomingWhiteboardEvent}
+                    initialStrokes={whiteboardStrokes}
+                    initialObjects={whiteboardObjects}
+                    registerSyncHandler={registerWhiteboardSyncHandler}
                     onCanvasStreamReady={handleCanvasStreamReady}
                     isStreamingCanvas={isStreamingCanvas}
                     onToggleStreamCanvas={() => {
