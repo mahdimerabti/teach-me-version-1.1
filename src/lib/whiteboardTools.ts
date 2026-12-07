@@ -1182,3 +1182,121 @@ export function openPrintPdfFromDataUrl(dataUrl: string, title: string): void {
   printWin.document.write(html);
   printWin.document.close();
 }
+
+export interface StrokeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function getStrokeBounds(
+  points: Array<{ x: number; y: number }>,
+  strokeWidth = 3
+): StrokeBounds | null {
+  if (!points || points.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const pad = Math.max(10, Math.ceil(strokeWidth / 2) + 6);
+  return {
+    x: minX - pad,
+    y: minY - pad,
+    width: Math.max(24, maxX - minX + pad * 2),
+    height: Math.max(24, maxY - minY + pad * 2)
+  };
+}
+
+function pointToSegmentDistSq(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) {
+    const ex = px - ax;
+    const ey = py - ay;
+    return ex * ex + ey * ey;
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  const ex = px - projX;
+  const ey = py - projY;
+  return ex * ex + ey * ey;
+}
+
+export function hitTestStroke(
+  stroke: { mode?: string; width?: number; points: Array<{ x: number; y: number }> },
+  worldX: number,
+  worldY: number,
+  zoom = 1
+): boolean {
+  if (stroke.mode === 'erase' || !stroke.points || stroke.points.length === 0) return false;
+  const tol = Math.max(12 / Math.max(0.4, zoom), (stroke.width || 3) / 2 + 8);
+  const tolSq = tol * tol;
+  const pts = stroke.points;
+
+  // Quick AABB rejection
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (worldX < minX - tol || worldX > maxX + tol || worldY < minY - tol || worldY > maxY + tol) {
+    return false;
+  }
+
+  if (pts.length === 1) {
+    const dx = worldX - pts[0].x;
+    const dy = worldY - pts[0].y;
+    return dx * dx + dy * dy <= tolSq;
+  }
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (
+      pointToSegmentDistSq(worldX, worldY, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y) <= tolSq
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function transformStrokePoints(
+  points: Array<{ x: number; y: number }>,
+  dx: number,
+  dy: number,
+  scaleX = 1,
+  scaleY = 1,
+  originX = 0,
+  originY = 0
+): Array<{ x: number; y: number }> {
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  if (scaleX === 1 && scaleY === 1) {
+    return points.map((p) => ({ x: round1(p.x + dx), y: round1(p.y + dy) }));
+  }
+  return points.map((p) => ({
+    x: round1(originX + (p.x - originX) * scaleX + dx),
+    y: round1(originY + (p.y - originY) * scaleY + dy)
+  }));
+}

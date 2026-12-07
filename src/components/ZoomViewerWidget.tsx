@@ -66,6 +66,9 @@ import {
   generateShapePoints,
   stabilizeStrokePoint,
   beautifyStrokePoints,
+  getStrokeBounds,
+  hitTestStroke,
+  transformStrokePoints,
   drawStudyBackground,
   drawStickyNoteObject,
   drawLaserPointer,
@@ -346,6 +349,7 @@ export default function ZoomViewerWidget({
   const [redoStack, setRedoStack] = useState<WhiteboardStrokePayload[]>([]);
   const [objects, setObjects] = useState<WhiteboardObjectPayload[]>(() => initialObjects ?? []);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<EditingOverlayState | null>(null);
 
   const strokesRef = useRef<WhiteboardStrokePayload[]>(strokes);
@@ -393,6 +397,13 @@ export default function ZoomViewerWidget({
         startWorldY: number;
         origX: number;
         origY: number;
+      }
+    | {
+        kind: 'move-stroke';
+        strokeId: string;
+        startWorldX: number;
+        startWorldY: number;
+        origPoints: WhiteboardStrokePoint[];
       }
     | {
         kind: 'resize-obj';
@@ -789,6 +800,23 @@ export default function ZoomViewerWidget({
           strokesRef.current = next;
           return next;
         });
+      } else if (ev.type === 'stroke-update') {
+        const incoming = ev.stroke;
+        setStrokes((prev) => {
+          const exists = prev.some((s) => s.id === incoming.id);
+          const next = exists
+            ? prev.map((s) => (s.id === incoming.id ? incoming : s))
+            : [...prev, incoming];
+          strokesRef.current = next;
+          return next;
+        });
+      } else if (ev.type === 'stroke-delete') {
+        setStrokes((prev) => {
+          const next = prev.filter((s) => s.id !== ev.strokeId);
+          strokesRef.current = next;
+          return next;
+        });
+        setSelectedStrokeId((cur) => (cur === ev.strokeId ? null : cur));
       } else if (ev.type === 'object-upsert') {
         const inc = ev.object;
         setObjects((prev) => {
@@ -975,6 +1003,33 @@ export default function ZoomViewerWidget({
     [canDraw, onBroadcastEvent]
   );
 
+  const commitStrokeUpdate = useCallback(
+    (updated: WhiteboardStrokePayload, ephemeral = false) => {
+      if (!canDraw) return;
+      if (ephemeral) {
+        const now = Date.now();
+        if (now - lastEphemeralBroadcastRef.current < 60) return;
+        lastEphemeralBroadcastRef.current = now;
+      }
+      onBroadcastEvent?.({ type: 'stroke-update', stroke: updated, ephemeral });
+    },
+    [canDraw, onBroadcastEvent]
+  );
+
+  const handleDeleteStroke = useCallback(
+    (strokeId: string) => {
+      if (!canDraw) return;
+      setStrokes((prev) => {
+        const next = prev.filter((s) => s.id !== strokeId);
+        strokesRef.current = next;
+        return next;
+      });
+      setSelectedStrokeId(null);
+      onBroadcastEvent?.({ type: 'stroke-delete', strokeId, senderId: currentUserId });
+    },
+    [canDraw, currentUserId, onBroadcastEvent]
+  );
+
   const openEditorForObject = useCallback((obj: WhiteboardObjectPayload) => {
     if (obj.kind !== 'text' && obj.kind !== 'sticky') return;
     setSelectedObjectId(obj.id);
@@ -1072,6 +1127,9 @@ export default function ZoomViewerWidget({
       } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedObjectId) {
         e.preventDefault();
         handleDeleteObject(selectedObjectId);
+      } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeId) {
+        e.preventDefault();
+        handleDeleteStroke(selectedStrokeId);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (key === 'h') {
           setOpenPopover('none');
@@ -1132,7 +1190,16 @@ export default function ZoomViewerWidget({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [canDraw, handleUndo, handleRedo, selectedObjectId, handleDeleteObject, insertImageFile]);
+  }, [
+    canDraw,
+    handleUndo,
+    handleRedo,
+    selectedObjectId,
+    selectedStrokeId,
+    handleDeleteObject,
+    handleDeleteStroke,
+    insertImageFile
+  ]);
 
   const zoomAtPoint = useCallback(
     (nextZoom: number, clientX: number, clientY: number) => {
@@ -1285,6 +1352,17 @@ export default function ZoomViewerWidget({
     for (const o of sorted) {
       if (worldX >= o.x && worldX <= o.x + o.width && worldY >= o.y && worldY <= o.y + o.height) {
         return o;
+      }
+    }
+    return null;
+  };
+
+  const hitTestTopStroke = (worldX: number, worldY: number): WhiteboardStrokePayload | null => {
+    const list = strokesRef.current;
+    const zoom = cameraRef.current.zoom;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (hitTestStroke(list[i], worldX, worldY, zoom)) {
+        return list[i];
       }
     }
     return null;
@@ -1453,26 +1531,88 @@ export default function ZoomViewerWidget({
     }
 
     if (tool === 'select') {
-      const hit = hitTestObject(worldPt.x, worldPt.y);
-      if (hit) {
-        setSelectedObjectId(hit.id);
+      const hitObj = hitTestObject(worldPt.x, worldPt.y);
+
+      // 1. Text & Sticky Notes sit on top of strokes/images
+      if (hitObj && (hitObj.kind === 'text' || hitObj.kind === 'sticky')) {
+        setSelectedObjectId(hitObj.id);
+        setSelectedStrokeId(null);
         activePointerIdRef.current = e.pointerId;
         dragActionRef.current = {
           kind: 'move-obj',
-          objId: hit.id,
+          objId: hitObj.id,
           startWorldX: worldPt.x,
           startWorldY: worldPt.y,
-          origX: hit.x,
-          origY: hit.y
+          origX: hitObj.x,
+          origY: hitObj.y
         };
-      } else {
-        setSelectedObjectId(null);
+        return;
       }
+
+      // 2. Dragging inside an already-selected stroke's bounding box (e.g. inside a circle/rect)
+      if (selectedStrokeId) {
+        const curSel = strokesRef.current.find((s) => s.id === selectedStrokeId);
+        const curBounds = curSel ? getStrokeBounds(curSel.points, curSel.width) : null;
+        if (
+          curSel &&
+          curBounds &&
+          worldPt.x >= curBounds.x &&
+          worldPt.x <= curBounds.x + curBounds.width &&
+          worldPt.y >= curBounds.y &&
+          worldPt.y <= curBounds.y + curBounds.height
+        ) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-stroke',
+            strokeId: curSel.id,
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origPoints: curSel.points.map((p) => ({ x: p.x, y: p.y }))
+          };
+          return;
+        }
+      }
+
+      // 3. Any drawn stroke or shape (pen, highlighter, line, arrow, rect, ellipse, triangle)
+      const hitStroke = hitTestTopStroke(worldPt.x, worldPt.y);
+      if (hitStroke) {
+        setSelectedStrokeId(hitStroke.id);
+        setSelectedObjectId(null);
+        activePointerIdRef.current = e.pointerId;
+        dragActionRef.current = {
+          kind: 'move-stroke',
+          strokeId: hitStroke.id,
+          startWorldX: worldPt.x,
+          startWorldY: worldPt.y,
+          origPoints: hitStroke.points.map((p) => ({ x: p.x, y: p.y }))
+        };
+        return;
+      }
+
+      // 4. Image objects underneath strokes
+      if (hitObj) {
+        setSelectedObjectId(hitObj.id);
+        setSelectedStrokeId(null);
+        activePointerIdRef.current = e.pointerId;
+        dragActionRef.current = {
+          kind: 'move-obj',
+          objId: hitObj.id,
+          startWorldX: worldPt.x,
+          startWorldY: worldPt.y,
+          origX: hitObj.x,
+          origY: hitObj.y
+        };
+        return;
+      }
+
+      setSelectedObjectId(null);
+      setSelectedStrokeId(null);
       return;
     }
 
     // Pen, Highlighter, or Eraser stroke
     setSelectedObjectId(null);
+    setSelectedStrokeId(null);
     activePointerIdRef.current = e.pointerId;
     const isHighlight = tool === 'highlight';
     const isErase = tool === 'erase';
@@ -1541,6 +1681,21 @@ export default function ZoomViewerWidget({
           objectsRef.current = nextObjects;
           setObjects(nextObjects);
           commitObjectUpdate(moved, true);
+        }
+      } else if (drag.kind === 'move-stroke') {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const dx = pt.x - drag.startWorldX;
+        const dy = pt.y - drag.startWorldY;
+        const current = strokesRef.current.find((s) => s.id === drag.strokeId);
+        if (current) {
+          const moved: WhiteboardStrokePayload = {
+            ...current,
+            points: transformStrokePoints(drag.origPoints, dx, dy)
+          };
+          const nextStrokes = strokesRef.current.map((s) => (s.id === drag.strokeId ? moved : s));
+          strokesRef.current = nextStrokes;
+          setStrokes(nextStrokes);
+          commitStrokeUpdate(moved, true);
         }
       }
       return;
@@ -1624,6 +1779,11 @@ export default function ZoomViewerWidget({
     if (drag && drag.kind === 'move-obj') {
       const finalObj = objectsRef.current.find((o) => o.id === drag.objId);
       if (finalObj) commitObjectUpdate(finalObj, false);
+      return;
+    }
+    if (drag && drag.kind === 'move-stroke') {
+      const finalStroke = strokesRef.current.find((s) => s.id === drag.strokeId);
+      if (finalStroke) commitStrokeUpdate(finalStroke, false);
       return;
     }
 
@@ -1772,6 +1932,46 @@ export default function ZoomViewerWidget({
       window.removeEventListener('pointerup', onUp);
       const finalObj = objectsRef.current.find((o) => o.id === obj.id);
       if (finalObj) commitObjectUpdate(finalObj, false);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startStrokeResizeDrag = (
+    e: React.PointerEvent,
+    stroke: WhiteboardStrokePayload,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => {
+    if (!canDraw) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startPt = screenToWorld(e.clientX, e.clientY);
+    const origPoints = stroke.points.map((p) => ({ x: p.x, y: p.y }));
+    const origW = Math.max(24, bounds.width);
+    const origH = Math.max(24, bounds.height);
+
+    const onMove = (ev: PointerEvent) => {
+      const cur = screenToWorld(ev.clientX, ev.clientY);
+      const current = strokesRef.current.find((s) => s.id === stroke.id);
+      if (!current) return;
+      const scaleX = Math.max(0.2, (origW + (cur.x - startPt.x)) / origW);
+      const scaleY = Math.max(0.2, (origH + (cur.y - startPt.y)) / origH);
+      const updated: WhiteboardStrokePayload = {
+        ...current,
+        points: transformStrokePoints(origPoints, 0, 0, scaleX, scaleY, bounds.x, bounds.y)
+      };
+      const nextStrokes = strokesRef.current.map((s) => (s.id === stroke.id ? updated : s));
+      strokesRef.current = nextStrokes;
+      setStrokes(nextStrokes);
+      commitStrokeUpdate(updated, true);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      const finalStroke = strokesRef.current.find((s) => s.id === stroke.id);
+      if (finalStroke) commitStrokeUpdate(finalStroke, false);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -2058,6 +2258,7 @@ export default function ZoomViewerWidget({
     setRedoStack([]);
     setObjects([]);
     setSelectedObjectId(null);
+    setSelectedStrokeId(null);
     onBroadcastEvent?.({ type: 'clear', senderId: currentUserId });
   };
 
@@ -2078,6 +2279,12 @@ export default function ZoomViewerWidget({
 
   const selectedObject = selectedObjectId
     ? objects.find((o) => o.id === selectedObjectId) || null
+    : null;
+  const selectedStroke = selectedStrokeId
+    ? strokes.find((s) => s.id === selectedStrokeId) || null
+    : null;
+  const selectedStrokeBounds = selectedStroke
+    ? getStrokeBounds(selectedStroke.points, selectedStroke.width)
     : null;
 
   const activeSize =
@@ -2374,6 +2581,45 @@ export default function ZoomViewerWidget({
             {/* Bottom-Right Resize Handle */}
             <div
               onPointerDown={(e) => startObjectHandleDrag(e, selectedObject, 'resize-obj')}
+              className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
+              title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
+              aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
+            />
+          </div>
+        )}
+
+        {/* Selected Stroke / Shape Interactive Selection Box (Move, Resize, Delete) */}
+        {canDraw && selectedStroke && selectedStrokeBounds && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${selectedStrokeBounds.x * camera.zoom + camera.x}px`,
+              top: `${selectedStrokeBounds.y * camera.zoom + camera.y}px`,
+              width: `${selectedStrokeBounds.width * camera.zoom}px`,
+              height: `${selectedStrokeBounds.height * camera.zoom}px`
+            }}
+            className="pointer-events-none border-2 border-dashed border-[#2563EB] rounded-xl z-20"
+          >
+            {/* Stroke Floating Mini Action Pill */}
+            <div
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
+            >
+              <button
+                type="button"
+                onClick={() => handleDeleteStroke(selectedStroke.id)}
+                className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Delete', 'حذف', 'Supprimer')}
+                aria-label={t('Delete', 'حذف', 'Supprimer')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Bottom-Right Resize Handle */}
+            <div
+              onPointerDown={(e) =>
+                startStrokeResizeDrag(e, selectedStroke, selectedStrokeBounds)
+              }
               className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
               title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
               aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
