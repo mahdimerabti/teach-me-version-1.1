@@ -58,22 +58,45 @@ const BOARD_FONT_MAP = new Map<BoardFontKey, string>(
   BOARD_FONTS.map((f) => [f.key, f.cssFamily])
 );
 
-export function encodeStrokeColor(color: string, style: PenStyle): string {
-  const base = decodeStrokeColor(color).color;
-  if (style === 'smooth') return base;
-  return `${base}|${style}`;
+export function encodeStrokeColor(color: string, style: PenStyle, zIndex?: number): string {
+  const prev = decodeStrokeColor(color);
+  const base = prev.color;
+  const resolvedZ = zIndex !== undefined ? zIndex : prev.zIndex;
+  const parts: string[] = [base];
+  if (style !== 'smooth') parts.push(style);
+  if (resolvedZ !== undefined && Number.isFinite(resolvedZ)) {
+    parts.push(`z:${Math.round(resolvedZ)}`);
+  }
+  return parts.join('|');
 }
 
-export function decodeStrokeColor(raw: string): { color: string; style: PenStyle } {
+export function decodeStrokeColor(raw: string): {
+  color: string;
+  style: PenStyle;
+  zIndex?: number;
+} {
   if (!raw) return { color: '#091747', style: 'smooth' };
-  const idx = raw.lastIndexOf('|');
-  if (idx > 0) {
-    const candidate = raw.slice(idx + 1).trim() as PenStyle;
-    if (PEN_STYLE_SET.has(candidate)) {
-      return { color: raw.slice(0, idx), style: candidate };
+  const tokens = raw.split('|');
+  const color = tokens[0] || '#091747';
+  let style: PenStyle = 'smooth';
+  let zIndex: number | undefined;
+  for (let i = 1; i < tokens.length; i++) {
+    const tok = tokens[i].trim();
+    if (PEN_STYLE_SET.has(tok as PenStyle)) {
+      style = tok as PenStyle;
+    } else if (tok.startsWith('z:')) {
+      const parsed = Number(tok.slice(2));
+      if (Number.isFinite(parsed)) zIndex = Math.round(parsed);
     }
   }
-  return { color: raw, style: 'smooth' };
+  return { color, style, zIndex };
+}
+
+export function getStrokeZIndex(stroke: { color?: string; mode?: string }): number {
+  const decoded = decodeStrokeColor(stroke.color || '');
+  if (decoded.zIndex !== undefined) return decoded.zIndex;
+  if (stroke.mode === 'draw' && isHighlighterColor(stroke.color || '')) return 50;
+  return 100;
 }
 
 export interface ObjectTextStyleOptions {
@@ -1109,9 +1132,25 @@ export function renderBoardToDataUrl(params: {
   ctx.scale(scale, scale);
   ctx.translate(-worldX, -worldY);
 
-  const sortedObjects = [...objects].sort((a, b) => (a?.zIndex || 1) - (b?.zIndex || 1));
-  for (const obj of sortedObjects) {
-    if (!obj) continue;
+  // Unified z-order across objects (text, sticky, images) and strokes/shapes
+  type ExportLayerItem =
+    | { kind: 'obj'; z: number; idx: number; obj: any }
+    | { kind: 'stroke'; z: number; idx: number; stroke: any };
+  const layerItems: ExportLayerItem[] = [];
+  objects.forEach((obj, idx) => {
+    if (obj) layerItems.push({ kind: 'obj', z: obj.zIndex ?? 1, idx, obj });
+  });
+  strokes.forEach((s, idx) => {
+    if (s) layerItems.push({ kind: 'stroke', z: getStrokeZIndex(s), idx, stroke: s });
+  });
+  layerItems.sort((a, b) => a.z - b.z || (a.kind === b.kind ? a.idx - b.idx : a.kind === 'obj' ? -1 : 1));
+
+  for (const item of layerItems) {
+    if (item.kind === 'stroke') {
+      drawStroke(ctx, item.stroke);
+      continue;
+    }
+    const obj = item.obj;
     if (obj.kind === 'sticky') {
       drawStickyNoteObject(ctx, obj);
     } else if (obj.kind === 'image') {
@@ -1137,10 +1176,6 @@ export function renderBoardToDataUrl(params: {
     } else {
       drawTextObj(ctx, obj);
     }
-  }
-
-  for (const s of strokes) {
-    if (s) drawStroke(ctx, s);
   }
 
   ctx.restore();

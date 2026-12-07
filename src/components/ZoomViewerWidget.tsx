@@ -66,6 +66,7 @@ import {
   isHighlighterColor,
   encodeStrokeColor,
   decodeStrokeColor,
+  getStrokeZIndex,
   encodeObjectColorAndFont,
   decodeObjectColorAndFont,
   generateShapePoints,
@@ -637,40 +638,38 @@ export default function ZoomViewerWidget({
     ctx.translate(cam.x, cam.y);
     ctx.scale(cam.zoom, cam.zoom);
 
-    // 1. Render layered images, sticky notes & text objects sorted by zIndex
-    const sortedObjects = [...objectsRef.current].sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
-    for (const obj of sortedObjects) {
-      drawObjectOnCtx(ctx, obj);
-    }
-
-    // 2. Render highlighter strokes underneath opaque pen/shape strokes
+    // 1. Unified z-order rendering across objects (images, sticky notes, text) and strokes/shapes
+    type CanvasLayerItem =
+      | { kind: 'obj'; z: number; idx: number; obj: WhiteboardObjectPayload }
+      | { kind: 'stroke'; z: number; idx: number; stroke: WhiteboardStrokePayload };
+    const layerItems: CanvasLayerItem[] = [];
+    const curObjects = objectsRef.current;
     const allStrokes = strokesRef.current;
-    for (const s of allStrokes) {
-      if (s.mode === 'draw' && isHighlighterColor(s.color)) {
-        drawSmoothStroke(ctx, s);
-      }
+    for (let i = 0; i < curObjects.length; i++) {
+      layerItems.push({ kind: 'obj', z: curObjects[i].zIndex ?? 1, idx: i, obj: curObjects[i] });
     }
-    if (
-      activeStrokeRef.current &&
-      activeStrokeRef.current.mode === 'draw' &&
-      isHighlighterColor(activeStrokeRef.current.color)
-    ) {
-      drawSmoothStroke(ctx, activeStrokeRef.current);
+    for (let i = 0; i < allStrokes.length; i++) {
+      layerItems.push({
+        kind: 'stroke',
+        z: getStrokeZIndex(allStrokes[i]),
+        idx: i,
+        stroke: allStrokes[i]
+      });
+    }
+    layerItems.sort(
+      (a, b) => a.z - b.z || (a.kind === b.kind ? a.idx - b.idx : a.kind === 'obj' ? -1 : 1)
+    );
+    for (let i = 0; i < layerItems.length; i++) {
+      const item = layerItems[i];
+      if (item.kind === 'obj') {
+        drawObjectOnCtx(ctx, item.obj);
+      } else {
+        drawSmoothStroke(ctx, item.stroke);
+      }
     }
 
-    // 3. Render opaque pen, shape & eraser strokes on top
-    for (const s of allStrokes) {
-      if (!(s.mode === 'draw' && isHighlighterColor(s.color))) {
-        drawSmoothStroke(ctx, s);
-      }
-    }
-    if (
-      activeStrokeRef.current &&
-      !(
-        activeStrokeRef.current.mode === 'draw' &&
-        isHighlighterColor(activeStrokeRef.current.color)
-      )
-    ) {
+    // 2. Render in-progress active stroke or shape preview on top
+    if (activeStrokeRef.current) {
       drawSmoothStroke(ctx, activeStrokeRef.current);
     }
     if (previewShapeRef.current) {
@@ -1402,12 +1401,35 @@ export default function ZoomViewerWidget({
     return null;
   };
 
+  const getBoardZBounds = (excludeId?: string): { minZ: number; maxZ: number } => {
+    let minZ = Infinity;
+    let maxZ = 0;
+    for (const o of objectsRef.current) {
+      if (o.id === excludeId) continue;
+      const z = o.zIndex ?? 1;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    for (const s of strokesRef.current) {
+      if (s.id === excludeId || s.mode === 'erase') continue;
+      const z = getStrokeZIndex(s);
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    return {
+      minZ: Number.isFinite(minZ) ? minZ : 10,
+      maxZ: Math.max(10, maxZ)
+    };
+  };
+
   const hitTestTopStroke = (worldX: number, worldY: number): WhiteboardStrokePayload | null => {
-    const list = strokesRef.current;
     const zoom = cameraRef.current.zoom;
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (hitTestStroke(list[i], worldX, worldY, zoom)) {
-        return list[i];
+    const sorted = strokesRef.current
+      .map((s, idx) => ({ s, z: getStrokeZIndex(s), idx }))
+      .sort((a, b) => b.z - a.z || b.idx - a.idx);
+    for (const item of sorted) {
+      if (hitTestStroke(item.s, worldX, worldY, zoom)) {
+        return item.s;
       }
     }
     return null;
@@ -1597,10 +1619,15 @@ export default function ZoomViewerWidget({
       setSelectedStrokeId(null);
       activePointerIdRef.current = e.pointerId;
       shapeStartWorldRef.current = worldPt;
+      const nextZ = getBoardZBounds().maxZ + 1;
       previewShapeRef.current = {
         id: 'preview-shape',
         mode: 'draw',
-        color: shapeKind === 'filled-rect' ? encodeStrokeColor(penColor, 'filled') : penColor,
+        color: encodeStrokeColor(
+          penColor,
+          shapeKind === 'filled-rect' ? 'filled' : 'smooth',
+          nextZ
+        ),
         width: penWidth,
         points: [worldPt],
         senderId: currentUserId
@@ -1611,9 +1638,12 @@ export default function ZoomViewerWidget({
 
     if (tool === 'select') {
       const hitObj = hitTestObject(worldPt.x, worldPt.y);
+      const hitStroke = hitTestTopStroke(worldPt.x, worldPt.y);
+      const objZ = hitObj ? (hitObj.zIndex ?? 1) : -Infinity;
+      const strokeZ = hitStroke ? getStrokeZIndex(hitStroke) : -Infinity;
 
-      // 1. Text & Sticky Notes sit on top of strokes/images
-      if (hitObj && (hitObj.kind === 'text' || hitObj.kind === 'sticky')) {
+      // 1. If both overlap, pick whichever is visually on top by unified zIndex
+      if (hitObj && objZ >= strokeZ) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
         activePointerIdRef.current = e.pointerId;
@@ -1629,7 +1659,7 @@ export default function ZoomViewerWidget({
       }
 
       // 2. Dragging inside an already-selected stroke's bounding box (e.g. inside a circle/rect)
-      if (selectedStrokeId) {
+      if (selectedStrokeId && (!hitStroke || hitStroke.id === selectedStrokeId)) {
         const curSel = strokesRef.current.find((s) => s.id === selectedStrokeId);
         const curBounds = curSel ? getStrokeBounds(curSel.points, curSel.width) : null;
         if (
@@ -1652,8 +1682,7 @@ export default function ZoomViewerWidget({
         }
       }
 
-      // 3. Any drawn stroke or shape (pen, highlighter, line, arrow, rect, ellipse, triangle)
-      const hitStroke = hitTestTopStroke(worldPt.x, worldPt.y);
+      // 3. Any drawn stroke or shape (pen, highlighter, line, arrow, rect, filled-rect, ellipse, triangle)
       if (hitStroke) {
         setSelectedStrokeId(hitStroke.id);
         setSelectedObjectId(null);
@@ -1668,7 +1697,7 @@ export default function ZoomViewerWidget({
         return;
       }
 
-      // 4. Image objects underneath strokes
+      // 4. Fallback object underneath
       if (hitObj) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
@@ -2120,8 +2149,8 @@ export default function ZoomViewerWidget({
   const adjustObjectLayer = (obj: WhiteboardObjectPayload, delta: 1 | -1) => {
     if (!canDraw) return;
     const all = objectsRef.current;
+    const { minZ, maxZ } = getBoardZBounds(obj.id);
     if (delta === 1) {
-      const maxZ = Math.max(0, ...all.map((o) => o.zIndex || 1));
       const updated: WhiteboardObjectPayload = { ...obj, zIndex: maxZ + 1 };
       const next = all.map((o) => (o.id === obj.id ? updated : o));
       objectsRef.current = next;
@@ -2130,12 +2159,9 @@ export default function ZoomViewerWidget({
       return;
     }
 
-    const others = all.filter((o) => o.id !== obj.id);
-    if (others.length === 0) return;
-    const minOtherZ = Math.min(...others.map((o) => o.zIndex || 1));
-
-    if (minOtherZ > 1) {
-      const updated: WhiteboardObjectPayload = { ...obj, zIndex: minOtherZ - 1 };
+    const targetZ = minZ - 1;
+    if (targetZ >= 1) {
+      const updated: WhiteboardObjectPayload = { ...obj, zIndex: targetZ };
       const next = all.map((o) => (o.id === obj.id ? updated : o));
       objectsRef.current = next;
       setObjects(next);
@@ -2143,21 +2169,57 @@ export default function ZoomViewerWidget({
       return;
     }
 
-    // Shift other objects up by +1 so the selected object immediately drops strictly beneath all of them at zIndex 1
-    const changed: WhiteboardObjectPayload[] = [];
-    const next = all.map((o) => {
+    // Shift other objects & strokes up so the selected object drops strictly beneath all of them at zIndex 1
+    const changedObjs: WhiteboardObjectPayload[] = [];
+    const nextObjs = all.map((o) => {
       if (o.id === obj.id) {
         const lowered: WhiteboardObjectPayload = { ...o, zIndex: 1 };
-        changed.push(lowered);
+        changedObjs.push(lowered);
         return lowered;
       }
-      const bumped: WhiteboardObjectPayload = { ...o, zIndex: (o.zIndex || 1) + 1 };
-      changed.push(bumped);
+      const bumped: WhiteboardObjectPayload = { ...o, zIndex: (o.zIndex ?? 1) + 2 };
+      changedObjs.push(bumped);
       return bumped;
     });
-    objectsRef.current = next;
-    setObjects(next);
-    changed.forEach((item) => commitObjectUpdate(item, false));
+    objectsRef.current = nextObjs;
+    setObjects(nextObjs);
+    changedObjs.forEach((item) => commitObjectUpdate(item, false));
+
+    const changedStrokes: WhiteboardStrokePayload[] = [];
+    const nextStrokes = strokesRef.current.map((s) => {
+      if (s.mode === 'erase') return s;
+      const curZ = getStrokeZIndex(s);
+      if (curZ <= 2) {
+        const dec = decodeStrokeColor(s.color);
+        const bumped: WhiteboardStrokePayload = {
+          ...s,
+          color: encodeStrokeColor(dec.color, dec.style, curZ + 2)
+        };
+        changedStrokes.push(bumped);
+        return bumped;
+      }
+      return s;
+    });
+    if (changedStrokes.length > 0) {
+      strokesRef.current = nextStrokes;
+      setStrokes(nextStrokes);
+      changedStrokes.forEach((s) => commitStrokeUpdate(s, false));
+    }
+  };
+
+  const adjustStrokeLayer = (stroke: WhiteboardStrokePayload, delta: 1 | -1) => {
+    if (!canDraw) return;
+    const { minZ, maxZ } = getBoardZBounds(stroke.id);
+    const dec = decodeStrokeColor(stroke.color);
+    const nextZ = delta === 1 ? maxZ + 1 : minZ - 1;
+    const updated: WhiteboardStrokePayload = {
+      ...stroke,
+      color: encodeStrokeColor(dec.color, dec.style, nextZ)
+    };
+    const nextStrokes = strokesRef.current.map((s) => (s.id === stroke.id ? updated : s));
+    strokesRef.current = nextStrokes;
+    setStrokes(nextStrokes);
+    commitStrokeUpdate(updated, false);
   };
 
   const recolorStickyObject = (obj: WhiteboardObjectPayload, colorHex: string) => {
@@ -2323,7 +2385,7 @@ export default function ZoomViewerWidget({
       setEditingText(null);
       return;
     }
-    const maxZ = objectsRef.current.reduce((m, o) => Math.max(m, o.zIndex || 1), 0);
+    const maxZ = getBoardZBounds().maxZ;
     const encodedColor =
       editingText.color || prevExisting?.color || encodeObjectColorAndFont(penColor, boardFont);
     const { cssFamily, bold, italic } = decodeObjectColorAndFont(encodedColor);
@@ -2731,30 +2793,61 @@ export default function ZoomViewerWidget({
                   </button>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
 
-                  {/* Quick Text Colors */}
+                  {/* Expanded Text Colors + Unlimited Color Picker */}
                   <div className="flex items-center gap-1 px-0.5">
-                    {['#091747', '#2563EB', '#DC2626', '#16A34A', '#D97706', '#7C3AED'].map(
-                      (hex) => {
-                        const active =
-                          (selectedDecoded?.color || '#091747').toUpperCase() ===
-                          hex.toUpperCase();
-                        return (
-                          <button
-                            key={hex}
-                            type="button"
-                            onClick={() => updateObjectTextStyle(selectedObject, { color: hex })}
-                            className={`w-4 h-4 rounded-full border ${BTN_PRESS} ${
-                              active
-                                ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
-                                : 'border-slate-300/80'
-                            }`}
-                            style={{ backgroundColor: hex }}
-                            title={t('Text color', 'لون النص', 'Couleur du texte')}
-                            aria-label={t('Text color', 'لون النص', 'Couleur du texte')}
-                          />
-                        );
-                      }
-                    )}
+                    {[
+                      '#091747',
+                      '#FFFFFF',
+                      '#2563EB',
+                      '#0891B2',
+                      '#16A34A',
+                      '#EAB308',
+                      '#EA580C',
+                      '#DC2626',
+                      '#DB2777',
+                      '#7C3AED'
+                    ].map((hex) => {
+                      const active =
+                        (selectedDecoded?.color || '#091747').toUpperCase() ===
+                        hex.toUpperCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => updateObjectTextStyle(selectedObject, { color: hex })}
+                          className={`w-4 h-4 rounded-full border ${BTN_PRESS} ${
+                            active
+                              ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
+                              : 'border-slate-300/90'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          title={t('Text color', 'لون النص', 'Couleur du texte')}
+                          aria-label={t('Text color', 'لون النص', 'Couleur du texte')}
+                        />
+                      );
+                    })}
+                    <label
+                      className={`relative w-5 h-5 rounded-full border border-slate-300 cursor-pointer flex items-center justify-center overflow-hidden ${BTN_PRESS}`}
+                      style={{
+                        background:
+                          'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)'
+                      }}
+                      title={t('Any custom color', 'اختيار أي لون', 'Couleur personnalisée')}
+                    >
+                      <input
+                        type="color"
+                        value={
+                          /^#[0-9A-Fa-f]{6}$/.test(selectedDecoded?.color || '')
+                            ? selectedDecoded!.color
+                            : '#091747'
+                        }
+                        onChange={(e) =>
+                          updateObjectTextStyle(selectedObject, { color: e.target.value })
+                        }
+                        className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+                        aria-label={t('Any custom color', 'اختيار أي لون', 'Couleur personnalisée')}
+                      />
+                    </label>
                   </div>
                   <div className="w-px h-4 bg-slate-200 mx-0.5" />
                 </>
@@ -2820,10 +2913,29 @@ export default function ZoomViewerWidget({
             }}
             className="pointer-events-none border-2 border-dashed border-[#2563EB] rounded-xl z-20"
           >
-            {/* Stroke Floating Mini Action Pill */}
+            {/* Stroke / Shape Floating Mini Action Pill (Layer Up/Down + Delete) */}
             <div
               className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
             >
+              <button
+                type="button"
+                onClick={() => adjustStrokeLayer(selectedStroke, 1)}
+                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Bring Forward', 'للأمام', 'Avancer')}
+                aria-label={t('Bring Forward', 'للأمام', 'Avancer')}
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustStrokeLayer(selectedStroke, -1)}
+                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Send Backward', 'للخلف', 'Reculer')}
+                aria-label={t('Send Backward', 'للخلف', 'Reculer')}
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-px h-4 bg-slate-200 mx-0.5" />
               <button
                 type="button"
                 onClick={() => handleDeleteStroke(selectedStroke.id)}
@@ -3019,8 +3131,19 @@ export default function ZoomViewerWidget({
                     )}
                   </button>
 
-                  <div className="flex items-center gap-1 ms-auto">
-                    {['#091747', '#2563EB', '#DC2626', '#16A34A', '#D97706'].map((hex) => {
+                  <div className="flex flex-wrap items-center gap-1 pt-1 w-full">
+                    {[
+                      '#091747',
+                      '#FFFFFF',
+                      '#2563EB',
+                      '#0891B2',
+                      '#16A34A',
+                      '#EAB308',
+                      '#EA580C',
+                      '#DC2626',
+                      '#DB2777',
+                      '#7C3AED'
+                    ].map((hex) => {
                       const active =
                         (editingDecoded?.color || '#091747').toUpperCase() === hex.toUpperCase();
                       return (
@@ -3042,13 +3165,43 @@ export default function ZoomViewerWidget({
                           className={`w-4 h-4 rounded-full border ${BTN_PRESS} ${
                             active
                               ? 'ring-2 ring-[#2563EB] ring-offset-1 border-white'
-                              : 'border-slate-300/80'
+                              : 'border-slate-300/90'
                           }`}
                           style={{ backgroundColor: hex }}
                           title={t('Text color', 'لون النص', 'Couleur')}
                         />
                       );
                     })}
+                    <label
+                      className={`relative w-5 h-5 rounded-full border border-slate-300 cursor-pointer flex items-center justify-center overflow-hidden ms-auto ${BTN_PRESS}`}
+                      style={{
+                        background:
+                          'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)'
+                      }}
+                      title={t('Any custom color', 'اختيار أي لون', 'Couleur personnalisée')}
+                    >
+                      <input
+                        type="color"
+                        value={
+                          /^#[0-9A-Fa-f]{6}$/.test(editingDecoded?.color || '')
+                            ? editingDecoded!.color
+                            : '#091747'
+                        }
+                        onChange={(e) =>
+                          setEditingText({
+                            ...editingText,
+                            color: encodeObjectColorAndFont(e.target.value, {
+                              font: editingDecoded?.font || 'sans',
+                              bold: editingDecoded?.bold,
+                              italic: editingDecoded?.italic,
+                              align: editingDecoded?.align
+                            })
+                          })
+                        }
+                        className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+                        aria-label={t('Any custom color', 'اختيار أي لون', 'Couleur personnalisée')}
+                      />
+                    </label>
                   </div>
                 </>
               )}
@@ -3090,7 +3243,12 @@ export default function ZoomViewerWidget({
                   fontStyle: editingDecoded?.italic ? 'italic' : 'normal',
                   textAlign: editingDecoded?.align || 'center'
                 }}
-                className="flex-1 min-w-[180px] text-sm bg-transparent outline-none resize-none leading-relaxed placeholder:text-slate-500/70"
+                className={`flex-1 min-w-[180px] text-sm outline-none resize-none leading-relaxed ${
+                  !editingStickyPalette &&
+                  (editingDecoded?.color || '').toUpperCase() === '#FFFFFF'
+                    ? 'bg-slate-800/90 rounded-lg px-2 py-1 placeholder:text-slate-300/70'
+                    : 'bg-transparent placeholder:text-slate-500/70'
+                }`}
               />
               <div className="flex flex-col gap-1">
                 <button
