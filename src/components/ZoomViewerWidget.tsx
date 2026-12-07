@@ -79,8 +79,6 @@ import {
   drawStickyNoteObject,
   drawLaserPointer,
   renderBoardToDataUrl,
-  downloadDataUrl,
-  openPrintPdfFromDataUrl,
   type ShapeKind,
   type StudyBackground,
   type LaserTrailPoint,
@@ -88,6 +86,7 @@ import {
   type BoardFontKey,
   type BoardTextAlign
 } from '../lib/whiteboardTools';
+import { dataUrlToBlob, imageDataUrlToPdfBlob, saveBlobToDevice } from '../lib/fileExport';
 
 interface Props {
   roomId?: string;
@@ -342,6 +341,7 @@ export default function ZoomViewerWidget({
   const [followTeacher, setFollowTeacher] = useState(true);
   const [hasTeacherViewport, setHasTeacherViewport] = useState(false);
   const [viewportSyncNotice, setViewportSyncNotice] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   // Infinite camera state: world -> screen: sx = wx * zoom + x
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
@@ -1366,27 +1366,78 @@ export default function ZoomViewerWidget({
     }
   };
 
-  const handleExportBoard = (format: 'png' | 'pdf') => {
+  const showExportToast = (msg: string) => {
+    setExportNotice(msg);
+    window.setTimeout(() => {
+      setExportNotice((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  };
+
+  const handleExportBoard = async (format: 'png' | 'pdf') => {
     setOpenPopover('none');
-    const orderedStrokes = [
-      ...strokesRef.current.filter((s) => s.mode === 'draw' && isHighlighterColor(s.color)),
-      ...strokesRef.current.filter((s) => !(s.mode === 'draw' && isHighlighterColor(s.color)))
-    ];
-    const dataUrl = renderBoardToDataUrl({
-      strokes: orderedStrokes,
-      objects: objectsRef.current,
-      imageCache: imageCacheRef.current,
-      bg: bgModeRef.current,
-      drawStroke: drawSmoothStroke,
-      drawTextObj: drawObjectOnCtx
-    });
-    if (!dataUrl) return;
-    if (format === 'png') {
-      downloadDataUrl(dataUrl, 'teachme-whiteboard.png');
-    } else {
-      openPrintPdfFromDataUrl(
-        dataUrl,
-        t('Teach Me Whiteboard', 'سبورة Teach Me', 'Tableau Teach Me')
+    try {
+      const dataUrl = renderBoardToDataUrl({
+        strokes: strokesRef.current,
+        objects: objectsRef.current,
+        imageCache: imageCacheRef.current,
+        bg: bgModeRef.current,
+        drawStroke: drawSmoothStroke,
+        drawTextObj: drawObjectOnCtx
+      });
+      if (!dataUrl) {
+        showExportToast(
+          t('Nothing to export yet.', 'لا يوجد محتوى للتصدير حالياً.', 'Rien à exporter.')
+        );
+        return;
+      }
+
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
+      if (format === 'png') {
+        const pngBlob = dataUrlToBlob(dataUrl);
+        const res = await saveBlobToDevice(
+          pngBlob,
+          `teachme-whiteboard-${stamp}.png`,
+          'image/png'
+        );
+        if (res.ok) {
+          showExportToast(
+            t(
+              'Whiteboard image saved!',
+              'تم حفظ صورة السبورة بنجاح',
+              'Image du tableau enregistrée !'
+            )
+          );
+        } else if (res.method !== 'cancelled') {
+          showExportToast(
+            t('Failed to save image.', 'تعذر حفظ الصورة.', "Échec de l'enregistrement.")
+          );
+        }
+      } else {
+        const pdfBlob = await imageDataUrlToPdfBlob(dataUrl);
+        if (!pdfBlob) {
+          showExportToast(
+            t('Failed to generate PDF.', 'تعذر إنشاء ملف PDF.', 'Échec de génération du PDF.')
+          );
+          return;
+        }
+        const res = await saveBlobToDevice(
+          pdfBlob,
+          `teachme-whiteboard-${stamp}.pdf`,
+          'application/pdf'
+        );
+        if (res.ok) {
+          showExportToast(
+            t('Whiteboard PDF saved!', 'تم حفظ ملف PDF بنجاح', 'PDF du tableau enregistré !')
+          );
+        } else if (res.method !== 'cancelled') {
+          showExportToast(
+            t('Failed to save PDF.', 'تعذر حفظ ملف PDF.', "Échec de l'enregistrement du PDF.")
+          );
+        }
+      }
+    } catch {
+      showExportToast(
+        t('Export failed. Please try again.', 'حدث خطأ أثناء التصدير.', "Échec de l'export.")
       );
     }
   };
@@ -2609,6 +2660,7 @@ export default function ZoomViewerWidget({
       >
         <canvas
           ref={canvasRef}
+          data-tm-whiteboard-canvas="true"
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
@@ -3332,6 +3384,12 @@ export default function ZoomViewerWidget({
           <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none">
             <Check className="w-3.5 h-3.5 text-emerald-400" />
             <span>{viewportSyncNotice}</span>
+          </div>
+        )}
+        {exportNotice && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-emerald-600 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none whitespace-nowrap">
+            <Check className="w-3.5 h-3.5" />
+            <span>{exportNotice}</span>
           </div>
         )}
 

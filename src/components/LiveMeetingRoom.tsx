@@ -5,10 +5,12 @@ import {
   Camera,
   CameraOff,
   Check,
+  Circle,
   Copy,
   Hand,
   Heart,
   Lightbulb,
+  Loader2,
   Lock,
   Maximize2,
   MessageSquare,
@@ -24,6 +26,7 @@ import {
   ShieldCheck,
   Smile,
   Sparkles,
+  Square,
   ThumbsUp,
   Users,
   Video,
@@ -34,6 +37,12 @@ import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
 import { sanitizeExternalUrl } from '../lib/security';
 import { useBackHandler } from '../lib/backNavigation';
+import {
+  isSessionRecordingSupported,
+  startSessionRecorder,
+  type SessionRecorderHandle
+} from '../lib/sessionRecorder';
+import { saveBlobToDevice } from '../lib/fileExport';
 import {
   LiveRoomController,
   isNativeDisplayMediaSupported,
@@ -347,6 +356,17 @@ export default function LiveMeetingRoom({
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>({});
+  useEffect(() => {
+    remoteStreamsRef.current = remoteStreams;
+  }, [remoteStreams]);
+
+  // Full Session Recording state (Web & Android)
+  const [isRecordingSession, setIsRecordingSession] = useState(false);
+  const [isSavingRecording, setIsSavingRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingNotice, setRecordingNotice] = useState<string | null>(null);
+  const sessionRecorderRef = useRef<SessionRecorderHandle | null>(null);
   const [participants, setParticipants] = useState<RoomParticipantState[]>([]);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -1371,9 +1391,112 @@ export default function LiveMeetingRoom({
     setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
 
+  const showRecordingToast = useCallback((msg: string) => {
+    setRecordingNotice(msg);
+    window.setTimeout(() => {
+      setRecordingNotice((cur) => (cur === msg ? null : cur));
+    }, 4000);
+  }, []);
+
+  const stopAndSaveSessionRecording = useCallback(async () => {
+    const handle = sessionRecorderRef.current;
+    if (!handle) return;
+    sessionRecorderRef.current = null;
+    setIsRecordingSession(false);
+    setIsSavingRecording(true);
+    try {
+      const output = await handle.stop();
+      if (!output) {
+        showRecordingToast(
+          t('Recording was too short to save.', 'التسجيل قصير جداً للحفظ.', 'Enregistrement trop court.')
+        );
+        return;
+      }
+      const res = await saveBlobToDevice(output.blob, output.fileName, output.mimeType);
+      if (res.ok) {
+        showRecordingToast(
+          t(
+            'Full session recording saved!',
+            'تم حفظ تسجيل الحصة الكامل للمراجعة!',
+            'Enregistrement de la séance sauvegardé !'
+          )
+        );
+      } else if (res.method !== 'cancelled') {
+        showRecordingToast(
+          t(
+            'Could not save session recording.',
+            'تعذر حفظ تسجيل الحصة.',
+            "Impossible d'enregistrer la séance."
+          )
+        );
+      }
+    } finally {
+      setIsSavingRecording(false);
+      setRecordingSeconds(0);
+    }
+  }, [showRecordingToast, t]);
+
+  const toggleSessionRecording = useCallback(async () => {
+    if (isSavingRecording) return;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+      return;
+    }
+    if (!isSessionRecordingSupported()) {
+      showRecordingToast(
+        t(
+          'Session recording is not supported on this browser.',
+          'تسجيل الحصة غير مدعوم على هذا المتصفح.',
+          'Enregistrement non pris en charge.'
+        )
+      );
+      return;
+    }
+
+    const handle = startSessionRecorder({
+      sessionTitle: roomId ? `Teach Me • ${roomId}` : 'Teach Me Live Session',
+      getAudioStreams: () => {
+        const list: MediaStream[] = [];
+        if (localStreamRef.current) list.push(localStreamRef.current);
+        if (screenStreamRef.current) list.push(screenStreamRef.current);
+        Object.values(remoteStreamsRef.current).forEach((s) => {
+          if (s) list.push(s);
+        });
+        return list;
+      },
+      getWhiteboardCanvas: () => {
+        const el = document.querySelector<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]');
+        if (!el || el.offsetParent === null) return null;
+        return el;
+      },
+      getStageVideos: () => {
+        const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
+        return videos.filter((v) => v.offsetParent !== null && v.readyState >= 2);
+      },
+      onTick: (sec) => setRecordingSeconds(sec),
+      onError: (errMsg) => showRecordingToast(errMsg)
+    });
+
+    if (handle) {
+      sessionRecorderRef.current = handle;
+      setRecordingSeconds(0);
+      setIsRecordingSession(true);
+      showRecordingToast(
+        t(
+          'Recording started (Video + Whiteboard + Audio)',
+          'بدأ تسجيل الحصة (الصوت + السبورة + الفيديو)',
+          'Enregistrement démarré'
+        )
+      );
+    }
+  }, [isSavingRecording, roomId, showRecordingToast, stopAndSaveSessionRecording, t]);
+
   const handleEndRoomForAll = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+    }
     exitStageFullscreen();
     try {
       if (historyIdRef.current) {
@@ -1402,6 +1525,9 @@ export default function LiveMeetingRoom({
     }
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+    }
     exitStageFullscreen();
     try {
       if (historyIdRef.current) {
@@ -2218,6 +2344,14 @@ export default function LiveMeetingRoom({
         )}
       </div>
 
+      {/* Session Recording Toast Notice */}
+      {recordingNotice && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-[#091747]/95 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 whitespace-nowrap">
+          <Check className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{recordingNotice}</span>
+        </div>
+      )}
+
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
       <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30 select-none">
         {/* Left: Audio & Video Controls */}
@@ -2295,8 +2429,46 @@ export default function LiveMeetingRoom({
           </button>
         </div>
 
-        {/* Center: Screen Share, Raise Hand, Vector Reactions, Participants, Chat */}
+        {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
         <div className="flex items-center gap-1.5 sm:gap-2 relative flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => void toggleSessionRecording()}
+            disabled={isSavingRecording}
+            aria-label={
+              isRecordingSession
+                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+            }
+            title={
+              isRecordingSession
+                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+            }
+            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+              isRecordingSession
+                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                : 'tm-surface-subtle tm-ink tm-border hover:bg-rose-50 hover:text-rose-600'
+            }`}
+          >
+            {isSavingRecording ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isRecordingSession ? (
+              <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
+            ) : (
+              <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+            )}
+            <span className="tabular-nums">
+              {isSavingRecording
+                ? t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')
+                : isRecordingSession
+                ? `${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
+                    recordingSeconds % 60
+                  ).padStart(2, '0')}`
+                : t('Record', 'تسجيل', 'Enreg.')}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={toggleScreenShare}
