@@ -29,7 +29,7 @@ export type WhiteboardStrokePayload = {
 
 export type WhiteboardObjectPayload = {
   id: string;
-  kind: 'image' | 'text';
+  kind: 'image' | 'text' | 'sticky';
   storagePath?: string | null;
   signedUrl?: string | null;
   textContent?: string | null;
@@ -57,6 +57,33 @@ export type WhiteboardSyncEvent =
   | { type: 'material'; materialId: string; customImageUrl?: string; senderId: string }
   | { type: 'viewport'; scale: number; position: { x: number; y: number }; senderId: string }
   | { type: 'laser'; x: number; y: number; visible: boolean; senderName: string; senderId: string };
+
+const STICKY_NOTE_PREFIX = '[[TM_STICKY]]';
+
+function isStickyKindCheckError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.code === '23514' ||
+    String(error.message || '').includes('whiteboard_objects_kind_check')
+  );
+}
+
+function decodeWhiteboardObjectKindAndText(
+  rawKind: unknown,
+  rawText: unknown
+): { kind: WhiteboardObjectPayload['kind']; textContent: string } {
+  const raw = String(rawText || '');
+  if (rawKind === 'sticky' || raw.startsWith(STICKY_NOTE_PREFIX)) {
+    return {
+      kind: 'sticky',
+      textContent: raw.replace(/^\[\[TM_STICKY\]\]/, '')
+    };
+  }
+  return {
+    kind: rawKind === 'text' ? 'text' : 'image',
+    textContent: raw
+  };
+}
 
 const WHITEBOARD_SIGNED_URL_TTL_MS = 45 * 60 * 1000; // 45 min (under 60 min signature expiry)
 const WHITEBOARD_SIGNED_URL_CACHE_MAX = 500;
@@ -693,6 +720,17 @@ export class LiveRoomController {
           if (ev.type === 'clear') {
             this.seenStrokeIds.clear();
           }
+        } else if (ev.type === 'viewport' || ev.type === 'material') {
+          if (!ev.senderId) return;
+          if (!this.verifiedHostIds.has(ev.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.verifiedHostIds.has(ev.senderId)) return;
+          }
+        } else if (ev.type === 'laser') {
+          if (!this.isUserAllowedToDraw(ev.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.senderId)) return;
+          }
         }
 
         this.callbacks.onWhiteboardSync(ev);
@@ -786,14 +824,15 @@ export class LiveRoomController {
             if (row.sender_id === this.localUser.userId) return;
             const signedUrl = row.storage_path ? await getWhiteboardMediaSignedUrl(row.storage_path) : null;
             if (this.isDestroyed) return;
+            const { kind, textContent } = decodeWhiteboardObjectKindAndText(row.kind, row.text_content);
             this.callbacks.onWhiteboardSync({
               type: 'object-upsert',
               object: {
                 id: row.id,
-                kind: row.kind === 'text' ? 'text' : 'image',
+                kind,
                 storagePath: row.storage_path || null,
                 signedUrl,
-                textContent: row.text_content || '',
+                textContent,
                 color: row.color || '#0F172A',
                 fontSize: Number(row.font_size || 22),
                 x: Number(row.x || 0),
@@ -1547,22 +1586,25 @@ export class LiveRoomController {
     const signedUrlMap = await getWhiteboardMediaSignedUrlsBatch(storagePaths);
     if (this.isDestroyed) return;
 
-    const objects: WhiteboardObjectPayload[] = rows.map((row: any) => ({
-      id: row.id,
-      kind: (row.kind === 'text' ? 'text' : 'image') as 'image' | 'text',
-      storagePath: row.storage_path || null,
-      signedUrl: row.storage_path ? signedUrlMap.get(row.storage_path) ?? null : null,
-      textContent: row.text_content || '',
-      color: row.color || '#0F172A',
-      fontSize: Number(row.font_size || 22),
-      x: Number(row.x || 0),
-      y: Number(row.y || 0),
-      width: Number(row.width || 320),
-      height: Number(row.height || 240),
-      rotation: Number(row.rotation || 0),
-      zIndex: Number(row.z_index || 1),
-      senderId: row.sender_id
-    }));
+    const objects: WhiteboardObjectPayload[] = rows.map((row: any) => {
+      const { kind, textContent } = decodeWhiteboardObjectKindAndText(row.kind, row.text_content);
+      return {
+        id: row.id,
+        kind,
+        storagePath: row.storage_path || null,
+        signedUrl: row.storage_path ? signedUrlMap.get(row.storage_path) ?? null : null,
+        textContent,
+        color: row.color || '#0F172A',
+        fontSize: Number(row.font_size || 22),
+        x: Number(row.x || 0),
+        y: Number(row.y || 0),
+        width: Number(row.width || 320),
+        height: Number(row.height || 240),
+        rotation: Number(row.rotation || 0),
+        zIndex: Number(row.z_index || 1),
+        senderId: row.sender_id
+      };
+    });
     this.callbacks.onWhiteboardSync({ type: 'sync-objects', objects });
   }
 
@@ -1624,6 +1666,16 @@ export class LiveRoomController {
   }
 
   public async broadcastWhiteboardEvent(event: WhiteboardSyncEvent): Promise<boolean> {
+    if (event.type === 'viewport' || event.type === 'material') {
+      if (this.localUser.role !== 'host') {
+        return false;
+      }
+    } else if (event.type === 'laser') {
+      if (!this.isUserAllowedToDraw(this.localUser.userId)) {
+        return false;
+      }
+    }
+
     // Reject unauthorized mutating whiteboard actions before persisting or broadcasting
     if (
       event.type === 'stroke' ||
@@ -1655,26 +1707,37 @@ export class LiveRoomController {
         }
       } else if (event.type === 'object-upsert' && !event.ephemeral) {
         const obj = event.object;
-        const { error } = await supabase.from('whiteboard_objects').upsert(
-          {
-            id: obj.id,
-            room_id: this.roomId,
-            sender_id: this.localUser.userId,
-            kind: obj.kind,
-            storage_path: obj.storagePath || null,
-            text_content: obj.textContent || null,
-            color: obj.color || '#0F172A',
-            font_size: obj.fontSize || 22,
-            x: obj.x,
-            y: obj.y,
-            width: obj.width,
-            height: obj.height,
-            rotation: obj.rotation || 0,
-            z_index: obj.zIndex || 1,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'id' }
-        );
+        const baseRow = {
+          id: obj.id,
+          room_id: this.roomId,
+          sender_id: this.localUser.userId,
+          kind: obj.kind,
+          storage_path: obj.storagePath || null,
+          text_content: obj.textContent || null,
+          color: obj.color || '#0F172A',
+          font_size: obj.fontSize || 22,
+          x: obj.x,
+          y: obj.y,
+          width: obj.width,
+          height: obj.height,
+          rotation: obj.rotation || 0,
+          z_index: obj.zIndex || 1,
+          updated_at: new Date().toISOString()
+        };
+        let { error } = await supabase
+          .from('whiteboard_objects')
+          .upsert(baseRow, { onConflict: 'id' });
+        if (error && obj.kind === 'sticky' && isStickyKindCheckError(error)) {
+          const fallback = await supabase.from('whiteboard_objects').upsert(
+            {
+              ...baseRow,
+              kind: 'text',
+              text_content: `${STICKY_NOTE_PREFIX}${obj.textContent || ''}`
+            },
+            { onConflict: 'id' }
+          );
+          error = fallback.error;
+        }
         if (error) {
           console.warn('Whiteboard object upsert rejected by server RLS:', error.message);
           return false;
