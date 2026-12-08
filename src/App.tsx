@@ -45,13 +45,21 @@ type User = {
 
 type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
 
-export default function App() {
+type AppProps = {
+  /** Set when the URL is `/signup`, `/login` or `/forgot-password`. */
+  initialAuthMode?: 'login' | 'register' | 'forgot';
+  /** Set when the URL carried an explicit language segment (`/ar/login`). */
+  initialLang?: 'en' | 'ar' | 'fr';
+};
+
+export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
   const [user, setUser] = useState<User | null>(null);
   const [appState, setAppState] = useState<AppState>('auth');
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
   const [tutorProfile, setTutorProfile] = useState<TutorProfile | null>(null);
   const [language, setLanguage] = useState<'en' | 'ar' | 'fr'>(() => {
+    if (initialLang) return initialLang;
     const stored = localStorage.getItem('tm_lang');
     return stored === 'ar' || stored === 'fr' ? stored : 'en';
   });
@@ -104,6 +112,21 @@ export default function App() {
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = language;
   }, [language]);
+
+  // A signed-in visitor on /login or /ar/signup is already inside the app: keep
+  // the address bar honest so a refresh re-opens the app instead of a signup form.
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const segments = window.location.pathname.split('/').filter(Boolean);
+      const last = segments[segments.length - 1];
+      if (last !== 'login' && last !== 'signup' && last !== 'forgot-password') return;
+      const langPrefix = segments[0] === 'ar' || segments[0] === 'en' || segments[0] === 'fr' ? `/${segments[0]}` : '';
+      window.history.replaceState(window.history.state, '', `${langPrefix}/app`);
+    } catch {
+      /* restricted history context (webview) */
+    }
+  }, [user]);
 
   // Sync native Android status/nav bar icon contrast with current screen & Dark Mode
   useEffect(() => {
@@ -737,7 +760,7 @@ export default function App() {
   }
 
   if (appState === 'auth') {
-    return <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
+    return <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} initialMode={initialAuthMode} />;
   }
 
   if (appState === 'tutor-register' && user) {
@@ -864,7 +887,7 @@ export default function App() {
 
   return (
     <>
-      <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />
+      <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} initialMode={initialAuthMode} />
       {isSetPasswordOpen ? (
         <Suspense fallback={null}>
           <SetPasswordModal

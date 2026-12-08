@@ -937,7 +937,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         </div>
       </header>
 
-      <main key={tab} className="flex-1 overflow-y-auto pb-28 tm-stagger">
+      <main key={tab} className="flex-1 overflow-y-auto pb-28">
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-7">
             {/* Direct Greeting + Compact Quick Action Pills */}

@@ -50,6 +50,7 @@ svg.lucide {
   --tm-icon-well: #E6F0FF;
   --tm-icon-well-border: rgba(37, 99, 235, 0.16);
   --tm-brand-text: #2563EB;
+  --tm-brand-on-subtle: #1D4ED8;
   --tm-card-glow: rgba(37, 99, 235, 0.07);
 }
 
@@ -67,6 +68,7 @@ body.theme-dark {
   --tm-icon-well: rgba(59, 130, 246, 0.16);
   --tm-icon-well-border: rgba(96, 165, 250, 0.22);
   --tm-brand-text: #60A5FA;
+  --tm-brand-on-subtle: #93C5FD;
   --tm-card-glow: rgba(59, 130, 246, 0.14);
 }
 
@@ -79,6 +81,7 @@ body.theme-dark {
   .tm-ink { color: var(--tm-ink); }
   .tm-ink-muted { color: var(--tm-ink-muted); }
   .tm-brand-text { color: var(--tm-brand-text); }
+  .tm-brand-on-subtle { color: var(--tm-brand-on-subtle); }
   .tm-border { border-color: var(--tm-border); }
   .tm-divider > * + * { border-top: 1px solid var(--tm-border); }
 
@@ -189,7 +192,11 @@ body.theme-dark {
 html, body, #root {
   width: 100%;
   max-width: 100%;
+  /* `hidden` on one axis turns the element into a scroll container on both,
+     which broke document scrolling (and position: sticky) on the public site.
+     `clip` keeps the horizontal guard without creating a vertical scroller. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -252,6 +259,25 @@ select:focus-visible {
 @media (min-width: 1024px) {
   .tm-app-shell {
     max-width: 960px;
+  }
+
+  /* The signed-in student shell swaps the centered phone column for
+     sidebar + content. The content column owns the viewport height so the
+     sidebar stays put and only the active screen scrolls — and it fills the
+     main area instead of inheriting the centered 960px phone card width. */
+  .tm-student-main {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tm-student-main > .tm-app-shell {
+    height: 100%;
+    min-height: 0;
+    max-width: none;
+    border-left: 0;
+    border-right: 0;
+    box-shadow: none;
   }
 }
 
@@ -931,6 +957,38 @@ body.theme-dark .glass-nav-bar {
   }
 }
 
+/* Desktop sidebar nav: no native bar at rest (the thick grey Windows/Firefox
+   scrollbar was the eyesore), a slim one only while hovering the list.
+   `.tm-quiet-scroll` reuses the same treatment for any scrollable panel. */
+.tm-sidebar-nav,
+.tm-quiet-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  overscroll-behavior: contain;
+}
+.tm-sidebar-nav:hover,
+.tm-quiet-scroll:hover {
+  scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+}
+.tm-sidebar-nav::-webkit-scrollbar,
+.tm-quiet-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.tm-sidebar-nav::-webkit-scrollbar-track,
+.tm-quiet-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tm-sidebar-nav::-webkit-scrollbar-thumb,
+.tm-quiet-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+.tm-sidebar-nav:hover::-webkit-scrollbar-thumb,
+.tm-quiet-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.5);
+}
+
 /* ==========================================================================
    Auth Glassmorphism & Animated Password Eye Micro-Interaction
    ========================================================================== */
@@ -965,6 +1023,48 @@ body.theme-dark .glass-nav-bar {
   border-top: 1.5px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 -12px 40px rgba(37, 99, 235, 0.09);
 }
+
+/* Desktop auth: a real two-column page instead of a 430px phone card.
+   Kept in plain CSS (not utilities) because the mobile auth classes above are
+   unlayered and would otherwise win the cascade at >=1024px. */
+@media (min-width: 1024px) {
+  .tm-auth-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    max-width: 1120px;
+    min-height: 0;
+    height: min(820px, calc(100dvh - 4rem));
+    border-radius: 32px;
+  }
+
+  /* The phone shell (480px column with its own border + shadow) must become
+     the plain panel surface; otherwise desktop shows a card inside the card. */
+  .tm-auth-shell {
+    max-width: none;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  /* The frosted bottom sheet is a phone affordance. On desktop it is just the
+     panel's content area, so drop the glass, radius and lift. */
+  .tm-auth-glass-sheet {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .tm-auth-panel {
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-top: 0;
+    box-shadow: none;
+  }
+}
 .tm-eye-lid {
   transform-origin: 12px 12px;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -995,37 +1095,13 @@ body.theme-dark .glass-nav-bar {
 }
 
 /* ==========================================================================
-   GPU-Composited Screen Entrance Stagger Animation
+   Reduced motion: users who ask the OS to calm animations get a still UI.
    ========================================================================== */
-@keyframes tmStaggerIn {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-.tm-stagger > * {
-  animation: tmStaggerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.tm-stagger > *:nth-child(1) { animation-delay: 0ms; }
-.tm-stagger > *:nth-child(2) { animation-delay: 35ms; }
-.tm-stagger > *:nth-child(3) { animation-delay: 70ms; }
-.tm-stagger > *:nth-child(4) { animation-delay: 105ms; }
-.tm-stagger > *:nth-child(5) { animation-delay: 140ms; }
-.tm-stagger > *:nth-child(6) { animation-delay: 175ms; }
-.tm-stagger > *:nth-child(7) { animation-delay: 210ms; }
-.tm-stagger > *:nth-child(n + 8) { animation-delay: 240ms; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-  .tm-stagger > * {
-    animation: none !important;
   }
 }

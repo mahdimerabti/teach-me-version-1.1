@@ -702,9 +702,9 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <Clock className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-blue-700">
                 {t(
-                  'Configure meeting preferences for Jitsi Meet classrooms.',
-                  'تكوين تفضيلات الاجتماع للفصول الدراسية Jitsi Meet.',
-                  'Configurez vos préférences de réunion pour la classe Jitsi Meet.'
+                  'Configure the preferences for your live classroom.',
+                  'اضبط تفضيلات حصتك المباشرة.',
+                  'Configurez les préférences de votre classe en direct.'
                 )}
               </p>
             </div>

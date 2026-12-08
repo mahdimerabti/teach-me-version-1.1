@@ -41,3 +41,6 @@ _taste_parts/
 *.sql.gz
 *.keystore
 *.jks
+
+# Verification output (screenshots + reports from scripts/visual-check.mjs)
+.artifacts/

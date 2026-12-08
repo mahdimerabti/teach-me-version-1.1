@@ -59,7 +59,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10 tm-stagger">
+      <div className="flex-1 overflow-y-auto p-4 pb-10">
         {history.length === 0 ? (
           <div className="tm-surface rounded-[20px] border p-8 text-center flex flex-col items-center">
             <Wallet size={32} weight="regular" className="tm-brand-text mb-3" />
@@ -92,7 +92,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
                       })}
                     </p>
                     {entry.expiresAt && entry.amount > 0 && (
-                      <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
+                      <p className="text-xs text-amber-600 dark:text-amber-400 font-medium mt-0.5">
                         {t('Valid until', 'صالح حتى', 'Valable jusqu\'au')}{' '}
                         {new Date(entry.expiresAt).toLocaleDateString(dateLocale, {
                           day: 'numeric',
