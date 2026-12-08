@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   SquaresFour,
   UsersThree,
@@ -59,6 +59,12 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const [tutors, setTutors] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [exactCounts, setExactCounts] = useState<{
+    tutors: number | null;
+    verifiedTutors: number | null;
+    pendingTutors: number | null;
+    sessions: number | null;
+  }>({ tutors: null, verifiedTutors: null, pendingTutors: null, sessions: null });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [tutorSearch, setTutorSearch] = useState('');
@@ -105,15 +111,30 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       const [
         { data: tutorsData, error: tutorsErr },
         { data: sessionsData, error: sessionsErr },
-        { data: txData, error: txErr }
+        { data: txData, error: txErr },
+        { count: tutorsTotalCount },
+        { count: verifiedTutorsTotalCount },
+        { count: pendingTutorsTotalCount },
+        { count: sessionsTotalCount }
       ] = await withTimeout(
         Promise.all([
-          supabase.from('tutors').select('*').order('created_at', { ascending: false }),
-          supabase.from('sessions').select('*').order('date', { ascending: false }),
-          supabase.from('credit_transactions').select('*').order('created_at', { ascending: false })
+          supabase.from('tutors').select('*').order('created_at', { ascending: false }).limit(200),
+          supabase.from('sessions').select('*').order('date', { ascending: false }).limit(200),
+          supabase.from('credit_transactions').select('*').eq('type', 'purchase').order('created_at', { ascending: false }).limit(200),
+          supabase.from('tutors').select('id', { count: 'exact', head: true }),
+          supabase.from('tutors').select('id', { count: 'exact', head: true }).eq('is_verified', true),
+          supabase.from('tutors').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+          supabase.from('sessions').select('id', { count: 'exact', head: true })
         ]),
         8000
       );
+
+      setExactCounts({
+        tutors: typeof tutorsTotalCount === 'number' ? tutorsTotalCount : null,
+        verifiedTutors: typeof verifiedTutorsTotalCount === 'number' ? verifiedTutorsTotalCount : null,
+        pendingTutors: typeof pendingTutorsTotalCount === 'number' ? pendingTutorsTotalCount : null,
+        sessions: typeof sessionsTotalCount === 'number' ? sessionsTotalCount : null
+      });
 
       if (tutorsErr) {
         console.error('Error fetching tutors:', tutorsErr);
@@ -142,17 +163,25 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   }, []);
 
+  const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     fetchData();
 
+    const scheduleRealtimeFetch = () => {
+      if (realtimeDebounceRef.current !== null) {
+        clearTimeout(realtimeDebounceRef.current);
+      }
+      realtimeDebounceRef.current = setTimeout(() => {
+        realtimeDebounceRef.current = null;
+        fetchData();
+      }, 250);
+    };
+
     const channel = supabase
       .channel('admin-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, () => {
-        fetchData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, () => {
-        fetchData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, scheduleRealtimeFetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, scheduleRealtimeFetch)
       .subscribe();
 
     const onFocus = () => fetchData();
@@ -160,6 +189,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
     return () => {
       window.removeEventListener('focus', onFocus);
+      if (realtimeDebounceRef.current !== null) {
+        clearTimeout(realtimeDebounceRef.current);
+        realtimeDebounceRef.current = null;
+      }
       supabase.removeChannel(channel);
     };
   }, [fetchData]);
@@ -292,10 +325,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   };
 
-  const totalTutors = tutors.length;
-  const verifiedTutors = tutors.filter(item => item.is_verified).length;
-  const pendingTutors = tutors.filter(item => (item.status || 'pending').toLowerCase() === 'pending').length;
-  const totalSessions = sessions.length;
+  const totalTutors = exactCounts.tutors ?? tutors.length;
+  const verifiedTutors = exactCounts.verifiedTutors ?? tutors.filter(item => item.is_verified).length;
+  const pendingTutors = exactCounts.pendingTutors ?? tutors.filter(item => (item.status || 'pending').toLowerCase() === 'pending').length;
+  const totalSessions = exactCounts.sessions ?? sessions.length;
   const liveSessionsCount = sessions.filter(s => s.status === 'live').length;
 
   const totalEarnings = transactions
@@ -441,7 +474,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       </header>
 
       {/* Main Scrollable Content */}
-      <main className="flex-1 overflow-y-auto pb-28">
+      <main key={activeTab} className="flex-1 overflow-y-auto pb-28">
         {(fetchError || actionError) && (
           <div className="px-5 pt-5">
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">

@@ -6,6 +6,13 @@ export const ANDROID_PACKAGE_NAME = 'com.teachme.app';
 export const ANDROID_OAUTH_REDIRECT_URI = 'com.teachme.app://login-callback';
 export const ANDROID_LEGACY_OAUTH_REDIRECT_URI = 'com.teachme.app://google-auth';
 export const PRODUCTION_WEB_URL = 'https://teachmelearn.netlify.app';
+export const ALLOWED_REDIRECT_ORIGINS = [
+  'com.teachme.app://login-callback',
+  'com.teachme.app://google-auth',
+  'https://teachmelearn.netlify.app',
+  'https://teach-me-app-one.vercel.app',
+  'https://teach-me-web.vercel.app'
+] as const;
 
 /**
  * Robust detection for Android Native environment, Android WebView, or file:// scheme.
@@ -100,41 +107,22 @@ export async function checkGoogleProviderEnabled(): Promise<{ enabled: boolean; 
 }
 
 /**
- * Handles incoming deep link URL:
+ * Handles incoming PKCE OAuth deep link URL:
  *   com.teachme.app://login-callback?code=...
- *   com.teachme.app://login-callback#access_token=...&refresh_token=...
- *   com.teachme.app://google-auth?...
+ *   com.teachme.app://google-auth?code=...
  */
 export async function handleOAuthDeepLink(url: string): Promise<boolean> {
   if (!url) return false;
   authLog('Processing OAuth deep link callback');
   try {
-    // Parse both query (?...) and hash (#...) parameters safely
+    // Parse query (?...) parameters safely; only PKCE authorization codes are accepted
     const qIdx = url.indexOf('?');
     const hIdx = url.indexOf('#');
     const queryStr = qIdx >= 0 ? url.slice(qIdx + 1, hIdx > qIdx ? hIdx : undefined) : '';
-    const hashStr = hIdx >= 0 ? url.slice(hIdx + 1) : '';
-
     const queryParams = new URLSearchParams(queryStr);
-    const hashParams = new URLSearchParams(hashStr);
+    const code = queryParams.get('code');
 
-    const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
-    const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
-    const code = queryParams.get('code') || hashParams.get('code');
-
-    if (accessToken && refreshToken) {
-      authLog('Setting session from deep link token pair');
-      const { error } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken
-      });
-      if (error) {
-        authLog(`Error setting session from deep link tokens: ${error.message}`);
-        return false;
-      }
-      authLog('Successfully restored session from deep link');
-      return true;
-    } else if (code) {
+    if (code) {
       authLog('Exchanging deep link authorization code');
       const { data, error } = await supabase.auth.exchangeCodeForSession(code);
       if (error) {
@@ -206,10 +194,7 @@ export async function performAndroidGoogleSignIn(role: 'student' | 'tutor' | 'ad
         authLog('appUrlOpen event fired in performAndroidGoogleSignIn');
         if (
           event.url &&
-          (event.url.startsWith('com.teachme.app://login-callback') ||
-            event.url.startsWith('com.teachme.app://google-auth') ||
-            event.url.startsWith('https://teachmelearn.netlify.app') ||
-            event.url.startsWith('https://teach-me-app-one.vercel.app'))
+          ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin))
         ) {
           try {
             await handleOAuthDeepLink(event.url);

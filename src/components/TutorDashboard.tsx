@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, lazy, useState, useEffect, useCallback } from 'react';
 import { makeT, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate } from '../i18n';
 import {
   House as PhHouse,
@@ -33,8 +33,9 @@ import {
 } from '@phosphor-icons/react';
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
-import LiveMeetingRoom from './LiveMeetingRoom';
 import VideoUploader from './VideoUploader';
+
+const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import TutorVideoIntro from './TutorVideoIntro';
 import { supabase } from '../lib/supabase';
 import { dayToNumber } from './booking/MultiSlotCalendar';
@@ -180,10 +181,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       }
     };
     window.addEventListener('beforeunload', handlePageExit);
-    window.addEventListener('pagehide', handlePageExit);
     return () => {
       window.removeEventListener('beforeunload', handlePageExit);
-      window.removeEventListener('pagehide', handlePageExit);
     };
   }, [activeMeetingRoomId, tutorId]);
 
@@ -461,25 +460,34 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   useEffect(() => {
     if (!selectedConv?.id || !user?.id) return;
 
+    let cancelled = false;
     let unsub: (() => void) | null = null;
 
     const loadThread = async () => {
       const msgs = await fetchMessages(selectedConv.id);
+      if (cancelled) return;
       setActiveMessages(msgs);
       await markMessagesAsRead(selectedConv.id, user.id);
+      if (cancelled) return;
 
-      unsub = subscribeToConversationMessages(selectedConv.id, (newMsg) => {
+      const sub = subscribeToConversationMessages(selectedConv.id, (newMsg) => {
         setActiveMessages(prev => {
           if (prev.some(m => m.id === newMsg.id)) return prev;
           return [...prev, newMsg];
         });
         markMessagesAsRead(selectedConv.id, user.id);
       });
+      if (cancelled) {
+        sub();
+      } else {
+        unsub = sub;
+      }
     };
 
     loadThread();
 
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, [selectedConv?.id, user?.id]);
@@ -808,6 +816,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           .from('sessions')
           .select('id, subject')
           .eq('tutor_id', realId)
+          .eq('date', todayStr)
           .in('status', ['confirmed', 'live'])
           .order('date', { ascending: true })
           .limit(1)
@@ -866,15 +875,23 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
   if (activeMeetingRoomId) {
     return (
-      <LiveMeetingRoom
-        roomId={activeMeetingRoomId}
-        userName={displayName}
-        userAvatar={profile?.avatarUrl}
-        userId={user.id}
-        isTutor={true}
-        language={language}
-        onClose={endTutorLiveBroadcast}
-      />
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas">
+            <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
+          </div>
+        }
+      >
+        <LiveMeetingRoom
+          roomId={activeMeetingRoomId}
+          userName={displayName}
+          userAvatar={profile?.avatarUrl}
+          userId={user.id}
+          isTutor={true}
+          language={language}
+          onClose={endTutorLiveBroadcast}
+        />
+      </Suspense>
     );
   }
 
@@ -920,7 +937,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-28">
+      <main key={tab} className="flex-1 overflow-y-auto pb-28">
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-7">
             {/* Direct Greeting + Compact Quick Action Pills */}
@@ -1775,7 +1792,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             )}
           </div>
         )}
-      </div>
+      </main>
 
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (Matches StudentApp) */}
       {(() => {

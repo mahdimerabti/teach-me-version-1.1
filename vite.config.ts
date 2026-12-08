@@ -23,6 +23,27 @@ export default defineConfig({
   ],
   build: {
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (!normalized.includes("/node_modules/")) return;
+          if (
+            normalized.includes("/node_modules/react/") ||
+            normalized.includes("/node_modules/react-dom/") ||
+            normalized.includes("/node_modules/scheduler/")
+          ) {
+            return "vendor-react";
+          }
+          if (normalized.includes("/node_modules/@supabase/")) {
+            return "vendor-supabase";
+          }
+          // Icons are intentionally left to Rollup's default splitting: each
+          // lazy screen keeps the icons it uses in its own chunk instead of
+          // forcing every icon in the app into the initial download.
+        },
+      },
+    },
   },
   server: {
     port: 5173,

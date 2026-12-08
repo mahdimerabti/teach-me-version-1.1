@@ -5,10 +5,12 @@ import {
   Camera,
   CameraOff,
   Check,
+  Circle,
   Copy,
   Hand,
   Heart,
   Lightbulb,
+  Loader2,
   Lock,
   Maximize2,
   MessageSquare,
@@ -24,6 +26,7 @@ import {
   ShieldCheck,
   Smile,
   Sparkles,
+  Square,
   ThumbsUp,
   Users,
   Video,
@@ -32,6 +35,14 @@ import {
 } from 'lucide-react';
 import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
+import { sanitizeExternalUrl } from '../lib/security';
+import { useBackHandler } from '../lib/backNavigation';
+import {
+  isSessionRecordingSupported,
+  startSessionRecorder,
+  type SessionRecorderHandle
+} from '../lib/sessionRecorder';
+import { saveBlobToDevice } from '../lib/fileExport';
 import {
   LiveRoomController,
   isNativeDisplayMediaSupported,
@@ -39,8 +50,40 @@ import {
   logMeetingStart,
   type RoomChatMessage,
   type RoomParticipantState,
+  type WhiteboardObjectPayload,
+  type WhiteboardStrokePayload,
   type WhiteboardSyncEvent
 } from '../lib/meetingService';
+
+function withMediaTimeout(
+  promise: Promise<MediaStream>,
+  timeoutMs = 8000
+): Promise<MediaStream> {
+  let timedOut = false;
+  let timerId: number | undefined;
+  return new Promise<MediaStream>((resolve, reject) => {
+    timerId = window.setTimeout(() => {
+      timedOut = true;
+      reject(new Error('Media acquisition timed out'));
+    }, timeoutMs);
+
+    promise.then(
+      (stream) => {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (timedOut) {
+          // Stop tracks if hardware resolves after timeout to prevent camera/mic lock leaks
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        resolve(stream);
+      },
+      (err) => {
+        if (timerId !== undefined) window.clearTimeout(timerId);
+        if (!timedOut) reject(err);
+      }
+    );
+  });
+}
 
 interface Props {
   roomId: string;
@@ -94,6 +137,12 @@ function VideoStreamTile({
   const videoRef = useRef<HTMLVideoElement>(null);
   const t = makeT(language);
 
+  const hasLiveVideo = Boolean(
+    stream &&
+      stream.getVideoTracks().some((tr) => tr.readyState === 'live') &&
+      (!participant.isCameraOff || participant.isSharingScreen)
+  );
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
@@ -103,12 +152,7 @@ function VideoStreamTile({
     if (stream) {
       el.play().catch(() => {});
     }
-  }, [stream, participant.isCameraOff, participant.isSharingScreen]);
-
-  const hasLiveVideo =
-    Boolean(stream) &&
-    stream!.getVideoTracks().length > 0 &&
-    (!participant.isCameraOff || participant.isSharingScreen);
+  }, [stream, hasLiveVideo, participant.isCameraOff, participant.isSharingScreen]);
 
   const initials = (participant.displayName || 'U')
     .split(' ')
@@ -130,28 +174,31 @@ function VideoStreamTile({
         autoPlay
         playsInline
         muted={muted}
-        className={`w-full h-full ${
+        className={`absolute inset-0 w-full h-full ${
           isFullscreen || participant.isSharingScreen
             ? 'object-contain bg-slate-950'
             : 'object-cover'
         } ${mirror && !participant.isSharingScreen ? '-scale-x-100' : ''} ${
-          hasLiveVideo ? 'block' : 'hidden'
+          hasLiveVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
       />
 
       {!hasLiveVideo && (
-        <div className="flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-          {participant.avatarUrl ? (
-            <img
-              src={participant.avatarUrl}
-              alt={participant.displayName}
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
-            />
-          ) : (
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
-              {initials}
-            </div>
-          )}
+        <div className="relative z-10 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+          {(() => {
+            const safeAvatarUrl = sanitizeExternalUrl(participant.avatarUrl);
+            return safeAvatarUrl ? (
+              <img
+                src={safeAvatarUrl}
+                alt={participant.displayName}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
+              />
+            ) : (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
+                {initials}
+              </div>
+            );
+          })()}
           <span className="text-xs text-slate-300 font-medium">
             {participant.isCameraOff
               ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
@@ -309,12 +356,96 @@ export default function LiveMeetingRoom({
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const remoteStreamsRef = useRef<Record<string, MediaStream>>({});
+  useEffect(() => {
+    remoteStreamsRef.current = remoteStreams;
+  }, [remoteStreams]);
+
+  // Full Session Recording state (Web & Android)
+  const [isRecordingSession, setIsRecordingSession] = useState(false);
+  const [isSavingRecording, setIsSavingRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingNotice, setRecordingNotice] = useState<string | null>(null);
+  const sessionRecorderRef = useRef<SessionRecorderHandle | null>(null);
   const [participants, setParticipants] = useState<RoomParticipantState[]>([]);
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
   const [incomingWhiteboardEvent, setIncomingWhiteboardEvent] =
     useState<WhiteboardSyncEvent | null>(null);
+  const [whiteboardStrokes, setWhiteboardStrokes] = useState<WhiteboardStrokePayload[]>([]);
+  const [whiteboardObjects, setWhiteboardObjects] = useState<WhiteboardObjectPayload[]>([]);
+  const whiteboardRedoRef = useRef<WhiteboardStrokePayload[]>([]);
+  const whiteboardListenersRef = useRef<Set<(ev: WhiteboardSyncEvent) => void>>(new Set());
+
+  const registerWhiteboardSyncHandler = useCallback(
+    (fn: (ev: WhiteboardSyncEvent) => void) => {
+      whiteboardListenersRef.current.add(fn);
+      return () => {
+        whiteboardListenersRef.current.delete(fn);
+      };
+    },
+    []
+  );
+
+  const applyWhiteboardEventToState = useCallback((event: WhiteboardSyncEvent) => {
+    if (event.type === 'sync-history') {
+      setWhiteboardStrokes(event.strokes || []);
+      whiteboardRedoRef.current = [];
+    } else if (event.type === 'sync-objects') {
+      setWhiteboardObjects(event.objects || []);
+    } else if (event.type === 'stroke') {
+      setWhiteboardStrokes((prev) =>
+        prev.some((s) => s.id === event.stroke.id) ? prev : [...prev, event.stroke]
+      );
+    } else if (event.type === 'stroke-update') {
+      setWhiteboardStrokes((prev) => {
+        const idx = prev.findIndex((s) => s.id === event.stroke.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = event.stroke;
+          return next;
+        }
+        return [...prev, event.stroke];
+      });
+    } else if (event.type === 'stroke-delete') {
+      setWhiteboardStrokes((prev) => prev.filter((s) => s.id !== event.strokeId));
+    } else if (event.type === 'undo') {
+      setWhiteboardStrokes((prev) => {
+        const removed = prev.find((s) => s.id === event.strokeId);
+        if (removed && !whiteboardRedoRef.current.some((s) => s.id === removed.id)) {
+          whiteboardRedoRef.current = [...whiteboardRedoRef.current, removed];
+        }
+        return prev.filter((s) => s.id !== event.strokeId);
+      });
+    } else if (event.type === 'redo') {
+      const restored = whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
+      if (restored) {
+        whiteboardRedoRef.current = whiteboardRedoRef.current.filter(
+          (s) => s.id !== event.strokeId
+        );
+        setWhiteboardStrokes((prev) =>
+          prev.some((s) => s.id === restored.id) ? prev : [...prev, restored]
+        );
+      }
+    } else if (event.type === 'clear') {
+      setWhiteboardStrokes([]);
+      setWhiteboardObjects([]);
+      whiteboardRedoRef.current = [];
+    } else if (event.type === 'object-upsert') {
+      setWhiteboardObjects((prev) => {
+        const idx = prev.findIndex((o) => o.id === event.object.id);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = event.object;
+          return next;
+        }
+        return [...prev, event.object];
+      });
+    } else if (event.type === 'object-delete') {
+      setWhiteboardObjects((prev) => prev.filter((o) => o.id !== event.objectId));
+    }
+  }, []);
   const [floatingReactions, setFloatingReactions] = useState<
     Array<{ id: string; emoji: string; senderName: string }>
   >([]);
@@ -407,6 +538,9 @@ export default function LiveMeetingRoom({
   useEffect(() => {
     if (!isStageFullscreen) return;
 
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    wasNativeFullscreenRef.current = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         exitStageFullscreen();
@@ -414,7 +548,6 @@ export default function LiveMeetingRoom({
     };
 
     const handleFullscreenChange = () => {
-      const doc = document as Document & { webkitFullscreenElement?: Element | null };
       const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
       if (activeEl) {
         wasNativeFullscreenRef.current = true;
@@ -482,9 +615,9 @@ export default function LiveMeetingRoom({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Acquire camera + microphone with graceful fallback for Android WebView & permissions
+  // Acquire camera + microphone with fast mobile constraints, 8s timeout & 5-step fallback
   const acquireMediaStream = useCallback(
-    async (targetFacingMode: 'user' | 'environment'): Promise<MediaStream | null> => {
+    async (preferredFacing: 'user' | 'environment'): Promise<MediaStream | null> => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setMediaNotice(
           t(
@@ -495,49 +628,80 @@ export default function LiveMeetingRoom({
         return null;
       }
 
+      // Attempt 1: Fast mobile-friendly audio + video constraints
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          },
-          video: {
-            facingMode: targetFacingMode,
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        });
-        setMediaNotice(null);
-        return stream;
-      } catch (_errVideo) {
-        try {
-          const audioOnlyStream = await navigator.mediaDevices.getUserMedia({
+        const stream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
             audio: {
               echoCancellation: true,
               noiseSuppression: true,
               autoGainControl: true
             },
-            video: false
-          });
-          setIsCameraOff(true);
-          setMediaNotice(
-            t(
-              'Joined with microphone only (camera unavailable).',
-              'تم الانضمام بالميكروفون فقط (الكاميرا غير متاحة).'
-            )
+            video: {
+              facingMode: preferredFacing,
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 },
+              frameRate: { ideal: 24, max: 30 }
+            }
+          }),
+          8000
+        );
+        setMediaNotice(null);
+        return stream;
+      } catch (_err1) {
+        // Attempt 2: Generic constraints fallback (handles OverconstrainedError)
+        try {
+          const fallbackStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({ audio: true, video: true }),
+            8000
           );
-          return audioOnlyStream;
-        } catch (_errAudio) {
-          setIsMuted(true);
-          setIsCameraOff(true);
-          setMediaNotice(
-            t(
-              'Joined in view/listen mode. Grant Camera & Mic permissions to speak.',
-              'تم الدخول بوضع المشاهدة والاستماع. يرجى منح صلاحية الكاميرا والميكروفون للتحدث.'
-            )
-          );
-          return null;
+          setMediaNotice(null);
+          return fallbackStream;
+        } catch (_err2) {
+          // Attempt 3: Audio-only fallback (camera busy/denied)
+          try {
+            const audioOnlyStream = await withMediaTimeout(
+              navigator.mediaDevices.getUserMedia({
+                audio: {
+                  echoCancellation: true,
+                  noiseSuppression: true
+                },
+                video: false
+              }),
+              8000
+            );
+            setMediaNotice(
+              t(
+                'Joined with microphone only (camera unavailable).',
+                'تم الانضمام بالميكروفون فقط (الكاميرا غير متاحة).'
+              )
+            );
+            return audioOnlyStream;
+          } catch (_err3) {
+            // Attempt 4: Video-only fallback (microphone busy/denied)
+            try {
+              const videoOnlyStream = await withMediaTimeout(
+                navigator.mediaDevices.getUserMedia({ audio: false, video: true }),
+                8000
+              );
+              setMediaNotice(
+                t(
+                  'Joined with camera only (microphone unavailable).',
+                  'تم الانضمام بالكاميرا فقط (الميكروفون غير متاح).'
+                )
+              );
+              return videoOnlyStream;
+            } catch (_err4) {
+              // Attempt 5: View/listen-only mode
+              setMediaNotice(
+                t(
+                  'Joined in view/listen mode. Grant Camera & Mic permissions to speak.',
+                  'تم الدخول بوضع المشاهدة والاستماع. يرجى منح صلاحية الكاميرا والميكروفون للتحدث.'
+                )
+              );
+              return null;
+            }
+          }
         }
       }
     },
@@ -605,7 +769,13 @@ export default function LiveMeetingRoom({
         },
         onWhiteboardSync: (event) => {
           if (!mounted) return;
+          applyWhiteboardEventToState(event);
           setIncomingWhiteboardEvent(event);
+          whiteboardListenersRef.current.forEach((fn) => {
+            try {
+              fn(event);
+            } catch (_) {}
+          });
         },
         onActiveModeChanged: (mode) => {
           if (!mounted) return;
@@ -740,6 +910,10 @@ export default function LiveMeetingRoom({
 
     controllerRef.current = controller;
 
+    // Instant session entry: connect Realtime, chat, whiteboard & signaling immediately without waiting for camera hardware
+    controller.connect(null);
+
+    // Acquire local camera/mic in parallel and attach tracks as soon as hardware is ready
     acquireMediaStream('user').then((stream) => {
       if (!mounted) {
         stream?.getTracks().forEach((tr) => tr.stop());
@@ -747,7 +921,12 @@ export default function LiveMeetingRoom({
       }
       localStreamRef.current = stream;
       setLocalStream(stream);
-      controller.connect(stream);
+      const hasAudio = Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
+      const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
+      setIsMuted(!hasAudio);
+      setIsCameraOff(!hasVideo);
+      (controller as any).setLocalStream?.(stream);
+      controller.updateLocalState({ isMuted: !hasAudio, isCameraOff: !hasVideo });
     });
 
     return () => {
@@ -757,34 +936,170 @@ export default function LiveMeetingRoom({
     };
   }, [roomId, localUserId]);
 
-  const toggleMute = () => {
+  const toggleMute = async () => {
     if (!isTutor && isMicLockedByHost && isMuted) {
       showToast(t('Microphone is locked by the teacher.', 'الميكروفون مقفل من طرف الأستاذ.', 'Micro verrouillé par le professeur.'));
       return;
     }
     const nextMuted = !isMuted;
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((track) => {
-        track.enabled = !nextMuted;
-      });
+    if (nextMuted) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+      setIsMuted(true);
+      controllerRef.current?.updateLocalState({ isMuted: true });
+      return;
     }
-    setIsMuted(nextMuted);
-    controllerRef.current?.updateLocalState({ isMuted: nextMuted });
+
+    // Unmuting: reuse existing live audio track if present, otherwise actively request microphone
+    const hasLiveAudio = Boolean(
+      localStreamRef.current?.getAudioTracks().some((tr) => tr.readyState === 'live')
+    );
+    if (hasLiveAudio && localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((track) => {
+        if (track.readyState === 'live') track.enabled = true;
+      });
+      setIsMuted(false);
+      controllerRef.current?.updateLocalState({ isMuted: false });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast(
+        t(
+          'Microphone unavailable in this browser.',
+          'الميكروفون غير متاح في هذا المتصفح.',
+          'Microphone indisponible dans ce navigateur.'
+        )
+      );
+      setIsMuted(true);
+      return;
+    }
+
+    try {
+      const micStream = await withMediaTimeout(
+        navigator.mediaDevices.getUserMedia({ audio: true }),
+        8000
+      );
+      const newAudioTrack = micStream.getAudioTracks().find((tr) => tr.readyState === 'live');
+      if (!newAudioTrack) {
+        micStream.getTracks().forEach((tr) => tr.stop());
+        throw new Error('No live audio track');
+      }
+      const existingVideoTracks = localStreamRef.current
+        ? localStreamRef.current.getVideoTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getAudioTracks().forEach((tr) => tr.stop());
+      const freshStream = new MediaStream([...existingVideoTracks, newAudioTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
+      await (controllerRef.current as any)?.replaceOutgoingAudioTrack?.(newAudioTrack);
+      setIsMuted(false);
+      setMediaNotice(null);
+      controllerRef.current?.updateLocalState({ isMuted: false });
+    } catch (_) {
+      showToast(
+        t(
+          'Could not access microphone. Please check permissions.',
+          'تعذر تشغيل الميكروفون. يرجى التحقق من الصلاحيات.',
+          "Impossible d'accéder au microphone. Vérifiez les autorisations."
+        )
+      );
+      setIsMuted(true);
+      controllerRef.current?.updateLocalState({ isMuted: true });
+    }
   };
 
-  const toggleCamera = () => {
+  const toggleCamera = async () => {
     if (!isTutor && isCameraLockedByHost && isCameraOff) {
       showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
       return;
     }
     const nextCamOff = !isCameraOff;
-    if (localStreamRef.current) {
-      localStreamRef.current.getVideoTracks().forEach((track) => {
-        track.enabled = !nextCamOff;
-      });
+    if (nextCamOff) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getVideoTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+      setIsCameraOff(true);
+      controllerRef.current?.updateLocalState({ isCameraOff: true });
+      return;
     }
-    setIsCameraOff(nextCamOff);
-    controllerRef.current?.updateLocalState({ isCameraOff: nextCamOff });
+
+    // Turning camera ON: reuse existing live video track if present, otherwise actively request camera
+    const hasLiveVideo = Boolean(
+      localStreamRef.current?.getVideoTracks().some((tr) => tr.readyState === 'live')
+    );
+    if (hasLiveVideo && localStreamRef.current) {
+      localStreamRef.current.getVideoTracks().forEach((track) => {
+        if (track.readyState === 'live') track.enabled = true;
+      });
+      setIsCameraOff(false);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast(
+        t(
+          'Camera unavailable in this browser.',
+          'الكاميرا غير متاحة في هذا المتصفح.',
+          'Caméra indisponible dans ce navigateur.'
+        )
+      );
+      setIsCameraOff(true);
+      return;
+    }
+
+    try {
+      let camStream: MediaStream;
+      try {
+        camStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode,
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 }
+            }
+          }),
+          8000
+        );
+      } catch (_errConstraints) {
+        camStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({ video: true }),
+          8000
+        );
+      }
+      const newVideoTrack = camStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+      if (!newVideoTrack) {
+        camStream.getTracks().forEach((tr) => tr.stop());
+        throw new Error('No live video track');
+      }
+      const existingAudioTracks = localStreamRef.current
+        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+      const freshStream = new MediaStream([...existingAudioTracks, newVideoTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
+      await replaceOutgoingVideoTrack(newVideoTrack, false);
+      setIsCameraOff(false);
+      setMediaNotice(null);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+    } catch (_) {
+      showToast(
+        t(
+          'Could not access camera. Please check camera permissions.',
+          'تعذر تشغيل الكاميرا. يرجى التحقق من صلاحيات الكاميرا.',
+          "Impossible d'accéder à la caméra. Vérifiez les autorisations."
+        )
+      );
+      setIsCameraOff(true);
+      controllerRef.current?.updateLocalState({ isCameraOff: true });
+    }
   };
 
   const flipCamera = async () => {
@@ -792,31 +1107,50 @@ export default function LiveMeetingRoom({
       showToast(t('Camera is locked by the teacher.', 'الكاميرا مقفلة من طرف الأستاذ.', 'Caméra verrouillée par le professeur.'));
       return;
     }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { exact: nextFacing },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
-      const newVideoTrack = newStream.getVideoTracks()[0];
-      if (newVideoTrack && localStreamRef.current) {
-        const oldVideoTracks = localStreamRef.current.getVideoTracks();
-        oldVideoTracks.forEach((tr) => {
-          localStreamRef.current?.removeTrack(tr);
-          tr.stop();
-        });
-        localStreamRef.current.addTrack(newVideoTrack);
-        setFacingMode(nextFacing);
-        setIsCameraOff(false);
-        await replaceOutgoingVideoTrack(newVideoTrack, false);
-        controllerRef.current?.updateLocalState({ isCameraOff: false });
+      let newStream: MediaStream;
+      try {
+        newStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { exact: nextFacing },
+              width: { ideal: 640, max: 1280 },
+              height: { ideal: 480, max: 720 }
+            },
+            audio: false
+          }),
+          8000
+        );
+      } catch (_exactErr) {
+        newStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            video: { facingMode: nextFacing },
+            audio: false
+          }),
+          8000
+        );
       }
-    } catch (_) {
+      const newVideoTrack = newStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+      if (!newVideoTrack) {
+        newStream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      const audioTracks = localStreamRef.current
+        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+        : [];
+      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+      // Always create a fresh MediaStream reference so VideoStreamTile re-binds srcObject on Android WebView/Safari
+      const freshStream = new MediaStream([...audioTracks, newVideoTrack]);
+      localStreamRef.current = freshStream;
+      setLocalStream(freshStream);
       setFacingMode(nextFacing);
+      setIsCameraOff(false);
+      await replaceOutgoingVideoTrack(newVideoTrack, false);
+      controllerRef.current?.updateLocalState({ isCameraOff: false });
+    } catch (_) {
+      // Camera switch unavailable on this device; preserve current facingMode
     }
   };
 
@@ -900,7 +1234,11 @@ export default function LiveMeetingRoom({
           }
           return;
         }
-      } catch (_) {}
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+          return;
+        }
+      }
     }
 
     await startCanvasBoardStream();
@@ -915,9 +1253,13 @@ export default function LiveMeetingRoom({
     }
   };
 
-  const handleBroadcastWhiteboardEvent = useCallback((ev: WhiteboardSyncEvent) => {
-    return controllerRef.current?.broadcastWhiteboardEvent(ev);
-  }, []);
+  const handleBroadcastWhiteboardEvent = useCallback(
+    (ev: WhiteboardSyncEvent) => {
+      applyWhiteboardEventToState(ev);
+      return controllerRef.current?.broadcastWhiteboardEvent(ev);
+    },
+    [applyWhiteboardEventToState]
+  );
 
   const handleCanvasStreamReady = useCallback((cStream: MediaStream | null) => {
     canvasStreamRef.current = cStream;
@@ -1049,9 +1391,112 @@ export default function LiveMeetingRoom({
     setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
 
+  const showRecordingToast = useCallback((msg: string) => {
+    setRecordingNotice(msg);
+    window.setTimeout(() => {
+      setRecordingNotice((cur) => (cur === msg ? null : cur));
+    }, 4000);
+  }, []);
+
+  const stopAndSaveSessionRecording = useCallback(async () => {
+    const handle = sessionRecorderRef.current;
+    if (!handle) return;
+    sessionRecorderRef.current = null;
+    setIsRecordingSession(false);
+    setIsSavingRecording(true);
+    try {
+      const output = await handle.stop();
+      if (!output) {
+        showRecordingToast(
+          t('Recording was too short to save.', 'التسجيل قصير جداً للحفظ.', 'Enregistrement trop court.')
+        );
+        return;
+      }
+      const res = await saveBlobToDevice(output.blob, output.fileName, output.mimeType);
+      if (res.ok) {
+        showRecordingToast(
+          t(
+            'Full session recording saved!',
+            'تم حفظ تسجيل الحصة الكامل للمراجعة!',
+            'Enregistrement de la séance sauvegardé !'
+          )
+        );
+      } else if (res.method !== 'cancelled') {
+        showRecordingToast(
+          t(
+            'Could not save session recording.',
+            'تعذر حفظ تسجيل الحصة.',
+            "Impossible d'enregistrer la séance."
+          )
+        );
+      }
+    } finally {
+      setIsSavingRecording(false);
+      setRecordingSeconds(0);
+    }
+  }, [showRecordingToast, t]);
+
+  const toggleSessionRecording = useCallback(async () => {
+    if (isSavingRecording) return;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+      return;
+    }
+    if (!isSessionRecordingSupported()) {
+      showRecordingToast(
+        t(
+          'Session recording is not supported on this browser.',
+          'تسجيل الحصة غير مدعوم على هذا المتصفح.',
+          'Enregistrement non pris en charge.'
+        )
+      );
+      return;
+    }
+
+    const handle = startSessionRecorder({
+      sessionTitle: roomId ? `Teach Me • ${roomId}` : 'Teach Me Live Session',
+      getAudioStreams: () => {
+        const list: MediaStream[] = [];
+        if (localStreamRef.current) list.push(localStreamRef.current);
+        if (screenStreamRef.current) list.push(screenStreamRef.current);
+        Object.values(remoteStreamsRef.current).forEach((s) => {
+          if (s) list.push(s);
+        });
+        return list;
+      },
+      getWhiteboardCanvas: () => {
+        const el = document.querySelector<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]');
+        if (!el || el.offsetParent === null) return null;
+        return el;
+      },
+      getStageVideos: () => {
+        const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
+        return videos.filter((v) => v.offsetParent !== null && v.readyState >= 2);
+      },
+      onTick: (sec) => setRecordingSeconds(sec),
+      onError: (errMsg) => showRecordingToast(errMsg)
+    });
+
+    if (handle) {
+      sessionRecorderRef.current = handle;
+      setRecordingSeconds(0);
+      setIsRecordingSession(true);
+      showRecordingToast(
+        t(
+          'Recording started (Video + Whiteboard + Audio)',
+          'بدأ تسجيل الحصة (الصوت + السبورة + الفيديو)',
+          'Enregistrement démarré'
+        )
+      );
+    }
+  }, [isSavingRecording, roomId, showRecordingToast, stopAndSaveSessionRecording, t]);
+
   const handleEndRoomForAll = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+    }
     exitStageFullscreen();
     try {
       if (historyIdRef.current) {
@@ -1080,6 +1525,9 @@ export default function LiveMeetingRoom({
     }
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    if (sessionRecorderRef.current) {
+      await stopAndSaveSessionRecording();
+    }
     exitStageFullscreen();
     try {
       if (historyIdRef.current) {
@@ -1091,6 +1539,16 @@ export default function LiveMeetingRoom({
       onCloseRef.current();
     }
   }, [isTutor, handleEndRoomForAll, exitStageFullscreen, stopAllMediaTracks]);
+
+  // Android hardware Back cleanly ends the session for all when pressed by the tutor
+  useBackHandler(() => {
+    if (isStageFullscreen) {
+      exitStageFullscreen();
+      return true;
+    }
+    void handleEndRoomForAll();
+    return true;
+  }, isTutor);
 
   // Best-effort end-room broadcast when the tutor closes the tab/window
   useEffect(() => {
@@ -1107,10 +1565,8 @@ export default function LiveMeetingRoom({
       } catch (_) {}
     };
     window.addEventListener('beforeunload', handlePageExit);
-    window.addEventListener('pagehide', handlePageExit);
     return () => {
       window.removeEventListener('beforeunload', handlePageExit);
-      window.removeEventListener('pagehide', handlePageExit);
     };
   }, [isTutor, stopAllMediaTracks]);
 
@@ -1176,7 +1632,7 @@ export default function LiveMeetingRoom({
   return (
     <div
       ref={rootContainerRef}
-      className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased select-none w-screen h-[100dvh] overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased w-screen h-[100dvh] overflow-hidden"
     >
       {/* Floating Vector Reactions */}
       {!showCinemaFullscreen && (
@@ -1201,8 +1657,8 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Cinema Fullscreen Mode — 100% Viewport Screen Share / Video Stage */}
-      {showCinemaFullscreen && pinnedParticipant ? (
+      {/* Cinema Fullscreen Mode Overlay — keeps normal stage, remote audio & whiteboard mounted underneath */}
+      {showCinemaFullscreen && pinnedParticipant && (
         <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh]">
           <VideoStreamTile
             stream={
@@ -1210,7 +1666,7 @@ export default function LiveMeetingRoom({
                 ? screenStream || localStream
                 : remoteStreams[pinnedParticipant.userId] || null
             }
-            muted={pinnedParticipant.userId === localUserId}
+            muted={true}
             mirror={pinnedParticipant.userId === localUserId && facingMode === 'user'}
             participant={pinnedParticipant}
             isLocal={pinnedParticipant.userId === localUserId}
@@ -1224,14 +1680,15 @@ export default function LiveMeetingRoom({
               onClick={exitStageFullscreen}
               className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-all"
               title={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
+              aria-label={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
             >
               <CornersIn weight="bold" className="w-4 h-4 text-blue-400 shrink-0" />
               <span>{t('Exit Fullscreen', 'تصغير', 'Réduire')}</span>
             </button>
           </div>
         </div>
-      ) : (
-        <>
+      )}
+
       {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
       <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
         <div className="flex items-center gap-3 min-w-0">
@@ -1518,6 +1975,9 @@ export default function LiveMeetingRoom({
                     isTutor={isTutor}
                     onBroadcastEvent={handleBroadcastWhiteboardEvent}
                     incomingSyncEvent={incomingWhiteboardEvent}
+                    initialStrokes={whiteboardStrokes}
+                    initialObjects={whiteboardObjects}
+                    registerSyncHandler={registerWhiteboardSyncHandler}
                     onCanvasStreamReady={handleCanvasStreamReady}
                     isStreamingCanvas={isStreamingCanvas}
                     onToggleStreamCanvas={() => {
@@ -1884,13 +2344,28 @@ export default function LiveMeetingRoom({
         )}
       </div>
 
+      {/* Session Recording Toast Notice */}
+      {recordingNotice && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-[#091747]/95 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 whitespace-nowrap">
+          <Check className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{recordingNotice}</span>
+        </div>
+      )}
+
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
-      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30">
+      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30 select-none">
         {/* Left: Audio & Video Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
           <button
             type="button"
             onClick={toggleMute}
+            aria-label={
+              !isTutor && isMicLockedByHost
+                ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
+                : isMuted
+                ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
+                : t('Mute', 'كتم الصوت', 'Couper le micro')
+            }
             className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
               isMuted
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
@@ -1913,6 +2388,13 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleCamera}
+            aria-label={
+              !isTutor && isCameraLockedByHost
+                ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
+                : isCameraOff
+                ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
+                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
+            }
             className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
               isCameraOff
                 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
@@ -1939,18 +2421,62 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={flipCamera}
+            aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
             className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
-            title={t('Switch Front/Back Camera', 'تبديل الكاميرا')}
+            title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
           >
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Center: Screen Share, Raise Hand, Vector Reactions, Participants, Chat */}
+        {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
         <div className="flex items-center gap-1.5 sm:gap-2 relative flex-shrink-0">
           <button
             type="button"
+            onClick={() => void toggleSessionRecording()}
+            disabled={isSavingRecording}
+            aria-label={
+              isRecordingSession
+                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+            }
+            title={
+              isRecordingSession
+                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+            }
+            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
+              isRecordingSession
+                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                : 'tm-surface-subtle tm-ink tm-border hover:bg-rose-50 hover:text-rose-600'
+            }`}
+          >
+            {isSavingRecording ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isRecordingSession ? (
+              <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
+            ) : (
+              <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+            )}
+            <span className="tabular-nums">
+              {isSavingRecording
+                ? t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')
+                : isRecordingSession
+                ? `${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
+                    recordingSeconds % 60
+                  ).padStart(2, '0')}`
+                : t('Record', 'تسجيل', 'Enreg.')}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleScreenShare}
+            aria-label={
+              isSharingScreen
+                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
+                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
+            }
             className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
               isSharingScreen
                 ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
@@ -1986,6 +2512,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={toggleRaiseHand}
+            aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
             className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
               isHandRaised
                 ? 'bg-amber-100 text-amber-800 border-amber-300'
@@ -2004,6 +2531,7 @@ export default function LiveMeetingRoom({
             <button
               type="button"
               onClick={() => setShowReactionsMenu((prev) => !prev)}
+              aria-label={t('Reactions', 'تفاعلات', 'Réactions')}
               className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
               title={t('Reactions', 'تفاعلات', 'Réactions')}
             >
@@ -2034,6 +2562,7 @@ export default function LiveMeetingRoom({
             onClick={() =>
               setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
             }
+            aria-label={t('Participants', 'المشاركون', 'Participants')}
             className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
               sidePanel === 'participants'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
@@ -2047,6 +2576,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
+            aria-label={t('Chat', 'الدردشة', 'Chat')}
             className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
               sidePanel === 'chat'
                 ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
@@ -2078,6 +2608,7 @@ export default function LiveMeetingRoom({
           <button
             type="button"
             onClick={handleLeaveRoom}
+            aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
             className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
           >
             <PhoneOff className="w-4 h-4" />
@@ -2085,8 +2616,6 @@ export default function LiveMeetingRoom({
           </button>
         </div>
       </footer>
-        </>
-      )}
     </div>
   );
 }

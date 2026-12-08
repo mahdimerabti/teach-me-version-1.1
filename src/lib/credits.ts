@@ -67,105 +67,139 @@ const notify = () => listeners.forEach(fn => fn());
 
 let globalBalance = 0;
 let globalHistory: CreditEntry[] = [];
-let isFetching = false;
+let inFlightFetch: Promise<void> | null = null;
 let hasAttemptedAutoGrant = false;
 
-export async function fetchBalanceAndHistory() {
-  if (isFetching) return;
-  const sessionResult = await supabase.auth.getSession();
-  if (!sessionResult.data.session) {
-    globalBalance = 0;
-    globalHistory = [];
-    hasAttemptedAutoGrant = false;
-    notify();
-    return;
+export async function fetchBalanceAndHistory(force = false): Promise<void> {
+  if (inFlightFetch) {
+    if (!force) return inFlightFetch;
+    await inFlightFetch;
   }
-  isFetching = true;
-  try {
-    const { data: balanceData } = await supabase.rpc('credit_balance');
-    let resolvedBalance = typeof balanceData === 'number' ? balanceData : 0;
 
-    const { data: historyData } = await supabase
-      .from('credit_transactions')
-      .select(`
-        id,
-        amount,
-        type,
-        created_at,
-        expires_at,
-        package_id,
-        session_id,
-        packages (name, name_ar),
-        sessions (tutors (name, name_ar))
-      `)
-      .order('created_at', { ascending: false });
+  let run: Promise<void> | null = null;
+  run = (async () => {
+    const sessionResult = await supabase.auth.getSession();
+    if (!sessionResult.data.session) {
+      globalBalance = 0;
+      globalHistory = [];
+      hasAttemptedAutoGrant = false;
+      notify();
+      return;
+    }
+    try {
+      const { data: balanceData } = await supabase.rpc('credit_balance');
+      let resolvedBalance = typeof balanceData === 'number' ? balanceData : 0;
 
-    // Auto-grant starter free trial credits if this student has zero credit history during free trial
-    if (!PAID_PLANS_ENABLED && !hasAttemptedAutoGrant && resolvedBalance === 0 && (!historyData || historyData.length === 0)) {
-      hasAttemptedAutoGrant = true;
-      const { data: claimRes } = await supabase.rpc('claim_free_trial_credits', {
-        p_amount: FREE_TRIAL_INITIAL_CREDITS
+      const { data: historyData } = await supabase
+        .from('credit_transactions')
+        .select(`
+          id,
+          amount,
+          type,
+          created_at,
+          expires_at,
+          package_id,
+          session_id,
+          packages (name, name_ar),
+          sessions (tutors (name, name_ar))
+        `)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      // Auto-grant starter free trial credits if this student has zero credit history during free trial
+      if (!PAID_PLANS_ENABLED && !hasAttemptedAutoGrant && resolvedBalance === 0 && (!historyData || historyData.length === 0)) {
+        hasAttemptedAutoGrant = true;
+        const { data: claimRes } = await supabase.rpc('claim_free_trial_credits', {
+          p_amount: FREE_TRIAL_INITIAL_CREDITS
+        });
+        if (claimRes && typeof (claimRes as any).balance === 'number') {
+          resolvedBalance = (claimRes as any).balance;
+          inFlightFetch = null;
+          await fetchBalanceAndHistory(true);
+          return;
+        }
+      }
+
+      globalBalance = resolvedBalance;
+
+      globalHistory = (historyData || []).map((row: any) => {
+        let label = 'Credit transaction';
+        let labelAr = 'معاملة رصيد';
+
+        if (row.type === 'purchase' && row.packages) {
+          label = `${row.packages.name} Package`;
+          labelAr = `باقة ${row.packages.name_ar}`;
+        } else if (row.type === 'bonus') {
+          label = 'Free Trial Credits';
+          labelAr = 'أرصدة تجريبية مجانية';
+        } else if (row.type === 'spend' && row.sessions?.tutors) {
+          label = `Live session with ${row.sessions.tutors.name}`;
+          labelAr = `حصة مباشرة مع ${row.sessions.tutors.name_ar}`;
+        } else if (row.type === 'spend') {
+          label = 'Live Zoom Session';
+          labelAr = 'انضمام لحصة زوم مباشرة';
+        }
+
+        return {
+          id: row.id,
+          amount: row.amount,
+          type: row.type,
+          label,
+          labelAr,
+          createdAt: row.created_at,
+          expiresAt: row.expires_at || undefined,
+          packageId: row.package_id || undefined,
+          sessionId: row.session_id || undefined
+        };
       });
-      if (claimRes && typeof (claimRes as any).balance === 'number') {
-        resolvedBalance = (claimRes as any).balance;
-        isFetching = false;
-        await fetchBalanceAndHistory();
-        return;
+
+      notify();
+    } catch (err) {
+      console.error('Error fetching credit data:', err);
+    } finally {
+      if (inFlightFetch === run) {
+        inFlightFetch = null;
       }
     }
+  })();
 
-    globalBalance = resolvedBalance;
-
-    globalHistory = (historyData || []).map((row: any) => {
-      let label = 'Credit transaction';
-      let labelAr = 'معاملة رصيد';
-
-      if (row.type === 'purchase' && row.packages) {
-        label = `${row.packages.name} Package`;
-        labelAr = `باقة ${row.packages.name_ar}`;
-      } else if (row.type === 'bonus') {
-        label = 'Free Trial Credits';
-        labelAr = 'أرصدة تجريبية مجانية';
-      } else if (row.type === 'spend' && row.sessions?.tutors) {
-        label = `Live session with ${row.sessions.tutors.name}`;
-        labelAr = `حصة مباشرة مع ${row.sessions.tutors.name_ar}`;
-      } else if (row.type === 'spend') {
-        label = 'Live Zoom Session';
-        labelAr = 'انضمام لحصة زوم مباشرة';
-      }
-
-      return {
-        id: row.id,
-        amount: row.amount,
-        type: row.type,
-        label,
-        labelAr,
-        createdAt: row.created_at,
-        expiresAt: row.expires_at || undefined,
-        packageId: row.package_id || undefined,
-        sessionId: row.session_id || undefined
-      };
-    });
-
-    notify();
-  } catch (err) {
-    console.error('Error fetching credit data:', err);
-  } finally {
-    isFetching = false;
-  }
+  inFlightFetch = run;
+  return run;
 }
 
-let activeChannel: any = null;
+let activeChannel: ReturnType<typeof supabase.channel> | null = null;
+let pendingChannelTimer: ReturnType<typeof setTimeout> | null = null;
+let realtimeRefetchTimer: ReturnType<typeof setTimeout> | null = null;
+let authStateVersion = 0;
 
-supabase.auth.onAuthStateChange((_event, session) => {
+function cleanupCreditsChannel() {
+  if (pendingChannelTimer) {
+    clearTimeout(pendingChannelTimer);
+    pendingChannelTimer = null;
+  }
+  if (realtimeRefetchTimer) {
+    clearTimeout(realtimeRefetchTimer);
+    realtimeRefetchTimer = null;
+  }
   if (activeChannel) {
     supabase.removeChannel(activeChannel);
     activeChannel = null;
   }
+}
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  const version = ++authStateVersion;
+  cleanupCreditsChannel();
 
   if (session?.user) {
     // Defer DB/RPC calls outside onAuthStateChange so GoTrue releases its auth lock first
-    setTimeout(() => {
+    pendingChannelTimer = setTimeout(() => {
+      pendingChannelTimer = null;
+      if (version !== authStateVersion) return;
+      if (activeChannel) {
+        supabase.removeChannel(activeChannel);
+        activeChannel = null;
+      }
       void fetchBalanceAndHistory();
       activeChannel = supabase
         .channel('credit-tx-channel')
@@ -173,7 +207,11 @@ supabase.auth.onAuthStateChange((_event, session) => {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'credit_transactions' },
           () => {
-            void fetchBalanceAndHistory();
+            if (realtimeRefetchTimer) clearTimeout(realtimeRefetchTimer);
+            realtimeRefetchTimer = setTimeout(() => {
+              realtimeRefetchTimer = null;
+              void fetchBalanceAndHistory();
+            }, 250);
           }
         )
         .subscribe();
@@ -220,7 +258,7 @@ export async function claimFreeTrialCredits(amount = FREE_TRIAL_INITIAL_CREDITS)
       globalBalance = res.balance;
       notify();
     }
-    await fetchBalanceAndHistory();
+    await fetchBalanceAndHistory(true);
     return {
       ok: true,
       granted: Number(res?.granted || 0),
@@ -259,7 +297,7 @@ export async function spendTrialCreditForLiveJoin(tutorId?: string, cost = 1): P
       globalBalance = res.balance;
       notify();
     }
-    fetchBalanceAndHistory();
+    void fetchBalanceAndHistory(true);
     return { ok: true, balance: typeof res?.balance === 'number' ? res.balance : globalBalance };
   } catch (err: any) {
     return { ok: false, balance: globalBalance, error: err?.message || 'Failed to deduct credit' };
@@ -276,7 +314,7 @@ export async function purchasePackage(pkg: CreditPackage, _paymentMethod?: strin
   if (error) {
     throw new Error(error.message || 'Payment verification failed');
   }
-  await fetchBalanceAndHistory();
+  await fetchBalanceAndHistory(true);
 }
 
 export type SpendResult = 'ok' | 'already_paid' | 'insufficient';

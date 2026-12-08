@@ -15,7 +15,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <title>علمني - Teach Me | المنصة التعليمية الجزائرية الأولى للدروس الخصوصية</title>
-    <meta name="description" content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساذة والأساتذة المعتمدين." />
+    <meta name="description" content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساتذة المعتمدين." />
     <meta name="keywords" content="علمني, دروس خصوصية, الجزائر, تعليم مباشر, أساتذة, بكالوريا, بيام, رياضيات, فيزياء" />
 
     <!-- Open Graph / Facebook / WhatsApp -->
@@ -91,24 +91,12 @@
     <!-- Self-hosted Variable Font: Alexandria (Arabic + Latin + Latin-Ext via fontpool) -->
     <link rel="preload" href="/fonts/alexandria-100-900-normal-arabic-fbc8a2cf.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/alexandria-100-900-normal-latin-a5d4f37a.woff2" as="font" type="font/woff2" crossorigin />
-    <!-- Preload Jitsi External API for Instant Live Video Rooms -->
-    <script src="https://meet.jit.si/external_api.js" async></script>
   </head>
   <body class="h-full bg-white text-slate-900 antialiased selection:bg-blue-500 selection:text-white">
     <div id="tm-initial-splash" role="status" aria-label="Loading Teach Me">
       <img src="/brand/teach-me-stacked-reversed.svg" alt="Teach Me" class="tm-splash-logo" />
       <div class="tm-splash-spinner"></div>
-      <script>
-        (function() {
-          setTimeout(function() {
-            var splash = document.getElementById('tm-initial-splash');
-            if (splash && !splash.classList.contains('tm-splash-hidden')) {
-              splash.classList.add('tm-splash-hidden');
-              setTimeout(function() { if (splash && splash.parentNode) splash.remove(); }, 260);
-            }
-          }, 3000);
-        })();
-      </script>
+      <script src="/splash-failsafe.js" defer></script>
     </div>
     <div id="root" class="h-full flex flex-col"></div>
     <script type="module" src="/src/main.tsx"></script>

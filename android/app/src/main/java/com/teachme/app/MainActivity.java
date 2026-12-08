@@ -1,19 +1,27 @@
 package com.teachme.app;
 
 import android.Manifest;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -24,8 +32,13 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class MainActivity extends BridgeActivity {
     private static final int WEBRTC_PERMISSION_REQUEST_CODE = 1001;
@@ -33,7 +46,8 @@ public class MainActivity extends BridgeActivity {
     private static final String CLEAN_CHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36";
 
-    private PermissionRequest pendingWebPermissionRequest;
+    private final List<PermissionRequest> pendingWebPermissionRequests = new ArrayList<>();
+    private final ConcurrentHashMap<String, ActiveDownloadTransfer> activeDownloadTransfers = new ConcurrentHashMap<>();
     private int lastSafeTopDp = 0;
     private int lastSafeBottomDp = 0;
     private int lastSafeLeftDp = 0;
@@ -55,6 +69,9 @@ public class MainActivity extends BridgeActivity {
 
                 // Use clean Mobile Chrome User-Agent so Google OAuth never rejects with 403 disallowed_useragent
                 settings.setUserAgentString(CLEAN_CHROME_USER_AGENT);
+
+                // Native chunked file saver for Whiteboard PNG/PDF exports and Session Recordings
+                webView.addJavascriptInterface(new TeachMeDownloadBridge(), "TeachMeDownload");
 
                 CookieManager cookieManager = CookieManager.getInstance();
                 cookieManager.setAcceptCookie(true);
@@ -235,6 +252,7 @@ public class MainActivity extends BridgeActivity {
         String h = host.toLowerCase();
         return h.equals("teachmelearn.netlify.app")
                 || h.equals("teach-me-app-one.vercel.app")
+                || h.equals("teach-me-web.vercel.app")
                 || h.equals("meet.jit.si")
                 || h.endsWith(".jit.si")
                 || h.equals("localhost");
@@ -265,12 +283,18 @@ public class MainActivity extends BridgeActivity {
         if (missingPermissions.isEmpty()) {
             grantAuthorizedWebResources(request);
         } else {
-            this.pendingWebPermissionRequest = request;
-            ActivityCompat.requestPermissions(
-                    this,
-                    missingPermissions.toArray(new String[0]),
-                    WEBRTC_PERMISSION_REQUEST_CODE
-            );
+            boolean shouldRequest;
+            synchronized (pendingWebPermissionRequests) {
+                pendingWebPermissionRequests.add(request);
+                shouldRequest = pendingWebPermissionRequests.size() == 1;
+            }
+            if (shouldRequest) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        missingPermissions.toArray(new String[0]),
+                        WEBRTC_PERMISSION_REQUEST_CODE
+                );
+            }
         }
     }
 
@@ -300,10 +324,152 @@ public class MainActivity extends BridgeActivity {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (requestCode == WEBRTC_PERMISSION_REQUEST_CODE && this.pendingWebPermissionRequest != null) {
-            final PermissionRequest req = this.pendingWebPermissionRequest;
-            this.pendingWebPermissionRequest = null;
-            grantAuthorizedWebResources(req);
+        if (requestCode == WEBRTC_PERMISSION_REQUEST_CODE) {
+            List<PermissionRequest> drained;
+            synchronized (pendingWebPermissionRequests) {
+                if (pendingWebPermissionRequests.isEmpty()) {
+                    return;
+                }
+                drained = new ArrayList<>(pendingWebPermissionRequests);
+                pendingWebPermissionRequests.clear();
+            }
+            for (PermissionRequest req : drained) {
+                if (req != null) {
+                    grantAuthorizedWebResources(req);
+                }
+            }
+        }
+    }
+
+    private static final class ActiveDownloadTransfer {
+        final OutputStream outputStream;
+        final Uri mediaStoreUri;
+        final File legacyFile;
+        final String fileName;
+
+        ActiveDownloadTransfer(OutputStream outputStream, Uri mediaStoreUri, File legacyFile, String fileName) {
+            this.outputStream = outputStream;
+            this.mediaStoreUri = mediaStoreUri;
+            this.legacyFile = legacyFile;
+            this.fileName = fileName;
+        }
+    }
+
+    private final class TeachMeDownloadBridge {
+        @JavascriptInterface
+        public String beginSaveFile(String rawFileName, String rawMimeType) {
+            try {
+                String safeName = (rawFileName == null || rawFileName.trim().isEmpty())
+                        ? ("teachme-file-" + System.currentTimeMillis())
+                        : rawFileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                String safeMime = (rawMimeType == null || rawMimeType.trim().isEmpty())
+                        ? "application/octet-stream"
+                        : rawMimeType.trim();
+
+                String transferId = UUID.randomUUID().toString();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, safeMime);
+                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TeachMe");
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                    Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) return "";
+                    OutputStream os = resolver.openOutputStream(uri);
+                    if (os == null) {
+                        resolver.delete(uri, null, null);
+                        return "";
+                    }
+                    activeDownloadTransfers.put(transferId, new ActiveDownloadTransfer(os, uri, null, safeName));
+                    return transferId;
+                } else {
+                    File dir = new File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            "TeachMe"
+                    );
+                    if (!dir.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        dir.mkdirs();
+                    }
+                    File outFile = new File(dir, safeName);
+                    OutputStream os = new FileOutputStream(outFile);
+                    activeDownloadTransfers.put(transferId, new ActiveDownloadTransfer(os, null, outFile, safeName));
+                    return transferId;
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean appendSaveFileChunk(String transferId, String base64Chunk) {
+            if (transferId == null || base64Chunk == null) return false;
+            ActiveDownloadTransfer transfer = activeDownloadTransfers.get(transferId);
+            if (transfer == null) return false;
+            try {
+                byte[] decoded = Base64.decode(base64Chunk, Base64.DEFAULT);
+                transfer.outputStream.write(decoded);
+                return true;
+            } catch (Exception e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean finishSaveFile(String transferId) {
+            if (transferId == null) return false;
+            ActiveDownloadTransfer transfer = activeDownloadTransfers.remove(transferId);
+            if (transfer == null) return false;
+            try {
+                transfer.outputStream.flush();
+                transfer.outputStream.close();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && transfer.mediaStoreUri != null) {
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContentResolver().update(transfer.mediaStoreUri, done, null, null);
+                } else if (transfer.legacyFile != null) {
+                    MediaScannerConnection.scanFile(
+                            MainActivity.this,
+                            new String[]{transfer.legacyFile.getAbsolutePath()},
+                            null,
+                            null
+                    );
+                }
+                final String savedName = transfer.fileName;
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Saved to Downloads/TeachMe: " + savedName,
+                        Toast.LENGTH_LONG
+                ).show());
+                return true;
+            } catch (Exception e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void cancelSaveFile(String transferId) {
+            if (transferId == null) return;
+            ActiveDownloadTransfer transfer = activeDownloadTransfers.remove(transferId);
+            if (transfer == null) return;
+            try {
+                transfer.outputStream.close();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && transfer.mediaStoreUri != null) {
+                    getContentResolver().delete(transfer.mediaStoreUri, null, null);
+                } else if (transfer.legacyFile != null && transfer.legacyFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    transfer.legacyFile.delete();
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 }

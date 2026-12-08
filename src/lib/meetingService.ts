@@ -29,7 +29,7 @@ export type WhiteboardStrokePayload = {
 
 export type WhiteboardObjectPayload = {
   id: string;
-  kind: 'image' | 'text';
+  kind: 'image' | 'text' | 'sticky';
   storagePath?: string | null;
   signedUrl?: string | null;
   textContent?: string | null;
@@ -46,8 +46,10 @@ export type WhiteboardObjectPayload = {
 
 export type WhiteboardSyncEvent =
   | { type: 'stroke'; stroke: WhiteboardStrokePayload }
+  | { type: 'stroke-update'; stroke: WhiteboardStrokePayload; ephemeral?: boolean }
+  | { type: 'stroke-delete'; strokeId: string; senderId: string }
   | { type: 'undo'; strokeId: string; senderId: string }
-  | { type: 'redo'; strokeId: string; senderId: string }
+  | { type: 'redo'; strokeId: string; senderId: string; stroke?: WhiteboardStrokePayload }
   | { type: 'clear'; senderId: string }
   | { type: 'sync-history'; strokes: WhiteboardStrokePayload[] }
   | { type: 'sync-objects'; objects: WhiteboardObjectPayload[] }
@@ -58,20 +60,153 @@ export type WhiteboardSyncEvent =
   | { type: 'viewport'; scale: number; position: { x: number; y: number }; senderId: string }
   | { type: 'laser'; x: number; y: number; visible: boolean; senderName: string; senderId: string };
 
+const STICKY_NOTE_PREFIX = '[[TM_STICKY]]';
+
+function isStickyKindCheckError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.code === '23514' ||
+    String(error.message || '').includes('whiteboard_objects_kind_check')
+  );
+}
+
+function decodeWhiteboardObjectKindAndText(
+  rawKind: unknown,
+  rawText: unknown
+): { kind: WhiteboardObjectPayload['kind']; textContent: string } {
+  const raw = String(rawText || '');
+  if (rawKind === 'sticky' || raw.startsWith(STICKY_NOTE_PREFIX)) {
+    return {
+      kind: 'sticky',
+      textContent: raw.replace(/^\[\[TM_STICKY\]\]/, '')
+    };
+  }
+  return {
+    kind: rawKind === 'text' ? 'text' : 'image',
+    textContent: raw
+  };
+}
+
+const WHITEBOARD_SIGNED_URL_TTL_MS = 45 * 60 * 1000; // 45 min (under 60 min signature expiry)
+const WHITEBOARD_SIGNED_URL_CACHE_MAX = 500;
+const whiteboardSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const whiteboardSignedUrlInflight = new Map<string, Promise<string | null>>();
+
+function getCachedWhiteboardSignedUrl(storagePath: string): string | null {
+  const entry = whiteboardSignedUrlCache.get(storagePath);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    whiteboardSignedUrlCache.delete(storagePath);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedWhiteboardSignedUrl(storagePath: string, url: string): void {
+  if (whiteboardSignedUrlCache.size >= WHITEBOARD_SIGNED_URL_CACHE_MAX && !whiteboardSignedUrlCache.has(storagePath)) {
+    const oldestKey = whiteboardSignedUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      whiteboardSignedUrlCache.delete(oldestKey);
+    }
+  }
+  whiteboardSignedUrlCache.set(storagePath, {
+    url,
+    expiresAt: Date.now() + WHITEBOARD_SIGNED_URL_TTL_MS
+  });
+}
+
 /**
- * Generates a short-lived signed URL for a private whiteboard-media image.
+ * Evicts a cached or in-flight signed URL for a whiteboard-media storage path
+ * so subsequent reads force a fresh re-sign (e.g., on img.onerror).
+ */
+export function invalidateWhiteboardMediaSignedUrl(storagePath: string): void {
+  if (!storagePath) return;
+  whiteboardSignedUrlCache.delete(storagePath);
+  whiteboardSignedUrlInflight.delete(storagePath);
+}
+
+/**
+ * Generates a short-lived signed URL for a private whiteboard-media image,
+ * using an in-memory 45-min TTL cache and in-flight deduplication.
  */
 export async function getWhiteboardMediaSignedUrl(storagePath: string): Promise<string | null> {
   if (!storagePath) return null;
+
+  const cached = getCachedWhiteboardSignedUrl(storagePath);
+  if (cached) return cached;
+
+  const inflight = whiteboardSignedUrlInflight.get(storagePath);
+  if (inflight) return inflight;
+
+  const request = (async (): Promise<string | null> => {
+    try {
+      const { data, error } = await supabase.storage
+        .from('whiteboard-media')
+        .createSignedUrl(storagePath, 3600);
+      if (error || !data?.signedUrl) return null;
+      setCachedWhiteboardSignedUrl(storagePath, data.signedUrl);
+      return data.signedUrl;
+    } catch (_) {
+      return null;
+    } finally {
+      whiteboardSignedUrlInflight.delete(storagePath);
+    }
+  })();
+
+  whiteboardSignedUrlInflight.set(storagePath, request);
+  return request;
+}
+
+/**
+ * Batch-signs multiple whiteboard-media storage paths in a single Storage API call,
+ * serving hits from the 45-min in-memory signed URL cache.
+ */
+export async function getWhiteboardMediaSignedUrlsBatch(
+  storagePaths: string[]
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  const seen = new Set<string>();
+
+  for (const path of storagePaths) {
+    if (!path || seen.has(path)) continue;
+    seen.add(path);
+    const cached = getCachedWhiteboardSignedUrl(path);
+    if (cached) {
+      result.set(path, cached);
+    } else {
+      missing.push(path);
+    }
+  }
+
+  if (missing.length === 0) return result;
+
   try {
     const { data, error } = await supabase.storage
       .from('whiteboard-media')
-      .createSignedUrl(storagePath, 3600);
-    if (error || !data?.signedUrl) return null;
-    return data.signedUrl;
+      .createSignedUrls(missing, 3600);
+
+    if (!error && Array.isArray(data)) {
+      for (const item of data) {
+        if (item?.path && item?.signedUrl) {
+          setCachedWhiteboardSignedUrl(item.path, item.signedUrl);
+          result.set(item.path, item.signedUrl);
+        }
+      }
+      return result;
+    }
   } catch (_) {
-    return null;
+    // Fall back below if batch signing fails
   }
+
+  // Fallback: sign individually in parallel if createSignedUrls errored
+  const fallbackEntries = await Promise.all(
+    missing.map(async (path) => [path, await getWhiteboardMediaSignedUrl(path)] as const)
+  );
+  for (const [path, url] of fallbackEntries) {
+    if (url) result.set(path, url);
+  }
+  return result;
 }
 
 /**
@@ -175,9 +310,7 @@ export type RoomChatMessage = {
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:global.stun.twilio.com:3478' }
+  { urls: 'stun:stun1.l.google.com:19302' }
 ];
 
 /**
@@ -287,9 +420,12 @@ export async function fetchMeetingHistory(userId: string): Promise<any[]> {
   try {
     const { data, error } = await supabase
       .from('meeting_history')
-      .select('*, sessions(*)')
+      .select(
+        'id, session_id, user_id, role, joined_at, ended_at, duration_seconds, status, sessions(id, tutor_id, subject, date, start_time, end_time, status, live_room_id)'
+      )
       .eq('user_id', userId)
-      .order('joined_at', { ascending: false });
+      .order('joined_at', { ascending: false })
+      .limit(100);
 
     if (error) {
       console.warn('Notice fetching meeting history:', error.message);
@@ -373,6 +509,11 @@ export class LiveRoomController {
   private iceRestartCounts = new Map<string, number>();
   private iceRestartTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private peerOffererFlags = new Map<string, boolean>();
+  private pendingRenegotiations = new Set<string>();
+  private permissionsLoadedPromise: Promise<void> | null = null;
+  private permissionsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private hasConnectedOnce = false;
+  private needsReconnectResync = false;
   private isDestroyed = false;
 
   constructor(
@@ -402,26 +543,28 @@ export class LiveRoomController {
 
   public async connect(initialStream: MediaStream | null): Promise<void> {
     this.localStream = initialStream;
+    this.hasConnectedOnce = false;
+    this.needsReconnectResync = false;
     this.callbacks.onConnectionStateChanged('connecting');
 
-    // 1. Register room & participant in Supabase DB first, then load persisted state
-    Promise.resolve(
+    // 1. Register room & participant in Supabase DB concurrently with Realtime subscription
+    const ensureRoomPromise = Promise.resolve(
       ensureLiveRoomRemote(
         this.roomId,
         this.localUser.displayName,
         this.localUser.role,
         this.localUser.avatarUrl
       )
-    )
-      .catch(() => {})
-      .finally(() => {
-        if (!this.isDestroyed) {
-          this.loadExistingMessages().catch(() => {});
-          this.loadInitialWhiteboardState().catch(() => {});
-        }
-      });
+    ).catch(() => {});
 
     // 2. Subscribe to Supabase Realtime Channel for Presence + Broadcast Signaling + Server DB Changes
+    if (this.channel) {
+      try {
+        supabase.removeChannel(this.channel);
+      } catch (_) {}
+      this.channel = null;
+    }
+
     const channel = supabase.channel(`room:${this.roomId}`, {
       config: {
         presence: { key: this.localUser.userId },
@@ -444,9 +587,6 @@ export class LiveRoomController {
         Object.entries(state).forEach(([peerId, presences]) => {
           if (presences && presences.length > 0) {
             const latest = presences[presences.length - 1];
-            if (latest.role === 'host') {
-              this.verifiedHostIds.add(peerId);
-            }
             nextMap.set(peerId, {
               ...latest,
               userId: peerId,
@@ -477,7 +617,7 @@ export class LiveRoomController {
             !this.peers.has(peerId) &&
             this.shouldConnectToPeer(peerId, participant.role)
           ) {
-            const shouldOffer = this.localUser.userId.localeCompare(peerId) < 0 || this.localUser.role === 'host';
+            const shouldOffer = this.isOffererForPeer(peerId);
             this.createPeerConnection(peerId, shouldOffer);
             peersChanged = true;
           }
@@ -491,9 +631,6 @@ export class LiveRoomController {
         if (this.isDestroyed || key === this.localUser.userId) return;
         if (newPresences && newPresences.length > 0) {
           const joined = newPresences[newPresences.length - 1] as unknown as RoomParticipantState;
-          if (joined.role === 'host') {
-            this.verifiedHostIds.add(key);
-          }
           this.participantsMap.set(key, {
             ...joined,
             userId: key,
@@ -514,15 +651,18 @@ export class LiveRoomController {
             }
           }
 
-          // Greet newly joined eligible peer with an offer if not already connected
+          // Greet newly joined eligible peer using deterministic offerer tie-breaking if not already connected
           if (!this.peers.has(key) && this.shouldConnectToPeer(key, joined.role)) {
-            this.createPeerConnection(key, true);
+            this.createPeerConnection(key, this.isOffererForPeer(key));
             peersChanged = true;
           }
 
           if (peersChanged) {
             this.applyAdaptiveVideoToAllPeers();
           }
+
+          // Re-hydrate authoritative DB permissions so newly joined hosts are immediately recognized
+          this.schedulePermissionsRefresh();
         }
       })
       .on('presence', { event: 'leave' }, ({ key }) => {
@@ -545,24 +685,65 @@ export class LiveRoomController {
         if (this.isDestroyed || !payload) return;
         this.callbacks.onChatMessage(payload as RoomChatMessage);
       })
-      .on('broadcast', { event: 'whiteboard-sync' }, ({ payload }) => {
+      .on('broadcast', { event: 'whiteboard-sync' }, async ({ payload }) => {
         if (this.isDestroyed || !payload) return;
         const ev = payload as WhiteboardSyncEvent;
 
-        // Reject untrusted client broadcasts for server-authoritative events
-        if (ev.type === 'permission' || ev.type === 'sync-history' || ev.type === 'sync-objects') {
+        // Trigger authoritative DB refresh on permission broadcast instead of trusting client payload
+        if (ev.type === 'permission') {
+          void this.refreshPermissions();
           return;
         }
 
-        // Enforce receiver-side authorization on all mutating whiteboard events
+        // Reject untrusted client broadcasts for server-authoritative sync snapshots
+        if (ev.type === 'sync-history' || ev.type === 'sync-objects') {
+          return;
+        }
+
+        // Enforce receiver-side authorization on all mutating whiteboard events,
+        // refreshing authoritative permissions once before rejecting to avoid startup races
         if (ev.type === 'stroke') {
-          if (!this.isUserAllowedToDraw(ev.stroke.senderId)) return;
+          if (!this.isUserAllowedToDraw(ev.stroke.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.stroke.senderId)) return;
+          }
           if (this.seenStrokeIds.has(ev.stroke.id)) return;
           this.markStrokeSeen(ev.stroke.id);
+        } else if (ev.type === 'stroke-update') {
+          if (!this.isUserAllowedToDraw(ev.stroke.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.stroke.senderId)) return;
+          }
         } else if (ev.type === 'object-upsert') {
-          if (!this.isUserAllowedToDraw(ev.object.senderId)) return;
-        } else if (ev.type === 'object-delete' || ev.type === 'clear' || ev.type === 'undo' || ev.type === 'redo') {
-          if (!this.isUserAllowedToDraw(ev.senderId)) return;
+          if (!this.isUserAllowedToDraw(ev.object.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.object.senderId)) return;
+          }
+        } else if (
+          ev.type === 'object-delete' ||
+          ev.type === 'stroke-delete' ||
+          ev.type === 'clear' ||
+          ev.type === 'undo' ||
+          ev.type === 'redo'
+        ) {
+          if (!this.isUserAllowedToDraw(ev.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.senderId)) return;
+          }
+          if (ev.type === 'clear') {
+            this.seenStrokeIds.clear();
+          }
+        } else if (ev.type === 'viewport' || ev.type === 'material') {
+          if (!ev.senderId) return;
+          if (!this.verifiedHostIds.has(ev.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.verifiedHostIds.has(ev.senderId)) return;
+          }
+        } else if (ev.type === 'laser') {
+          if (!this.isUserAllowedToDraw(ev.senderId)) {
+            await this.refreshPermissions();
+            if (this.isDestroyed || !this.isUserAllowedToDraw(ev.senderId)) return;
+          }
         }
 
         this.callbacks.onWhiteboardSync(ev);
@@ -613,17 +794,40 @@ export class LiveRoomController {
             });
           } else if (payload.eventType === 'UPDATE' && payload.new) {
             const row = payload.new;
+            if (row.sender_id === this.localUser.userId) return;
             if (row.is_undone) {
               this.callbacks.onWhiteboardSync({
                 type: 'undo',
                 strokeId: row.id,
                 senderId: row.sender_id
               });
-            } else {
+            } else if (payload.old?.is_undone === true) {
+              this.markStrokeSeen(row.id);
               this.callbacks.onWhiteboardSync({
                 type: 'redo',
                 strokeId: row.id,
-                senderId: row.sender_id
+                senderId: row.sender_id,
+                stroke: {
+                  id: row.id,
+                  mode: row.mode === 'erase' ? 'erase' : 'draw',
+                  color: row.color || '#0F172A',
+                  width: Number(row.width || 3),
+                  points: Array.isArray(row.points) ? row.points : [],
+                  senderId: row.sender_id
+                }
+              });
+            } else {
+              this.markStrokeSeen(row.id);
+              this.callbacks.onWhiteboardSync({
+                type: 'stroke-update',
+                stroke: {
+                  id: row.id,
+                  mode: row.mode === 'erase' ? 'erase' : 'draw',
+                  color: row.color || '#0F172A',
+                  width: Number(row.width || 3),
+                  points: Array.isArray(row.points) ? row.points : [],
+                  senderId: row.sender_id
+                }
               });
             }
           } else if (payload.eventType === 'DELETE') {
@@ -643,15 +847,18 @@ export class LiveRoomController {
           if (this.isDestroyed) return;
           if ((payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') && payload.new) {
             const row = payload.new;
+            if (row.sender_id === this.localUser.userId) return;
             const signedUrl = row.storage_path ? await getWhiteboardMediaSignedUrl(row.storage_path) : null;
+            if (this.isDestroyed) return;
+            const { kind, textContent } = decodeWhiteboardObjectKindAndText(row.kind, row.text_content);
             this.callbacks.onWhiteboardSync({
               type: 'object-upsert',
               object: {
                 id: row.id,
-                kind: row.kind === 'text' ? 'text' : 'image',
+                kind,
                 storagePath: row.storage_path || null,
                 signedUrl,
-                textContent: row.text_content || '',
+                textContent,
                 color: row.color || '#0F172A',
                 fontSize: Number(row.font_size || 22),
                 x: Number(row.x || 0),
@@ -672,14 +879,20 @@ export class LiveRoomController {
           }
         }
       )
-      .on('broadcast', { event: 'active-mode' }, ({ payload }) => {
-        if (this.isDestroyed || !payload?.mode) return;
-        if (!payload.senderId || !this.verifiedHostIds.has(payload.senderId)) return;
+      .on('broadcast', { event: 'active-mode' }, async ({ payload }) => {
+        if (this.isDestroyed || !payload?.mode || !payload.senderId) return;
+        if (!this.verifiedHostIds.has(payload.senderId)) {
+          await this.refreshPermissions();
+          if (this.isDestroyed || !this.verifiedHostIds.has(payload.senderId)) return;
+        }
         this.callbacks.onActiveModeChanged(payload.mode);
       })
-      .on('broadcast', { event: 'host-command' }, ({ payload }) => {
-        if (this.isDestroyed || !payload) return;
-        if (!payload.senderId || !this.verifiedHostIds.has(payload.senderId)) return;
+      .on('broadcast', { event: 'host-command' }, async ({ payload }) => {
+        if (this.isDestroyed || !payload || !payload.senderId) return;
+        if (!this.verifiedHostIds.has(payload.senderId)) {
+          await this.refreshPermissions();
+          if (this.isDestroyed || !this.verifiedHostIds.has(payload.senderId)) return;
+        }
         this.callbacks.onHostCommand(payload);
       })
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
@@ -690,25 +903,51 @@ export class LiveRoomController {
     channel.subscribe(async (status) => {
       if (this.isDestroyed) return;
       if (status === 'SUBSCRIBED') {
+        const isReconnect = this.hasConnectedOnce || this.needsReconnectResync;
+        this.hasConnectedOnce = true;
+        this.needsReconnectResync = false;
         this.callbacks.onConnectionStateChanged('connected');
         try {
           await channel.track(this.localUser);
         } catch (err) {
           console.warn('Presence re-track warning:', err);
         }
+        if (isReconnect && !this.isDestroyed) {
+          this.loadInitialWhiteboardState().catch(() => {});
+          this.loadExistingMessages().catch(() => {});
+          this.loadActiveMode().catch(() => {});
+        }
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        this.needsReconnectResync = true;
         this.callbacks.onConnectionStateChanged('reconnecting');
       } else if (status === 'CLOSED') {
         this.callbacks.onConnectionStateChanged('disconnected');
       }
     });
+
+    // 3. Once room & participant registration finishes, hydrate persisted state + active mode
+    await ensureRoomPromise;
+    if (!this.isDestroyed) {
+      await Promise.all([
+        this.loadInitialWhiteboardState().catch(() => {}),
+        this.loadExistingMessages().catch(() => {}),
+        this.loadActiveMode().catch(() => {})
+      ]);
+    }
+  }
+
+  private isOffererForPeer(peerId: string): boolean {
+    return this.localUser.userId.localeCompare(peerId) < 0;
   }
 
   private shouldConnectToPeer(peerId: string, peerRole?: string): boolean {
     if (!peerId || peerId === this.localUser.userId) return false;
     if (this.localUser.role === 'host') return true;
-    const role = peerRole ?? this.participantsMap.get(peerId)?.role;
+    if (this.localUser.isSharingScreen) return true;
+    const participant = this.participantsMap.get(peerId);
+    const role = peerRole ?? participant?.role;
     if (role === 'host') return true;
+    if (participant?.isSharingScreen) return true;
     // Small group (<= 6): allow student-to-student mesh; large class (> 6): host-centric star topology
     return this.participantsMap.size <= 6;
   }
@@ -812,9 +1051,7 @@ export class LiveRoomController {
     }
 
     this.iceRestartCounts.set(peerId, attempts + 1);
-    const isOfferer =
-      this.peerOffererFlags.get(peerId) ??
-      (this.localUser.role === 'host' || this.localUser.userId.localeCompare(peerId) < 0);
+    const isOfferer = this.peerOffererFlags.get(peerId) ?? this.isOffererForPeer(peerId);
 
     try {
       if (typeof pc.restartIce === 'function') {
@@ -836,7 +1073,12 @@ export class LiveRoomController {
     pc: RTCPeerConnection,
     options?: RTCOfferOptions
   ): Promise<void> {
-    if (this.isDestroyed || pc.connectionState === 'closed') return;
+    if (this.isDestroyed || pc.connectionState === 'closed' || this.peers.get(peerId) !== pc) return;
+    if (pc.signalingState !== 'stable') {
+      this.pendingRenegotiations.add(peerId);
+      return;
+    }
+    this.pendingRenegotiations.delete(peerId);
     try {
       const offer = await pc.createOffer(
         options ?? {
@@ -844,7 +1086,7 @@ export class LiveRoomController {
           offerToReceiveVideo: true
         }
       );
-      if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
+      if (this.isDestroyed || this.peers.get(peerId) !== pc || pc.signalingState !== 'stable') return;
       await pc.setLocalDescription(offer);
       if (this.channel && pc.localDescription) {
         this.channel.send({
@@ -866,7 +1108,7 @@ export class LiveRoomController {
   private async loadExistingMessages(): Promise<void> {
     const { data, error } = await supabase
       .from('room_messages')
-      .select('*')
+      .select('id, room_id, sender_id, sender_name, sender_role, content, kind, created_at')
       .eq('room_id', this.roomId)
       .order('created_at', { ascending: true })
       .limit(100);
@@ -934,10 +1176,10 @@ export class LiveRoomController {
         remoteStream = event.streams[0] || new MediaStream();
         this.remoteStreams.set(peerId, remoteStream);
       }
-      if (!event.streams[0]) {
+      if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
         remoteStream.addTrack(event.track);
       }
-      this.callbacks.onRemoteStreamChanged(peerId, remoteStream);
+      this.callbacks.onRemoteStreamChanged(peerId, new MediaStream(remoteStream.getTracks()));
     };
 
     const handleConnectionState = () => {
@@ -984,6 +1226,13 @@ export class LiveRoomController {
 
     pc.onconnectionstatechange = handleConnectionState;
     pc.oniceconnectionstatechange = handleConnectionState;
+    pc.onsignalingstatechange = () => {
+      if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
+      if (pc.signalingState === 'stable' && this.pendingRenegotiations.has(peerId)) {
+        this.pendingRenegotiations.delete(peerId);
+        this.sendOfferToPeer(peerId, pc).catch(() => {});
+      }
+    };
 
     if (isOfferer) {
       this.sendOfferToPeer(peerId, pc).catch(() => {});
@@ -1011,7 +1260,7 @@ export class LiveRoomController {
 
       if (signalType === 'offer' && sdp) {
         if (pc.signalingState !== 'stable') {
-          const isPolite = this.localUser.userId.localeCompare(fromPeerId) > 0;
+          const isPolite = !this.isOffererForPeer(fromPeerId);
           if (!isPolite) return;
           await pc.setLocalDescription({ type: 'rollback' });
         }
@@ -1062,6 +1311,90 @@ export class LiveRoomController {
     }
   }
 
+  private async attachOrReplaceTrack(
+    pc: RTCPeerConnection,
+    kind: 'audio' | 'video',
+    trackToSend: MediaStreamTrack | null
+  ): Promise<boolean> {
+    if (this.isDestroyed || pc.connectionState === 'closed') return false;
+
+    const transceivers = typeof pc.getTransceivers === 'function' ? pc.getTransceivers() : [];
+    const activeSender =
+      pc.getSenders().find((s) => s.track?.kind === kind) ||
+      transceivers.find(
+        (t) =>
+          t.receiver.track?.kind === kind &&
+          (t.direction === 'sendrecv' || t.direction === 'sendonly')
+      )?.sender;
+
+    if (activeSender) {
+      try {
+        await activeSender.replaceTrack(trackToSend);
+      } catch (err) {
+        console.warn(`replaceTrack (${kind}) warning:`, err);
+      }
+      return false;
+    }
+
+    if (!trackToSend) return false;
+
+    // Reuse an existing recvonly/inactive transceiver (e.g., created before local media was acquired)
+    const dormantTransceiver = transceivers.find(
+      (t) => t.receiver.track?.kind === kind && !t.sender.track
+    );
+    if (dormantTransceiver) {
+      try {
+        dormantTransceiver.direction = 'sendrecv';
+        await dormantTransceiver.sender.replaceTrack(trackToSend);
+        return true;
+      } catch (err) {
+        console.warn(`transceiver upgrade (${kind}) warning:`, err);
+      }
+    }
+
+    try {
+      const streamForTrack = this.localStream || new MediaStream([trackToSend]);
+      pc.addTrack(trackToSend, streamForTrack);
+      return true;
+    } catch (err) {
+      console.warn(`addTrack (${kind}) warning:`, err);
+      return false;
+    }
+  }
+
+  public async setLocalStream(stream: MediaStream | null): Promise<void> {
+    this.localStream = stream;
+    if (this.isDestroyed) return;
+
+    const audioTrack = stream?.getAudioTracks()[0] || null;
+    const videoTrack = this.customVideoTrack || stream?.getVideoTracks()[0] || null;
+
+    await Promise.all(
+      Array.from(this.peers.entries()).map(async ([peerId, pc]) => {
+        const audioNeedsOffer = await this.attachOrReplaceTrack(pc, 'audio', audioTrack);
+        const videoNeedsOffer = await this.attachOrReplaceTrack(pc, 'video', videoTrack);
+        if (audioNeedsOffer || videoNeedsOffer) {
+          await this.sendOfferToPeer(peerId, pc);
+        }
+        if (videoTrack) {
+          await this.applyAdaptiveVideoParameters(pc, this.isCustomVideoScreenShare);
+        }
+      })
+    );
+  }
+
+  public async replaceOutgoingAudioTrack(newAudioTrack: MediaStreamTrack | null): Promise<void> {
+    if (this.isDestroyed) return;
+    await Promise.all(
+      Array.from(this.peers.entries()).map(async ([peerId, pc]) => {
+        const needsOffer = await this.attachOrReplaceTrack(pc, 'audio', newAudioTrack);
+        if (needsOffer) {
+          await this.sendOfferToPeer(peerId, pc);
+        }
+      })
+    );
+  }
+
   public async replaceOutgoingVideoTrack(
     newVideoTrack: MediaStreamTrack | null,
     isScreenShare = false
@@ -1071,37 +1404,17 @@ export class LiveRoomController {
     this.isCustomVideoScreenShare = effectiveIsScreenShare;
     const trackToSend = newVideoTrack || (this.localStream ? this.localStream.getVideoTracks()[0] || null : null);
 
-    for (const [peerId, pc] of this.peers.entries()) {
-      const sender =
-        pc.getSenders().find((s) => s.track?.kind === 'video') ||
-        pc
-          .getTransceivers()
-          .find(
-            (t) =>
-              t.receiver.track?.kind === 'video' &&
-              (t.direction === 'sendrecv' || t.direction === 'sendonly')
-          )?.sender;
-
-      if (sender) {
-        try {
-          await sender.replaceTrack(trackToSend);
-          if (trackToSend) {
-            await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
-          }
-        } catch (err) {
-          console.warn('replaceTrack warning:', err);
-        }
-      } else if (trackToSend) {
-        try {
-          const streamForTrack = this.localStream || new MediaStream([trackToSend]);
-          pc.addTrack(trackToSend, streamForTrack);
+    await Promise.all(
+      Array.from(this.peers.entries()).map(async ([peerId, pc]) => {
+        const needsOffer = await this.attachOrReplaceTrack(pc, 'video', trackToSend);
+        if (needsOffer) {
           await this.sendOfferToPeer(peerId, pc);
-          await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
-        } catch (err) {
-          console.warn('addTrack renegotiation warning:', err);
         }
-      }
-    }
+        if (trackToSend) {
+          await this.applyAdaptiveVideoParameters(pc, effectiveIsScreenShare);
+        }
+      })
+    );
   }
 
   public async updateLocalState(patch: Partial<Pick<RoomParticipantState, 'isMuted' | 'isCameraOff' | 'isHandRaised' | 'isSharingScreen'>>): Promise<void> {
@@ -1172,14 +1485,12 @@ export class LiveRoomController {
 
   public isUserAllowedToDraw(userId: string): boolean {
     if (!userId) return false;
-    if (this.allowedDrawers.has(userId)) return true;
-    const p = this.participantsMap.get(userId);
-    return p?.role === 'host' || Boolean(p?.canDraw);
+    return this.allowedDrawers.has(userId) || this.verifiedHostIds.has(userId);
   }
 
   private applyDrawPermissionLocal(targetUserId: string, canDraw: boolean): void {
     const existing = this.participantsMap.get(targetUserId);
-    const effective = existing?.role === 'host' ? true : Boolean(canDraw);
+    const effective = this.verifiedHostIds.has(targetUserId) ? true : Boolean(canDraw);
 
     if (effective) {
       this.allowedDrawers.add(targetUserId);
@@ -1203,38 +1514,82 @@ export class LiveRoomController {
     this.callbacks.onDrawingPermissionsChanged?.(Array.from(this.allowedDrawers));
   }
 
-  private async loadInitialWhiteboardState(): Promise<void> {
-    // 1. Hydrate server-side drawing permissions from public.room_participants
-    const { data: partRows } = await supabase
-      .from('room_participants')
-      .select('user_id, role, can_draw')
-      .eq('room_id', this.roomId);
-
-    if (partRows && !this.isDestroyed) {
-      for (const row of partRows) {
-        if (row.role === 'host') {
-          this.verifiedHostIds.add(row.user_id);
-        }
-        const allowed = row.role === 'host' || Boolean(row.can_draw);
-        if (allowed) {
-          this.allowedDrawers.add(row.user_id);
-        } else {
-          this.allowedDrawers.delete(row.user_id);
-        }
-        const existing = this.participantsMap.get(row.user_id);
-        if (existing) {
-          this.participantsMap.set(row.user_id, { ...existing, canDraw: allowed });
-        }
-        if (row.user_id === this.localUser.userId) {
-          this.localUser = { ...this.localUser, canDraw: allowed };
-        }
+  private schedulePermissionsRefresh(delayMs = 250): void {
+    if (this.isDestroyed) return;
+    if (this.permissionsRefreshTimer) {
+      clearTimeout(this.permissionsRefreshTimer);
+    }
+    this.permissionsRefreshTimer = setTimeout(() => {
+      this.permissionsRefreshTimer = null;
+      if (!this.isDestroyed) {
+        void this.refreshPermissions();
       }
-      this.emitParticipants();
-      this.emitDrawingPermissions();
+    }, delayMs);
+  }
+
+  private async refreshPermissions(): Promise<void> {
+    if (this.isDestroyed) return;
+    if (this.permissionsLoadedPromise) {
+      return this.permissionsLoadedPromise;
     }
 
-    // 2. Hydrate persisted non-undone strokes & objects from Supabase
+    const run = (async () => {
+      try {
+        const { data: partRows } = await supabase
+          .from('room_participants')
+          .select('user_id, role, can_draw')
+          .eq('room_id', this.roomId);
+
+        if (partRows && !this.isDestroyed) {
+          for (const row of partRows) {
+            if (row.role === 'host') {
+              this.verifiedHostIds.add(row.user_id);
+            }
+            const allowed = row.role === 'host' || Boolean(row.can_draw);
+            if (allowed) {
+              this.allowedDrawers.add(row.user_id);
+            } else {
+              this.allowedDrawers.delete(row.user_id);
+            }
+            const existing = this.participantsMap.get(row.user_id);
+            if (existing) {
+              this.participantsMap.set(row.user_id, { ...existing, canDraw: allowed });
+            }
+            if (row.user_id === this.localUser.userId) {
+              this.localUser = { ...this.localUser, canDraw: allowed };
+            }
+          }
+          this.emitParticipants();
+          this.emitDrawingPermissions();
+        }
+      } catch (_) {
+        // Keep existing authoritative state on transient DB errors
+      } finally {
+        this.permissionsLoadedPromise = null;
+      }
+    })();
+
+    this.permissionsLoadedPromise = run;
+    return run;
+  }
+
+  private async loadActiveMode(): Promise<void> {
+    const { data, error } = await supabase
+      .from('rooms')
+      .select('active_mode')
+      .eq('id', this.roomId)
+      .maybeSingle();
+
+    if (error || !data || this.isDestroyed) return;
+    if (data.active_mode === 'whiteboard' || data.active_mode === 'screenshare') {
+      this.callbacks.onActiveModeChanged(data.active_mode);
+    }
+  }
+
+  private async loadInitialWhiteboardState(): Promise<void> {
+    // Hydrate drawing permissions, strokes, and objects in parallel (no sequential waterfall)
     await Promise.all([
+      this.refreshPermissions(),
       this.loadExistingWhiteboardStrokes(),
       this.loadExistingWhiteboardObjects()
     ]);
@@ -1250,13 +1605,21 @@ export class LiveRoomController {
       .limit(200);
 
     if (error || !rows || this.isDestroyed) return;
-    const objects: WhiteboardObjectPayload[] = await Promise.all(
-      rows.map(async (row: any) => ({
+
+    const storagePaths = rows
+      .map((row: any) => row.storage_path)
+      .filter((p: unknown): p is string => typeof p === 'string' && p.length > 0);
+    const signedUrlMap = await getWhiteboardMediaSignedUrlsBatch(storagePaths);
+    if (this.isDestroyed) return;
+
+    const objects: WhiteboardObjectPayload[] = rows.map((row: any) => {
+      const { kind, textContent } = decodeWhiteboardObjectKindAndText(row.kind, row.text_content);
+      return {
         id: row.id,
-        kind: (row.kind === 'text' ? 'text' : 'image') as 'image' | 'text',
+        kind,
         storagePath: row.storage_path || null,
-        signedUrl: row.storage_path ? await getWhiteboardMediaSignedUrl(row.storage_path) : null,
-        textContent: row.text_content || '',
+        signedUrl: row.storage_path ? signedUrlMap.get(row.storage_path) ?? null : null,
+        textContent,
         color: row.color || '#0F172A',
         fontSize: Number(row.font_size || 22),
         x: Number(row.x || 0),
@@ -1266,8 +1629,8 @@ export class LiveRoomController {
         rotation: Number(row.rotation || 0),
         zIndex: Number(row.z_index || 1),
         senderId: row.sender_id
-      }))
-    );
+      };
+    });
     this.callbacks.onWhiteboardSync({ type: 'sync-objects', objects });
   }
 
@@ -1329,9 +1692,21 @@ export class LiveRoomController {
   }
 
   public async broadcastWhiteboardEvent(event: WhiteboardSyncEvent): Promise<boolean> {
+    if (event.type === 'viewport' || event.type === 'material') {
+      if (this.localUser.role !== 'host') {
+        return false;
+      }
+    } else if (event.type === 'laser') {
+      if (!this.isUserAllowedToDraw(this.localUser.userId)) {
+        return false;
+      }
+    }
+
     // Reject unauthorized mutating whiteboard actions before persisting or broadcasting
     if (
       event.type === 'stroke' ||
+      event.type === 'stroke-update' ||
+      event.type === 'stroke-delete' ||
       event.type === 'clear' ||
       event.type === 'undo' ||
       event.type === 'redo' ||
@@ -1358,28 +1733,63 @@ export class LiveRoomController {
           console.warn('Whiteboard stroke rejected by server RLS:', error.message);
           return false;
         }
+      } else if (event.type === 'stroke-update' && !event.ephemeral) {
+        const { error } = await supabase
+          .from('whiteboard_strokes')
+          .update({
+            points: event.stroke.points,
+            color: event.stroke.color,
+            width: event.stroke.width
+          })
+          .eq('id', event.stroke.id)
+          .eq('room_id', this.roomId);
+        if (error) {
+          console.warn('Whiteboard stroke update rejected by server RLS:', error.message);
+          return false;
+        }
+      } else if (event.type === 'stroke-delete') {
+        const { error } = await supabase
+          .from('whiteboard_strokes')
+          .delete()
+          .eq('id', event.strokeId)
+          .eq('room_id', this.roomId);
+        if (error) {
+          console.warn('Whiteboard stroke delete rejected by server RLS:', error.message);
+          return false;
+        }
       } else if (event.type === 'object-upsert' && !event.ephemeral) {
         const obj = event.object;
-        const { error } = await supabase.from('whiteboard_objects').upsert(
-          {
-            id: obj.id,
-            room_id: this.roomId,
-            sender_id: this.localUser.userId,
-            kind: obj.kind,
-            storage_path: obj.storagePath || null,
-            text_content: obj.textContent || null,
-            color: obj.color || '#0F172A',
-            font_size: obj.fontSize || 22,
-            x: obj.x,
-            y: obj.y,
-            width: obj.width,
-            height: obj.height,
-            rotation: obj.rotation || 0,
-            z_index: obj.zIndex || 1,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'id' }
-        );
+        const baseRow = {
+          id: obj.id,
+          room_id: this.roomId,
+          sender_id: this.localUser.userId,
+          kind: obj.kind,
+          storage_path: obj.storagePath || null,
+          text_content: obj.textContent || null,
+          color: obj.color || '#0F172A',
+          font_size: obj.fontSize || 22,
+          x: obj.x,
+          y: obj.y,
+          width: obj.width,
+          height: obj.height,
+          rotation: obj.rotation || 0,
+          z_index: obj.zIndex || 1,
+          updated_at: new Date().toISOString()
+        };
+        let { error } = await supabase
+          .from('whiteboard_objects')
+          .upsert(baseRow, { onConflict: 'id' });
+        if (error && obj.kind === 'sticky' && isStickyKindCheckError(error)) {
+          const fallback = await supabase.from('whiteboard_objects').upsert(
+            {
+              ...baseRow,
+              kind: 'text',
+              text_content: `${STICKY_NOTE_PREFIX}${obj.textContent || ''}`
+            },
+            { onConflict: 'id' }
+          );
+          error = fallback.error;
+        }
         if (error) {
           console.warn('Whiteboard object upsert rejected by server RLS:', error.message);
           return false;
@@ -1466,25 +1876,29 @@ export class LiveRoomController {
   public async endRoomForAll(): Promise<void> {
     if (this.localUser.role === 'host') {
       this.verifiedHostIds.add(this.localUser.userId);
+      const tasks: Promise<unknown>[] = [
+        Promise.resolve(
+          supabase
+            .from('rooms')
+            .update({
+              status: 'ended',
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', this.roomId)
+        )
+      ];
       if (this.channel) {
-        try {
-          await this.channel.send({
-            type: 'broadcast',
-            event: 'host-command',
-            payload: { type: 'end-room', senderId: this.localUser.userId }
-          });
-        } catch (_) {}
+        tasks.push(
+          Promise.resolve(
+            this.channel.send({
+              type: 'broadcast',
+              event: 'host-command',
+              payload: { type: 'end-room', senderId: this.localUser.userId }
+            })
+          )
+        );
       }
-
-      try {
-        await supabase
-          .from('rooms')
-          .update({
-            status: 'ended',
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', this.roomId);
-      } catch (_) {}
+      await Promise.allSettled(tasks);
 
       // Wait 220ms so the Realtime WebSocket frame flushes reliably to all connected students
       await new Promise((resolve) => setTimeout(resolve, 220));
@@ -1521,6 +1935,7 @@ export class LiveRoomController {
     this.pendingCandidates.delete(peerId);
     this.iceRestartCounts.delete(peerId);
     this.peerOffererFlags.delete(peerId);
+    this.pendingRenegotiations.delete(peerId);
     this.callbacks.onRemoteStreamChanged(peerId, null);
   }
 
@@ -1535,6 +1950,13 @@ export class LiveRoomController {
 
   public async disconnect(): Promise<void> {
     this.isDestroyed = true;
+    if (this.permissionsRefreshTimer) {
+      clearTimeout(this.permissionsRefreshTimer);
+      this.permissionsRefreshTimer = null;
+    }
+    this.permissionsLoadedPromise = null;
+    this.hasConnectedOnce = false;
+    this.needsReconnectResync = false;
     for (const timer of this.iceRestartTimers.values()) {
       clearTimeout(timer);
     }
@@ -1549,6 +1971,7 @@ export class LiveRoomController {
     this.pendingCandidates.clear();
     this.iceRestartCounts.clear();
     this.peerOffererFlags.clear();
+    this.pendingRenegotiations.clear();
     this.participantsMap.clear();
     this.allowedDrawers.clear();
     this.verifiedHostIds.clear();
