@@ -18,6 +18,69 @@ interface AuthScreenProps {
   initialMode?: 'login' | 'register' | 'forgot';
 }
 
+function AuthBrandPanel({ language, onChangeLanguage }: { language: 'en' | 'ar' | 'fr'; onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void }) {
+  const t = makeT(language);
+  const points = [
+    t('Verified Algerian tutors, one clear price', 'أساتذة جزائريون موثّقون، سعر واحد واضح', 'Tuteurs algériens vérifiés, un prix clair'),
+    t('Book in minutes, learn on your schedule', 'احجز في دقائق، وتعلّم حسب جدولك', 'Réservez en minutes, apprenez à votre rythme'),
+    t('Credits you can track, no surprises', 'رصيد يمكنك تتبّعه، دون مفاجآت', 'Des crédits lisibles, sans surprise'),
+  ];
+  return (
+    <aside className="hidden lg:flex relative min-w-0 flex-col justify-between overflow-hidden bg-[#091747] px-10 py-10 text-white">
+      <div className="pointer-events-none absolute -top-24 -end-24 h-72 w-72 rounded-full bg-[#2563EB]/35 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 -start-16 h-64 w-64 rounded-full bg-[#F59E0B]/18 blur-3xl" />
+      <div className="relative">
+        <img src="/brand/teach-me-horizontal-reversed.svg" alt="Teach Me" className="h-9 w-auto select-none" />
+        <p className="mt-10 inline-flex items-center rounded-full border border-white/15 bg-white/8 px-3 py-1 text-xs font-bold tracking-[0.14em] uppercase text-[#BFD3FF]">
+          {t('Learn with confidence', 'تعلّم بثقة', 'Apprendre en confiance')}
+        </p>
+        <h2 className="mt-5 max-w-[420px] text-[34px] font-extrabold leading-[1.18] tracking-[-0.01em]">
+          {t('A real tutor. A clear plan. Real progress.', 'أستاذ حقيقي. خطة واضحة. تقدّم حقيقي.', 'Un vrai prof. Un plan clair. De vrais progrès.')}
+        </h2>
+        <p className="mt-4 max-w-[420px] text-[15px] leading-7 text-white/72">
+          {t('Teach Me connects Algerian students with verified tutors for live one-to-one sessions.', 'يربط علمني الطلاب الجزائريين بأساتذة موثّقين لحصص مباشرة فردية.', 'Teach Me connecte les élèves algériens à des tuteurs vérifiés pour des cours individuels en direct.')}
+        </p>
+        <ul className="mt-8 space-y-3.5">
+          {points.map((point) => (
+            <li key={point} className="flex items-start gap-3 text-[14px] leading-6 text-white/88">
+              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+              </span>
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="relative flex items-end justify-between gap-6">
+        <p className="text-[12.5px] font-medium text-white/55">
+          {t('Arabic, French and English · Secure credits · Support from Algeria', 'العربية والفرنسية والإنجليزية · رصيد آمن · دعم من الجزائر', "Arabe, français et anglais · Crédits sécurisés · Support depuis l'Algérie")}
+        </p>
+        <div dir="ltr" className="inline-flex rounded-full border border-white/15 bg-white/8 p-1 backdrop-blur-sm">
+          {(['ar','en','fr'] as const).map((l) => (
+            <button key={l} type="button" onClick={() => onChangeLanguage(l)} aria-label={l === 'ar' ? 'العربية' : l === 'en' ? 'English' : 'Français'} aria-pressed={language === l}
+              className={`h-8 min-w-[40px] rounded-full px-2.5 text-[11px] font-bold transition-colors duration-150 ${language===l ? 'bg-white text-[#091747]' : 'text-white/75 hover:text-white'}`}>
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function AuthFrame({ language, onChangeLanguage, children }: { language: 'en' | 'ar' | 'fr'; onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void; children: React.ReactNode }) {
+  return (
+    <div className="min-h-dvh w-full bg-[#F5F8FF] flex flex-col items-center justify-center lg:p-8">
+      <div className="tm-auth-card relative w-full min-h-dvh bg-[#F5F8FF] flex flex-col overflow-hidden lg:min-h-0 lg:max-w-[1120px] lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:rounded-[32px] lg:border lg:border-slate-200/80 lg:shadow-[0_24px_70px_rgba(9,23,71,0.12)]">
+        <AuthBrandPanel language={language} onChangeLanguage={onChangeLanguage} />
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F5F8FF] lg:bg-white">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AuthScreen({ onAuth, language, onChangeLanguage, initialBanner, initialMode }: AuthScreenProps) {
   const [mode, setMode] = useState<AuthMode>(() => (initialBanner?.message ? 'login' : initialMode ?? 'welcome'));
   const [role, setRole] = useState<Role>('student');
@@ -559,11 +622,17 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
 
   if (mode === 'welcome') {
     return (
-      <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
-        <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1]" />
+      <AuthFrame language={language} onChangeLanguage={handleLanguageChange}>
+      <div className="relative flex min-h-[100dvh] lg:min-h-full w-full tm-auth-shell flex-col overflow-hidden bg-[#F3F7FF] lg:bg-transparent">
+        {/* Phones keep the blue hero + glass sheet. Desktops drop it so the
+            screen reads as one card: a calm light panel beside the navy brand
+            panel, instead of a phone screenshot pasted next to a poster. */}
+        <div className="tm-auth-welcome-wave absolute inset-x-0 top-0 h-[56%] z-[1] lg:hidden" />
+        <div className="pointer-events-none absolute -top-28 -end-28 z-[0] hidden h-80 w-80 rounded-full bg-[#2563EB]/10 blur-3xl lg:block" />
 
-        {/* Top-Right Compact Animated Language Picker (Synced with Phone Safe Area, Physical Far-Right) */}
-        <div dir="ltr" className="relative z-[20] pt-[max(1rem,env(safe-area-inset-top))] px-5 flex justify-end">
+        {/* Top-Right Compact Animated Language Picker (phones/tablets only — on
+            desktop the brand panel carries the language switcher). */}
+        <div dir="ltr" className="relative z-[20] pt-[max(1rem,env(safe-area-inset-top))] px-5 flex justify-end lg:hidden">
           <div ref={langPickerRef} className="relative">
             <button
               type="button"
@@ -627,8 +696,13 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           </div>
         </div>
 
-        {/* Official Stacked White Logo on Teach Blue */}
-        <div className="relative z-[2] flex-1 flex items-center justify-center px-8 pb-6">
+        {/* Desktop header: the wordmark anchors the panel on its own. */}
+        <div className="relative z-[2] hidden items-center px-10 pt-8 lg:flex">
+          <img src="/brand/teach-me-horizontal.svg" alt="Teach Me" className="h-8 w-auto select-none" />
+        </div>
+
+        {/* Phone hero logo on the blue wave */}
+        <div className="relative z-[2] flex flex-1 items-center justify-center px-8 pb-6 lg:hidden">
           <img
             src="/brand/teach-me-stacked-reversed.svg"
             alt="Teach Me"
@@ -637,47 +711,59 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         </div>
 
         {/* Elevated Frosted Glassmorphism Welcome Sheet */}
-        <div className="tm-auth-glass-sheet relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] flex flex-col">
-          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
-          <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#091747] text-center mb-7">
-            {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
-          </h1>
-          <button
-            type="button"
-            onClick={() => switchMode('register')}
-            className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
-          >
-            {t('Get Started', 'ابدأ الآن', 'Commencer')}
-          </button>
-          <div className="mt-5 text-center text-[15px] font-medium text-slate-600">
-            {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
+        <div className="tm-auth-glass-sheet relative z-[3] -mt-8 flex flex-col rounded-t-[36px] px-7 pt-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] lg:mt-0 lg:flex-1 lg:justify-center lg:px-10 lg:pb-0 lg:pt-0">
+          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6 lg:hidden" />
+          <div className="lg:w-full">
+            <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#091747] text-center mb-7 lg:mb-3 lg:text-start lg:text-[34px] lg:leading-[1.16] lg:tracking-[-0.01em]">
+              {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
+            </h1>
+            <p className="hidden lg:mb-8 lg:block text-[15px] leading-7 text-slate-600">
+              {t(
+                'Create a free account and book your first live session with a verified Algerian tutor.',
+                'أنشئ حسابًا مجانيًا واحجز حصتك المباشرة الأولى مع أستاذ جزائري موثّق.',
+                'Créez un compte gratuit et réservez votre premier cours en direct avec un tuteur algérien vérifié.',
+              )}
+            </p>
             <button
               type="button"
-              onClick={() => switchMode('login')}
-              className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
+              onClick={() => switchMode('register')}
+              className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
             >
-              {t('Sign In', 'تسجيل الدخول', 'Connexion')}
+              {t('Get Started', 'ابدأ الآن', 'Commencer')}
             </button>
+            <div className="mt-5 text-center text-[15px] font-medium text-slate-600 lg:mt-6 lg:text-start">
+              {t('Have an account?', 'لديك حساب؟', 'Déjà un compte ?')}{' '}
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
+              >
+                {t('Sign In', 'تسجيل الدخول', 'Connexion')}
+              </button>
+            </div>
           </div>
         </div>
       </div>
+      </AuthFrame>
     );
   }
 
   return (
-    <div className="min-h-[100dvh] w-full tm-auth-shell bg-[#F3F7FF] relative overflow-hidden flex flex-col">
-        {/* Soft Blue Top Curve + Glowing Orb behind Glass Sheet (Zero Purple) */}
-        <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none" />
-        <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none" />
+    <AuthFrame language={language} onChangeLanguage={handleLanguageChange}>
+    <div className="relative flex min-h-[100dvh] lg:min-h-full w-full tm-auth-shell flex-col overflow-hidden bg-[#F3F7FF] lg:bg-transparent">
+        {/* Soft Blue Top Curve + Glow — mobile decor only. */}
+        <div className="tm-auth-top-curve absolute -top-16 -start-10 w-[300px] h-[230px] opacity-95 z-[1] pointer-events-none lg:hidden" />
+        <div className="tm-auth-orb absolute top-[128px] left-1/2 -translate-x-1/2 w-[148px] h-[148px] rounded-full z-[1] pointer-events-none lg:hidden" />
+        <div className="pointer-events-none absolute -top-28 -end-28 z-[0] hidden h-80 w-80 rounded-full bg-[#2563EB]/10 blur-3xl lg:block" />
 
         {/* Clean Top Header (Compact Back Button — Swipe-Back Enabled) */}
-        <div className="relative z-[4] pt-[max(1rem,env(safe-area-inset-top))] px-6 h-[152px] flex flex-col justify-between shrink-0">
+        <div className="relative z-[4] pt-[max(1rem,env(safe-area-inset-top))] px-6 h-[152px] flex flex-col justify-between shrink-0 lg:h-auto lg:px-10 lg:pt-6">
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={() => switchMode(mode === 'forgot' ? 'login' : 'welcome', true)}
               aria-label={t('Back', 'رجوع', 'Retour')}
-              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none"
+              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none lg:border-slate-300/70 lg:bg-white lg:text-[#0F172A] lg:shadow-[0_1px_2px_rgba(15,23,42,0.06)] lg:backdrop-blur-none lg:hover:bg-slate-50"
             >
               <svg
                 width="16"
@@ -697,11 +783,11 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           </div>
         </div>
 
-        {/* Elevated Frosted Glassmorphism Form Sheet */}
-        <div className="tm-auth-glass-sheet relative z-[3] flex-1 mt-2 rounded-t-[36px] px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col">
-          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5" />
+        {/* Form area: frosted bottom sheet on phones, plain panel on desktop. */}
+        <div className="tm-auth-glass-sheet tm-quiet-scroll relative z-[3] flex-1 min-h-0 mt-2 rounded-t-[36px] overflow-y-auto [&>*]:shrink-0 px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col lg:mt-0 lg:w-full lg:px-10 lg:pb-8 lg:pt-2 lg:[justify-content:safe_center]">
+          <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5 lg:hidden" />
 
-          <h1 className="text-[28px] font-extrabold leading-tight text-[#0F172A] mb-5 text-start">
+          <h1 className="text-[28px] font-extrabold leading-tight text-[#0F172A] mb-5 lg:mb-4 text-start">
             {mode === 'login'
               ? t('Sign In', 'تسجيل الدخول', 'Connexion')
               : mode === 'register'
@@ -710,7 +796,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           </h1>
 
           {mode !== 'forgot' && (
-            <div className="flex bg-[#F5F8FF]/90 border border-slate-300/60 p-1 rounded-full mb-5 gap-1">
+            <div className="flex bg-[#F5F8FF]/90 border border-slate-300/60 p-1 rounded-full mb-5 lg:mb-4 gap-1">
               <button
                 type="button"
                 onClick={() => setRole('student')}
@@ -734,7 +820,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4 lg:space-y-3">
             {mode === 'register' && (
               <div>
                 <label htmlFor="auth-full-name" className="block text-[15px] font-semibold text-slate-600 mb-2 px-1">
@@ -860,13 +946,20 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </button>
           </form>
 
-          {mode === 'login' && (
-            <div className="mt-4">
+          {mode !== 'forgot' && (
+            <div className="mt-4 lg:mt-3">
+              <div className="flex items-center gap-3">
+                <span aria-hidden="true" className="h-px flex-1 bg-slate-200" />
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  {t('or', 'أو', 'ou')}
+                </span>
+                <span aria-hidden="true" className="h-px flex-1 bg-slate-200" />
+              </div>
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={loading}
-                className="w-full h-[52px] px-4 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 hover:bg-white active:scale-[0.98] text-[#0F172A] text-base font-semibold transition-transform duration-150 flex items-center justify-center gap-2.5 disabled:opacity-60 select-none"
+                className="mt-4 lg:mt-3 w-full h-[52px] px-4 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 hover:bg-white active:scale-[0.98] text-[#0F172A] text-base font-semibold transition-transform duration-150 flex items-center justify-center gap-2.5 disabled:opacity-60 select-none"
               >
                 <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -879,7 +972,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </div>
           )}
 
-          <div className="mt-auto pt-5 text-center text-[15px] font-medium text-slate-600">
+          <div className="mt-auto pt-5 text-center text-[15px] font-medium text-slate-600 lg:mt-1 lg:pt-2 lg:text-start">
             {mode === 'login' ? (
               <>
                 {t('New here?', 'جديد هنا؟', 'Nouveau ici ?')}{' '}
@@ -902,5 +995,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           </div>
         </div>
     </div>
+    </AuthFrame>
   );
 }

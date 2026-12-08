@@ -42,11 +42,16 @@ const ROUTES = arg(
 ).split(',');
 const WIDTHS = arg('widths', '390,768,1280,1440').split(',').map(Number);
 const HEIGHTS = { 390: 844, 768: 1024, 1024: 768, 1280: 800, 1440: 900, 1920: 1080 };
+// Force one viewport height for every width, e.g. `--height 687` to mimic a
+// 1366x768 laptop whose real inner height is ~687px.
+const HEIGHT_OVERRIDE = Number(arg('height', '0')) || 0;
 const PORT = Number(arg('port', '9333'));
 const SETTLE_MS = Number(arg('settle', '1400'));
 const LANG = arg('lang', null);
 const THEME = arg('theme', null);
 const TAB_LIST = ['home', 'dashboard', 'schedule', 'profile', 'packages', 'credits'];
+// Optional fixture size, e.g. `--tutors 3`, to exercise odd/even grid rows.
+const TUTOR_COUNT = Number(arg('tutors', '0')) || 0;
 
 /* ------------------------------------------------------- demo session fixtures */
 
@@ -300,7 +305,9 @@ function fixtureFor(url) {
   if (path.startsWith('/auth/v1/')) return {};
   if (path === '/rest/v1/profiles') return [demoProfile];
   if (path === '/rest/v1/tutors') return [];
-  if (path === '/rest/v1/approved_tutors_public') return demoTutors;
+  if (path === '/rest/v1/approved_tutors_public') {
+    return TUTOR_COUNT > 0 ? demoTutors.slice(0, TUTOR_COUNT) : demoTutors;
+  }
   if (path === '/rest/v1/notifications') return demoNotifications;
   if (path === '/rest/v1/credit_transactions') return demoCreditHistory;
   if (path === '/rest/v1/packages') return [];
@@ -597,6 +604,14 @@ function collectMetrics() {
     const columns = getComputedStyle(card).gridTemplateColumns.split(' ').map((value) => Math.round(parseFloat(value)));
     const panel = card.querySelector('aside');
     const form = card.children[1] ?? null;
+    const sheet = card.querySelector('.tm-auth-glass-sheet');
+    const sheetKids = sheet ? [...sheet.children] : [];
+    const lastKid = sheetKids[sheetKids.length - 1] ?? null;
+    // The Google button is labelled "Continue with Google" in Latin script but
+    // "المتابعة بجوجل" in Arabic; match the four-colour G glyph instead.
+    const google = [...card.querySelectorAll('button')].find(
+      (b) => /google/i.test(b.textContent ?? '') || b.querySelector('path[fill="#4285F4"]'),
+    );
     return {
       card: rect(card),
       columns,
@@ -606,6 +621,16 @@ function collectMetrics() {
       formPanel: rect(form),
       h1: rect(document.querySelector('h1')),
       primaryAction: rect([...document.querySelectorAll('button')].find((b) => b.type === 'submit') ?? null),
+      googleButton: rect(google ?? null),
+      sheet: sheet
+        ? {
+            ...rect(sheet),
+            client: sheet.clientHeight,
+            scroll: sheet.scrollHeight,
+            overflow: Math.max(0, sheet.scrollHeight - sheet.clientHeight),
+            lastChildBottom: lastKid ? Math.round(lastKid.getBoundingClientRect().bottom) : null,
+          }
+        : null,
     };
   })();
 
@@ -627,6 +652,23 @@ function collectMetrics() {
       activeTab: aside?.querySelector('[aria-current="page"]')?.getAttribute('data-tab') ?? null,
       navItems: aside ? aside.querySelectorAll('[data-tab]').length : 0,
       asideHeight: aside ? { client: aside.clientHeight, scroll: aside.scrollHeight } : null,
+      asideNav: (() => {
+        const nav = aside?.querySelector('nav');
+        if (!nav) return null;
+        return {
+          client: nav.clientHeight,
+          scroll: nav.scrollHeight,
+          overflow: Math.max(0, nav.scrollHeight - nav.clientHeight),
+          // scrollbar gutter width: >0 means a bar is reserving space
+          barWidth: nav.offsetWidth - nav.clientWidth,
+          itemCount: nav.querySelectorAll('button').length,
+          lastItemBottom: (() => {
+            const items = nav.querySelectorAll('button');
+            const last = items[items.length - 1];
+            return last ? Math.round(last.getBoundingClientRect().bottom) : null;
+          })(),
+        };
+      })(),
       gutter: aside && main
         ? Math.max(
             Math.round(main.getBoundingClientRect().left - aside.getBoundingClientRect().right),
@@ -656,6 +698,28 @@ function collectMetrics() {
               y: Math.round(r.y),
               h: Math.round(r.height),
               text: (node.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+            };
+          })
+        : [],
+      // Grids are the most common source of layout drift (uneven cards, odd
+      // last rows, RTL column order). Report columns + card boxes directly.
+      grids: main
+        ? [...main.querySelectorAll('.grid')].slice(0, 6).map((grid) => {
+            const style = getComputedStyle(grid);
+            return {
+              cols: style.gridTemplateColumns.split(' ').length,
+              gap: style.gap,
+              rect: rect(grid),
+              cards: [...grid.children].slice(0, 8).map((card) => {
+                const r = card.getBoundingClientRect();
+                return {
+                  x: Math.round(r.x),
+                  y: Math.round(r.y),
+                  w: Math.round(r.width),
+                  h: Math.round(r.height),
+                  text: (card.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 20),
+                };
+              }),
             };
           })
         : [],
@@ -862,7 +926,7 @@ async function main() {
 
   for (const route of ROUTES) {
     for (const width of WIDTHS) {
-      const height = HEIGHTS[width] ?? 900;
+      const height = HEIGHT_OVERRIDE > 0 ? HEIGHT_OVERRIDE : (HEIGHTS[width] ?? 900);
       consoleErrors.length = 0;
 
       await cdp.send(

@@ -61,6 +61,7 @@ import PackagesScreen from './PackagesScreen';
 import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
 import LiveMeetingRoom from './LiveMeetingRoom';
+import StudentSidebar from './StudentSidebar';
 import LiveClassCard from './LiveClassCard';
 import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
@@ -1511,7 +1512,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
   };
 
-  const renderActiveScreen = () => {
+  const renderScreen = () => {
   if (activeNav === 'dashboard') {
     const earnedCount = achievements.filter(a => a.earned).length;
     return (
@@ -1525,7 +1526,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </span>
         </header>
 
-        <div className="flex-1 overflow-y-auto pb-28 px-5 pt-6 space-y-7">
+        <div className="flex-1 min-h-0 overflow-y-auto pb-28 px-5 pt-6 space-y-7 lg:mx-auto lg:w-full lg:max-w-[900px] lg:px-8 lg:pb-12">
           {/* Interactive 2x2 (Phone) / 1x4 (Tablet) Connected Metrics Surface */}
           <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
             <div className="grid grid-cols-2 md:grid-cols-4">
@@ -1854,13 +1855,23 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
-        <div className="flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))]">
+        <div className="flex-1 min-h-0 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:mx-auto lg:w-full lg:max-w-[1000px] lg:px-8 lg:pb-12">
           {/* Minimal Editorial Top Header (Matches Reference 99%) */}
-          <header className="text-start">
-            <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
-            <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
-              {headerTitle}
-            </h1>
+          <header className="text-start lg:flex lg:items-end lg:justify-between lg:gap-4">
+            <div>
+              <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
+              <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
+                {headerTitle}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
+              className="hidden lg:inline-flex h-11 px-5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-sm font-bold items-center gap-2 shrink-0 select-none"
+            >
+              <PhPlus size={17} weight="bold" />
+              {t('Book a session', 'احجز حصة', 'Réserver un cours')}
+            </button>
           </header>
 
           {/* Clean Borderless 7-Day Horizontal Strip */}
@@ -2103,7 +2114,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
 
         {/* Signature Floating Blue Rounded-Square "+" Action Button */}
-        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto lg:hidden">
           <button
             type="button"
             onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
@@ -2186,7 +2197,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-24 px-4 pt-5">
+      <div className="flex-1 min-h-0 overflow-y-auto pb-24 px-4 pt-5 lg:mx-auto lg:w-full lg:max-w-[920px] lg:px-8 lg:pb-10">
         {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
         <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
           <div className="relative shrink-0">
@@ -2206,8 +2217,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         </section>
 
+        <div className="lg:mt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
         {/* Account Information — Clean Grouped Native Settings List */}
-        <section className="mt-6">
+        <section className="mt-6 lg:mt-0">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-extrabold tm-ink text-[17px]">
               {t('Account', 'الحساب', 'Compte')}
@@ -2305,7 +2317,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Settings — Clean Grouped Native List */}
-        <section className="mt-6">
+        <section className="mt-6 lg:mt-0">
           <h3 className="font-extrabold tm-ink text-[17px] mb-3 text-start">
             {t('Settings', 'الإعدادات', 'Paramètres')}
           </h3>
@@ -2351,9 +2363,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             ))}
           </div>
         </section>
+        </div>
 
         {/* Sign Out */}
-        <section className="mt-6 pb-4">
+        <section className="mt-6 pb-4 lg:max-w-[360px]">
           <button
             type="button"
             onClick={() => onLogout()}
@@ -2460,8 +2473,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
 
-      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20`}>
+      {/* Clean Sticky Glass Header — phone only; the sidebar carries brand and actions on desktop. */}
+      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20 lg:hidden`}>
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
@@ -2496,7 +2509,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div className="flex-1 min-h-0 overflow-y-auto pb-24 tm-canvas">
         {/* Direct Greeting + 48px Pill Search (4/8px Grid, Zero Eyebrow, Zero Generic Metric Box) */}
         <section className="px-4 pt-5 pb-2 relative">
           <h1 className="text-[22px] font-extrabold leading-[1.3] tm-ink text-start mb-3.5">
@@ -2578,8 +2591,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 >
                   <img src={tut.avatarUrl} alt={tut.name} className="w-9 h-9 rounded-xl object-cover shrink-0" onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tut.name}&background=2563EB&color=fff`; }} />
                   <div className="flex-1 min-w-0 text-start">
-                    <p className="text-sm font-semibold tm-ink truncate">{tut.name}</p>
-                    <p className="text-xs tm-ink-muted truncate">{tut.subjects.slice(0, 2).join(', ')}</p>
+                    <p className="text-sm font-semibold tm-ink truncate capitalize">{tut.name}</p>
+                    <p className="text-xs tm-ink-muted truncate capitalize">{tut.subjects.slice(0, 2).join(', ')}</p>
                   </div>
                   <div className="text-end shrink-0">
                     {tut.hourlyRate > 0 && (
@@ -2647,7 +2660,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          {/* Six teaser tiles: 3 across on desktop fills two even rows with no
+              holes, and auto-rows-fr keeps every tile the same height. */}
+          <div className="grid grid-cols-2 auto-rows-fr gap-3 lg:grid-cols-3">
             {categories.slice(0, 6).map((cat) => {
               const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
               const isActive = activeCategoryCard === cat.id;
@@ -2694,20 +2709,23 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
             {tutorsList.length === 0 ? (
-              <div className="tm-surface rounded-[20px] border p-6 text-center">
+              <div className="tm-surface rounded-[20px] border p-6 text-center sm:col-span-2">
                 <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد مدرسون معتمدون حالياً.', 'Aucun tuteur approuvé disponible.')}</p>
               </div>
             ) : (
-              tutorsList.slice(0, 4).map((tutor) => {
+              tutorsList.slice(0, 4).map((tutor, index, homeTutors) => {
                 const showSecondaryName = Boolean(tutor.nameAr && tutor.nameAr.trim() !== tutor.name.trim());
                 const primaryMeta = tutor.subjects[0] || tutor.languages.slice(0, 2).join(' · ');
+                // An odd tutor count would leave a hole in the 2-up grid, so the
+                // last card takes the full row instead of floating beside nothing.
+                const fillLastRow = homeTutors.length % 2 === 1 && index === homeTutors.length - 1;
                 return (
                   <button
                     key={tutor.id}
                     onClick={() => openTutorProfile(tutor, 'home')}
-                    className="w-full tm-surface rounded-[20px] border p-4 text-start tm-card-interactive select-none block"
+                    className={`w-full h-full tm-surface rounded-[20px] border p-4 text-start tm-card-interactive select-none flex flex-col${fillLastRow ? ' sm:col-span-2' : ''}`}
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="relative flex-shrink-0">
@@ -2729,9 +2747,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</p>
+                          <p className="font-bold tm-ink text-[15.5px] leading-snug truncate capitalize">{tutor.name}</p>
                           {tutor.reviewCount > 0 && tutor.rating != null ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold tm-ink shrink-0 tabular-nums">
+                            <span dir="ltr" className="inline-flex items-center gap-1 text-xs font-bold tm-ink shrink-0 tabular-nums">
                               <PhStar size={14} weight="fill" className="text-amber-400" />
                               {tutor.rating}
                               <span className="tm-ink-muted font-normal">({tutor.reviewCount})</span>
@@ -2746,13 +2764,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                           <p className="tm-ink-muted text-xs truncate mt-0.5">{tutor.nameAr}</p>
                         )}
                         {primaryMeta && (
-                          <p className="text-xs tm-ink-muted truncate mt-1">{primaryMeta}</p>
+                          <p className="text-xs tm-ink-muted truncate mt-1 capitalize">{primaryMeta}</p>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3 mt-3.5 pt-3 border-t tm-border">
-                      <span className="text-xs font-medium tm-ink-muted">
+                    <div className="flex items-center justify-between gap-3 mt-auto pt-3.5 border-t tm-border">
+                      <span className="text-xs font-medium tm-ink-muted truncate">
                         {tutor.experienceYears > 0
                           ? t(`${tutor.experienceYears} years experience`, `${tutor.experienceYears} سنوات خبرة`, `${tutor.experienceYears} ans d'expérience`)
                           : t('Verified tutor', 'أستاذ معتمد', 'Professeur vérifié')}
@@ -2914,7 +2932,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
       <div className="flex-1 overflow-y-auto p-4 pb-8">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 auto-rows-fr gap-3 lg:grid-cols-3">
           {categories.map((cat) => {
             const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
             const isActive = activeCategoryCard === cat.id;
@@ -2971,7 +2989,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <h2 className="font-extrabold tm-ink text-[18px]">{t('Available Subjects', 'الأطوار والمواد المتاحة', 'Matières disponibles')}</h2>
           <p className="text-xs tm-ink-muted mt-1">{t('Choose a track or subject to continue', 'اختر الطور أو المادة لعرض الدروس المتاحة', 'Choisissez une matière pour voir les cours')}</p>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
           {getSubjectsByCategory(selectedCategory.id).map((sub) => {
             const SubIcon = getSubjectIcon(sub.id);
             return (
@@ -3156,9 +3174,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3">
+      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
         {filteredTutors.length === 0 ? (
-          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4">
+          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4 lg:col-span-2">
             <PhUsers size={34} weight="regular" className="tm-brand-text mx-auto" />
             <div className="space-y-1.5">
               <h3 className="font-extrabold tm-ink text-base">
@@ -3263,7 +3281,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                     <div className="flex items-center gap-2 mt-1.5 text-xs tm-ink-muted flex-wrap">
                       {tutor.reviewCount > 0 && tutor.rating != null ? (
-                        <span className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
+                        <span dir="ltr" className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
                           <PhStar size={14} weight="fill" className="text-amber-400" />
                           {tutor.rating}
                           <span className="tm-ink-muted font-normal">({tutor.reviewCount})</span>
@@ -3404,7 +3422,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               )}
               <div className="flex items-center gap-2 mt-1.5 text-xs tm-ink-muted flex-wrap">
                 {selectedTutor.reviewCount > 0 && selectedTutor.rating != null ? (
-                  <span className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
+                  <span dir="ltr" className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
                     <PhStar size={14} weight="fill" className="text-amber-400" />
                     {selectedTutor.rating} ({selectedTutor.reviewCount})
                   </span>
@@ -3960,9 +3978,34 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   return null;
   };
 
+  // A live meeting is an immersive call: no sidebar, no page chrome.
+  if (screen === 'meeting' && liveRoomId) return renderScreen();
+
   return (
-    <>
-      {renderActiveScreen()}
+    <div className="min-h-[100dvh] w-full tm-canvas lg:flex lg:h-[100dvh] lg:items-stretch lg:overflow-hidden">
+      <StudentSidebar
+        active={
+          screen === 'packages' ? 'packages'
+            : screen === 'credit-history' ? 'credits'
+            : activeNav
+        }
+        onNavigate={switchTab}
+        onOpenPackages={() => { switchTab('home'); setScreen('packages'); }}
+        onOpenCredits={() => { switchTab('home'); setScreen('credit-history'); }}
+        onOpenNotifications={() => { switchTab('home'); setShowNotifications(true); }}
+        onBook={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
+        unreadNotifications={unreadNotifCount}
+        language={language}
+        onChangeLanguage={onChangeLanguage}
+        themeMode={themeMode}
+        onToggleTheme={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
+        studentName={studentName}
+        email={user.email}
+        onLogout={onLogout}
+      />
+      <div className="tm-student-main min-w-0 flex-1">
+        {renderScreen()}
+      </div>
       {liveToast && screen !== 'meeting' && (
         <div
           role="status"
@@ -4011,7 +4054,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -4033,7 +4076,7 @@ function BottomNav({ active, onChange, language }: {
   const isRtl = language === 'ar';
 
   return (
-    <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+    <div data-bottom-nav className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:hidden lg:h-0 lg:overflow-hidden lg:p-0 lg:opacity-0 lg:pointer-events-none">
       <div className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
         {/* Smooth GPU Sliding Active Pill Indicator */}
         <div
@@ -4047,6 +4090,7 @@ function BottomNav({ active, onChange, language }: {
             <button
               key={id}
               onClick={() => onChange(id as any)}
+              data-contrast-bg={isActive ? '#2563EB' : undefined}
               className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
             >
               <Icon
