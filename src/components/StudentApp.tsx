@@ -54,7 +54,7 @@ import {
   Plus as PhPlus
 } from '@phosphor-icons/react';
 import { categories, subjects, tutors, getSubjectsByCategory, getLevelsBySubject, type Category, type Subject, type Level, type Tutor } from '../lib/db';
-import { getSubjectIcon, getLevelIcon } from '../lib/subjectIcons';
+import { getSubjectIcon, getSubject3DIcon, getLevelIcon, getLevel3DIcon } from '../lib/subjectIcons';
 import MultiSlotCalendar, { dayToNumber } from './booking/MultiSlotCalendar';
 import TutorVideoIntro from './TutorVideoIntro';
 import PackagesScreen from './PackagesScreen';
@@ -130,6 +130,15 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<any>> = {
   arts: PhMusicNotes,
   business: PhBriefcase,
   health: PhHeartbeat,
+};
+
+const CATEGORY_3D_ICON_MAP: Record<string, string> = {
+  school: '/images/icons/school.webp',
+  university: '/images/icons/university.webp',
+  digital: '/images/icons/digital.webp',
+  technology: '/images/icons/technology.webp',
+  languages: '/images/icons/languages.webp',
+  personal: '/images/icons/personal.webp',
 };
 
 export default function StudentApp({ user, onLogout, language, onChangeLanguage, onOpenSetPassword, initialRoomId, onConsumeInitialRoom }: StudentAppProps) {
@@ -2619,8 +2628,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           )}
 
-          <h1 className="text-[22px] font-extrabold leading-[1.3] tm-ink text-start mb-3.5">
-            {t(`Hi, ${studentName.split(' ')[0]}`, `مرحباً، ${studentName.split(' ')[0]}`, `Bonjour, ${studentName.split(' ')[0]}`)}
+          <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start mt-1 mb-4 flex items-baseline gap-1.5 flex-wrap">
+            <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
+            <span className="font-black tm-brand-text truncate max-w-full">{studentName.split(' ')[0]}</span>
           </h1>
 
           <div className="lg:grid lg:grid-cols-12 lg:gap-5 lg:items-center">
@@ -2655,7 +2665,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border text-start"
                 >
                   <div className="w-10 h-10 rounded-xl tm-surface-subtle flex items-center justify-center shrink-0">
-                    {React.createElement(CATEGORY_ICON_MAP[cat.icon] || BookOpen, { className: 'w-5 h-5 text-[#2563EB]' })}
+                    {CATEGORY_3D_ICON_MAP[cat.icon] ? (
+                      <img src={CATEGORY_3D_ICON_MAP[cat.icon]} alt="" aria-hidden="true" className="w-7 h-7 object-contain" />
+                    ) : (
+                      React.createElement(CATEGORY_ICON_MAP[cat.icon] || BookOpen, { className: 'w-5 h-5 text-[#2563EB]' })
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold tm-ink truncate">{trL(language, cat.name, cat.nameAr)}</p>
@@ -2668,6 +2682,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               {filteredSubjects.slice(0, 5).map(subject => {
                 const parentCategory = categories.find(c => c.id === subject.categoryId) || null;
                 const SubjectIcon = getSubjectIcon(subject.id);
+                const subjectImg = getSubject3DIcon(subject.id);
                 return (
                   <button
                     key={`sub-${subject.id}`}
@@ -2679,7 +2694,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     }}
                     className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border text-start"
                   >
-                    <SubjectIcon size={20} weight="regular" className="tm-brand-text shrink-0" />
+                    {subjectImg ? (
+                      <img src={subjectImg} alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0" />
+                    ) : (
+                      <SubjectIcon size={20} weight="regular" className="tm-brand-text shrink-0" />
+                    )}
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold tm-ink truncate">{trL(language, subject.name, subject.nameAr)}</p>
                       <p className="text-xs tm-ink-muted truncate">{parentCategory ? (trL(language, parentCategory.name, parentCategory.nameAr)) : t('Subject', 'مادة')}</p>
@@ -2719,22 +2738,66 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               )}
             </div>
 
-            {/* Compact Horizontal Quick Action Pills (Clean Regular Stroke Icons, Unclipped Arabic Descenders) */}
+            {/* Compact Horizontal Quick Action Pills */}
             <div className="grid grid-cols-3 gap-2.5 mt-3.5 lg:mt-0 lg:col-span-5">
               {[
-                { label: t('Schedule', 'المواعيد', 'Planning'), Icon: PhCalendarDots, onClick: () => { switchTab('schedule'); } },
-                { label: t('Progress', 'تقدمي', 'Progrès'), Icon: PhChartLineUp, onClick: () => switchTab('dashboard') },
-                { label: t('Messages', 'المحادثة', 'Messages'), Icon: PhChatCircleDots, onClick: () => { if (tutorsList.length > 0) { setSelectedTutor(tutorsList[0]); nav('chat'); } else { nav('tutors'); } } },
-              ].map(({ label, Icon, onClick }) => (
+                { label: t('Schedule', 'المواعيد', 'Planning'), img: '/images/icons/schedule.webp', onClick: () => { switchTab('schedule'); } },
+                { label: t('Progress', 'تقدمي', 'Progrès'), img: '/images/icons/progress.webp', onClick: () => switchTab('dashboard') },
+                { label: t('Messages', 'المحادثة', 'Messages'), img: '/images/icons/messages.webp', onClick: () => { if (tutorsList.length > 0) { setSelectedTutor(tutorsList[0]); nav('chat'); } else { nav('tutors'); } } },
+              ].map(({ label, img, onClick }) => (
                 <button
                   key={label}
                   onClick={onClick}
-                  className="h-11 px-2.5 rounded-full tm-surface border tm-card-interactive flex items-center justify-center gap-1.5 select-none lg:h-12"
+                  className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer lg:h-12"
                 >
-                  <Icon size={17} weight="regular" className="tm-brand-text shrink-0" />
+                  <img src={img} alt="" aria-hidden="true" className="w-[21px] h-[21px] object-contain shrink-0" />
                   <span className="text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
                 </button>
               ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Welcome Free First Lesson Banner */}
+        <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
+          <div className="relative overflow-hidden rounded-[22px] bg-[#1D4ED8] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[152px] sm:min-h-[178px] flex items-center">
+            <img
+              src="/images/welcome-free-lesson.jpg"
+              alt=""
+              aria-hidden="true"
+              className={`absolute inset-0 w-full h-full object-cover object-right select-none pointer-events-none ${
+                language === 'ar' ? '-scale-x-100' : ''
+              }`}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  language === 'ar'
+                    ? 'linear-gradient(270deg, rgba(16, 48, 173, 0.90) 0%, rgba(22, 60, 196, 0.62) 48%, rgba(29, 78, 216, 0.08) 72%, transparent 100%)'
+                    : 'linear-gradient(90deg, rgba(16, 48, 173, 0.90) 0%, rgba(22, 60, 196, 0.62) 48%, rgba(29, 78, 216, 0.08) 72%, transparent 100%)',
+              }}
+            />
+            <div className="relative z-10 w-[64%] sm:w-[58%] px-5 py-5 sm:px-7 sm:py-6 text-start">
+              <h2 className={`font-black text-white text-[20px] sm:text-[26px] !leading-[1.22] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
+                {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
+              </h2>
+              <p className="text-[12.5px] sm:text-[14px] font-medium text-blue-100/95 !leading-[1.5] mt-2 max-w-[34ch]">
+                {t(
+                  'Choose your tutor and start learning at no cost',
+                  'ابدأ رحلتك التعليمية واختر أستاذك المفضل دون أي تكلفة',
+                  'Choisissez votre tuteur et commencez à apprendre sans frais'
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => nav('tutors')}
+                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[12.5px] sm:text-[13px] font-extrabold shadow-[0_6px_16px_rgba(9,23,71,0.20)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
+              >
+                <span>{t('Book your free lesson', 'احجز حصتك المجانية', 'Réserver votre cours gratuit')}</span>
+                <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
+              </button>
             </div>
           </div>
         </section>
@@ -2778,17 +2841,26 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   key={cat.id}
                   onClick={() => openCategory(cat)}
-                  className={`min-h-[112px] rounded-[20px] p-4 text-start border tm-card-interactive flex flex-col justify-between select-none ${
+                  className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
                     isActive
-                      ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)]'
-                      : 'tm-surface'
+                      ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
+                      : 'tm-soft-card'
                   }`}
                 >
-                  <Icon
-                    size={26}
-                    weight="regular"
-                    className={isActive ? 'text-white' : 'tm-brand-text'}
-                  />
+                  {CATEGORY_3D_ICON_MAP[cat.icon] ? (
+                    <img
+                      src={CATEGORY_3D_ICON_MAP[cat.icon]}
+                      alt=""
+                      aria-hidden="true"
+                      className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                    />
+                  ) : (
+                    <Icon
+                      size={26}
+                      weight="regular"
+                      className={isActive ? 'text-white' : 'tm-brand-text'}
+                    />
+                  )}
 
                   <div className="mt-3.5">
                     <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
@@ -3046,17 +3118,26 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 key={cat.id}
                 type="button"
                 onClick={() => openCategory(cat)}
-                className={`min-h-[112px] rounded-[20px] p-4 text-start border tm-card-interactive flex flex-col justify-between select-none ${
+                className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
                   isActive
-                    ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)]'
-                    : 'tm-surface'
+                    ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
+                    : 'tm-soft-card'
                 }`}
               >
-                <Icon
-                  size={26}
-                  weight="regular"
-                  className={isActive ? 'text-white' : 'tm-brand-text'}
-                />
+                {CATEGORY_3D_ICON_MAP[cat.icon] ? (
+                  <img
+                    src={CATEGORY_3D_ICON_MAP[cat.icon]}
+                    alt=""
+                    aria-hidden="true"
+                    className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                  />
+                ) : (
+                  <Icon
+                    size={26}
+                    weight="regular"
+                    className={isActive ? 'text-white' : 'tm-brand-text'}
+                  />
+                )}
                 <div className="mt-3.5">
                   <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
                     {trL(language, cat.name, cat.nameAr)}
@@ -3096,15 +3177,27 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-4">
           {getSubjectsByCategory(selectedCategory.id).map((sub) => {
             const SubIcon = getSubjectIcon(sub.id);
+            const subImg = getSubject3DIcon(sub.id);
             return (
             <button
               key={sub.id}
               type="button"
               onClick={() => { setSelectedSubject(sub); nav('levels'); }}
-              className="w-full tm-surface rounded-[20px] p-4 border tm-card-interactive flex flex-col gap-3 text-start select-none lg:justify-between"
+              className="w-full tm-soft-card rounded-[22px] p-4 flex flex-col gap-3 text-start select-none cursor-pointer lg:justify-between"
             >
               <div className="flex items-start gap-3.5">
-                <SubIcon size={24} weight="regular" className="tm-brand-text shrink-0 mt-0.5" />
+                {subImg ? (
+                  <img
+                    src={subImg}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                  />
+                ) : (
+                  <SubIcon size={24} weight="regular" className="tm-brand-text shrink-0 mt-0.5" />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-[15px] leading-[1.4] tm-ink">{trL(language, sub.name, sub.nameAr)}</p>
                   <div className="flex items-center gap-3 mt-1.5 flex-wrap text-xs tm-ink-muted tabular-nums">
@@ -3159,19 +3252,31 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-4">
           {coursesForSubject.map((course) => {
             const CourseIcon = getLevelIcon(course.id, selectedSubject.id);
+            const courseImg = getLevel3DIcon(course.id, selectedSubject.id);
             return (
             <button
               key={course.id}
               type="button"
               onClick={() => { setSelectedLevel(course); setSpecialtyFilter('all'); nav('tutors'); }}
-              className="w-full tm-surface rounded-[20px] p-4 border tm-card-interactive flex flex-col gap-3 text-start select-none lg:justify-between"
+              className="w-full tm-soft-card rounded-[22px] p-4 flex flex-col gap-3 text-start select-none cursor-pointer lg:justify-between"
             >
               <div className="flex items-start gap-3.5">
-                <CourseIcon
-                  size={24}
-                  weight="regular"
-                  className="tm-brand-text shrink-0 mt-0.5"
-                />
+                {courseImg ? (
+                  <img
+                    src={courseImg}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-10 h-10 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                  />
+                ) : (
+                  <CourseIcon
+                    size={24}
+                    weight="regular"
+                    className="tm-brand-text shrink-0 mt-0.5"
+                  />
+                )}
                 <div className="flex-1 min-w-0 text-start">
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-bold text-[15px] leading-[1.4] tm-ink">
