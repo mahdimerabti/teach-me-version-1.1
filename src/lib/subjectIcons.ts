@@ -315,6 +315,137 @@ export function getSubjectIcon(subjectId: string): IconComponent {
     : BookOpenText;
 }
 
+export function getSubject3DIcon(subjectId: string): string | null {
+  return Object.prototype.hasOwnProperty.call(SUBJECT_ICON_MAP, subjectId)
+    ? `/images/subjects/${subjectId}.webp`
+    : null;
+}
+
+const PHOSPHOR_TO_3D = new Map<IconComponent, string>([
+  // Grades 1–5
+  [NumberCircleOne, '/images/levels/grade-1.webp'],
+  [NumberCircleTwo, '/images/levels/grade-2.webp'],
+  [NumberCircleThree, '/images/levels/grade-3.webp'],
+  [NumberCircleFour, '/images/levels/grade-4.webp'],
+  [NumberCircleFive, '/images/levels/grade-5.webp'],
+
+  // STEM & Engineering
+  [Flask, '/images/levels/flask.webp'],
+  [MathFunction, '/images/levels/math.webp'],
+  [GearSix, '/images/levels/gear.webp'],
+  [Dna, '/images/levels/dna.webp'],
+  [Atom, '/images/subjects/science-tech.webp'],
+  [Cpu, '/images/levels/cpu.webp'],
+  [Lightning, '/images/levels/lightning.webp'],
+  [Buildings, '/images/levels/buildings.webp'],
+
+  // Medicine & Health
+  [Stethoscope, '/images/subjects/medical-sciences.webp'],
+  [Pill, '/images/levels/pill.webp'],
+  [Tooth, '/images/levels/tooth.webp'],
+  [FirstAidKit, '/images/levels/firstaid.webp'],
+  [Heartbeat, '/images/subjects/health-safety.webp'],
+  [Heart, '/images/subjects/health-safety.webp'],
+
+  // Digital, Code & AI
+  [Desktop, '/images/subjects/digital-foundations.webp'],
+  [Code, '/images/subjects/programming-development.webp'],
+  [TerminalWindow, '/images/subjects/programming-development.webp'],
+  [Browsers, '/images/subjects/digital-foundations.webp'],
+  [DeviceMobile, '/images/levels/mobile.webp'],
+  [Database, '/images/levels/database.webp'],
+  [Cloud, '/images/levels/cloud.webp'],
+  [Robot, '/images/subjects/artificial-intelligence.webp'],
+  [Graph, '/images/subjects/economics-management.webp'],
+  [Sparkle, '/images/subjects/thinking-skills.webp'],
+  [PuzzlePiece, '/images/subjects/thinking-skills.webp'],
+  [MagnifyingGlass, '/images/subjects/digital-foundations.webp'],
+
+  // Creative & Media
+  [PaintBrushBroad, '/images/icons/digital.webp'],
+  [PenNib, '/images/subjects/digital-creativity.webp'],
+  [Layout, '/images/subjects/digital-creativity.webp'],
+  [MagicWand, '/images/subjects/digital-creativity.webp'],
+  [Camera, '/images/levels/camera.webp'],
+  [FilmSlate, '/images/levels/video.webp'],
+  [FilmStrip, '/images/levels/video.webp'],
+  [Microphone, '/images/subjects/communication-skills.webp'],
+  [MicrophoneStage, '/images/subjects/communication-skills.webp'],
+  [Megaphone, '/images/subjects/media-communication.webp'],
+  [Newspaper, '/images/subjects/media-communication.webp'],
+  [Waveform, '/images/subjects/communication-skills.webp'],
+
+  // Cybersecurity
+  [ShieldCheck, '/images/subjects/cybersecurity.webp'],
+  [Key, '/images/subjects/cybersecurity.webp'],
+  [WarningOctagon, '/images/subjects/cybersecurity.webp'],
+
+  // Finance, Economics & Law
+  [Calculator, '/images/subjects/finance-fundamentals.webp'],
+  [ChartLineUp, '/images/subjects/economics-management.webp'],
+  [ChartBar, '/images/icons/progress.webp'],
+  [TrendUp, '/images/icons/technology.webp'],
+  [Coins, '/images/icons/technology.webp'],
+  [CurrencyCircleDollar, '/images/subjects/fintech.webp'],
+  [CreditCard, '/images/subjects/fintech.webp'],
+  [Wallet, '/images/subjects/fintech.webp'],
+  [Link, '/images/subjects/fintech.webp'],
+  [PiggyBank, '/images/levels/piggybank.webp'],
+  [Bank, '/images/levels/bank.webp'],
+  [Scales, '/images/subjects/law-politics.webp'],
+
+  // Education, Docs, Humanities & Languages
+  [Backpack, '/images/subjects/elementary.webp'],
+  [PencilSimpleLine, '/images/subjects/middle.webp'],
+  [GraduationCap, '/images/subjects/high.webp'],
+  [ChalkboardTeacher, '/images/icons/school.webp'],
+  [Books, '/images/icons/university.webp'],
+  [BookOpenText, '/images/subjects/languages-literature.webp'],
+  [Feather, '/images/subjects/languages-literature.webp'],
+  [FileText, '/images/levels/document.webp'],
+  [Scroll, '/images/levels/document.webp'],
+  [IdentificationCard, '/images/levels/document.webp'],
+  [Certificate, '/images/levels/medal.webp'],
+  [Medal, '/images/levels/medal.webp'],
+  [Crown, '/images/levels/crown.webp'],
+  [Brain, '/images/subjects/humanities.webp'],
+  [Translate, '/images/icons/languages.webp'],
+  [ChatCircleDots, '/images/icons/messages.webp'],
+  [Globe, '/images/icons/languages.webp'],
+  [GlobeHemisphereWest, '/images/icons/languages.webp'],
+
+  // Personal Development & Career
+  [Lightbulb, '/images/subjects/thinking-skills.webp'],
+  [Strategy, '/images/subjects/self-management.webp'],
+  [Target, '/images/subjects/self-management.webp'],
+  [Clock, '/images/levels/clock.webp'],
+  [Repeat, '/images/levels/clock.webp'],
+  [UsersThree, '/images/subjects/social-skills.webp'],
+  [Users, '/images/subjects/social-skills.webp'],
+  [Smiley, '/images/subjects/social-skills.webp'],
+  [Handshake, '/images/subjects/social-skills.webp'],
+  [HandWaving, '/images/subjects/social-skills.webp'],
+  [Briefcase, '/images/subjects/career-planning.webp'],
+  [Compass, '/images/subjects/career-planning.webp'],
+  [RocketLaunch, '/images/levels/rocket.webp'],
+]);
+
+const LEVEL_EXACT_3D: Record<string, string> = {
+  'langlit-arabic-lit': '/images/subjects/arabic.webp',
+  'langlit-french': '/images/subjects/french.webp',
+  'langlit-english': '/images/subjects/english.webp',
+  'langlit-turkish': '/images/subjects/turkish.webp',
+  'langlit-russian': '/images/subjects/russian.webp',
+};
+
+export function getLevel3DIcon(levelId: string, subjectId?: string): string | null {
+  if (Object.prototype.hasOwnProperty.call(LEVEL_EXACT_3D, levelId)) {
+    return LEVEL_EXACT_3D[levelId];
+  }
+  const icon = getLevelIcon(levelId, subjectId);
+  return PHOSPHOR_TO_3D.get(icon) || (subjectId ? getSubject3DIcon(subjectId) : null);
+}
+
 export function getLevelIcon(levelId: string, subjectId?: string): IconComponent {
   if (Object.prototype.hasOwnProperty.call(LEVEL_ICON_MAP, levelId)) {
     return LEVEL_ICON_MAP[levelId];
