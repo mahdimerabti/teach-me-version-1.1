@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { makeT, tr as trL, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate, formatDateTime as fmtDateTime, formatTime as fmtTime, formatNumber as fmtNumber } from '../i18n';
-import { BookOpen, Bell, ChevronRight, Video, X, BellRing } from 'lucide-react';
+import { BookOpen, Bell, ChevronRight, Video, X, BellRing, Camera, Loader2 } from 'lucide-react';
 import {
   GraduationCap as PhGraduationCap,
   Books as PhBooks,
@@ -66,7 +66,7 @@ import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTim
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
-import { sanitizeExternalUrl, isValidUuid } from '../lib/security';
+import { sanitizeExternalUrl, isValidUuid, getSafeUploadExtension } from '../lib/security';
 import { useBackHandler } from '../lib/backNavigation';
 import {
   enableWebPushNotifications,
@@ -83,7 +83,7 @@ import {
 } from '../lib/messagingService';
 
 interface StudentAppProps {
-  user: { name: string; email: string; id: string };
+  user: { name: string; email: string; id: string; avatarUrl?: string | null };
   onLogout: () => void;
   language: 'en' | 'ar' | 'fr';
   onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
@@ -158,9 +158,74 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [selectedScheduleDayIdx, setSelectedScheduleDayIdx] = useState<number>(() => new Date().getDay());
 
   const [studentName, setStudentName] = useState(user.name);
+  const [studentAvatarUrl, setStudentAvatarUrl] = useState<string>(user.avatarUrl || '');
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
+
+  useEffect(() => {
+    if (user.avatarUrl) {
+      setStudentAvatarUrl(user.avatarUrl);
+      return;
+    }
+    if (!user?.id) return;
+    let active = true;
+    supabase
+      .from('profiles')
+      .select('avatar_url')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active && data?.avatar_url) {
+          setStudentAvatarUrl(data.avatar_url);
+        }
+      });
+    return () => { active = false; };
+  }, [user.id, user.avatarUrl]);
+
+  const handleStudentAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user?.id) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert(trL(language, 'File size exceeds 5MB', 'حجم الصورة يتجاوز 5 ميغابايت', 'La taille dépasse 5 Mo'));
+      return;
+    }
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedMimes.includes(file.type)) {
+      alert(trL(language, 'Only JPG, PNG, WEBP, or GIF images are allowed', 'يسمح بصور JPG و PNG و WEBP و GIF فقط', 'Seules les images JPG, PNG, WEBP ou GIF sont autorisées'));
+      return;
+    }
+    setAvatarUploading(true);
+    try {
+      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
+      const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+      if (uploadErr) throw uploadErr;
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      const { error: profileErr } = await supabase
+        .from('profiles')
+        .update({ avatar_url: publicUrl })
+        .eq('user_id', user.id);
+      if (profileErr) throw profileErr;
+      setStudentAvatarUrl(publicUrl);
+      try {
+        const raw = localStorage.getItem('tm_user_session');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          localStorage.setItem('tm_user_session', JSON.stringify({ ...parsed, avatarUrl: publicUrl }));
+        }
+      } catch (_) {}
+    } catch (err: any) {
+      alert(trL(language, 'Photo upload failed: ', 'فشل رفع الصورة: ', 'Échec du téléversement : ') + (err?.message || err));
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
 
   const saveProfileName = async () => {
     if (!editedName.trim()) return;
@@ -1232,55 +1297,74 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     return ids;
   };
 
-  const isSubjectMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
+  const normalizeMatchText = (text: string): string =>
+    text
+      .trim()
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/[ًٌٍَُِّْ]/g, '');
+
+  const isDirectSubjectNameMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
     if (!tutorSubject || !targetSubject) return false;
-    const s = tutorSubject.trim().toLowerCase();
-    const subName = targetSubject.name.trim().toLowerCase();
-    const subNameAr = targetSubject.nameAr ? targetSubject.nameAr.trim().toLowerCase() : '';
+    const s = normalizeMatchText(tutorSubject);
+    const subName = normalizeMatchText(targetSubject.name);
+    const subNameAr = normalizeMatchText(targetSubject.nameAr || '');
 
-    const cleanS = s.replace(/language|لغة|اللغة/gi, '').replace(/[أإآ]/g, 'ا').trim();
+    const cleanS = s.replace(/language|لغه|اللغه/gi, '').trim();
     const cleanSubName = subName.replace(/language/gi, '').trim();
-    const cleanSubNameAr = subNameAr.replace(/لغة|اللغة/gi, '').replace(/[أإآ]/g, 'ا').trim();
+    const cleanSubNameAr = subNameAr.replace(/لغه|اللغه/gi, '').trim();
 
-    if (
+    return (
       s === subName ||
-      s === subNameAr ||
+      (subNameAr !== '' && s === subNameAr) ||
       s.includes(subName) ||
       subName.includes(s) ||
       (subNameAr !== '' && (s.includes(subNameAr) || subNameAr.includes(s))) ||
       (cleanS.length >= 3 && (cleanSubName.includes(cleanS) || cleanS.includes(cleanSubName))) ||
       (cleanS.length >= 3 && cleanSubNameAr.length >= 3 && (cleanSubNameAr.includes(cleanS) || cleanS.includes(cleanSubNameAr)))
-    ) {
-      return true;
-    }
+    );
+  };
 
-    // Also check if tutorSubject matches any level/course under this targetSubject
-    // (e.g. teacher registered with "Mathematics" or "Python" or "Graphic Design" or "Accounting")
+  const isLevelMatch = (tutorSubject: string, targetLevel: Level): boolean => {
+    if (!tutorSubject || !targetLevel) return false;
+    const s = normalizeMatchText(tutorSubject);
+    const lName = normalizeMatchText(targetLevel.name);
+    const lNameAr = normalizeMatchText(targetLevel.nameAr || '');
+    if (s.length < 2) return false;
+    return (
+      s === lName ||
+      (lNameAr !== '' && s === lNameAr) ||
+      lName.includes(s) ||
+      s.includes(lName) ||
+      (lNameAr !== '' && (lNameAr.includes(s) || s.includes(lNameAr)))
+    );
+  };
+
+  const isGenericLevel = (levelId: string): boolean =>
+    /^(elementary|middle)-grade-\d+$/.test(levelId) ||
+    /-(beginner|intermediate|advanced|pro|expert|general|a1|a2|b1|b2|c1|c2)$/.test(levelId);
+
+  const isSubjectMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
+    if (!tutorSubject || !targetSubject) return false;
+    if (isDirectSubjectNameMatch(tutorSubject, targetSubject)) return true;
+
+    // Match if tutorSubject matches any specific level/course under this targetSubject (e.g. "Python" -> Programming & Development)
     const subLevels = getLevelsBySubject(targetSubject.id);
-    if (
-      subLevels.some(lvl => {
-        const lName = lvl.name.trim().toLowerCase();
-        const lNameAr = (lvl.nameAr || '').trim().toLowerCase();
-        return (
-          s === lName ||
-          lName.includes(s) ||
-          s.includes(lName) ||
-          (lNameAr !== '' && (s.includes(lNameAr) || lNameAr.includes(s)))
-        );
-      })
-    ) {
+    if (subLevels.some(lvl => isLevelMatch(tutorSubject, lvl))) {
       return true;
     }
 
+    const s = normalizeMatchText(tutorSubject);
     // School-stage curriculum subjects (Mathematics, Physics, Chemistry, Biology, Arabic, French, English, History, Computer Science)
     if (targetSubject.categoryId === 'school') {
-      const schoolCore = ['math', 'physics', 'chemistry', 'biology', 'arabic', 'french', 'english', 'history', 'geography', 'computer', 'islamic', 'philosophy', 'calculus', 'algebra', 'geometry'];
+      const schoolCore = ['math', 'physics', 'chemistry', 'biology', 'arabic', 'french', 'english', 'history', 'geography', 'computer', 'islamic', 'philosophy', 'calculus', 'algebra', 'geometry', 'رياضيات', 'فيزياء', 'كيمياء', 'علوم', 'عربيه', 'فرنسيه', 'انجليزيه', 'تاريخ', 'جغرافيا', 'فلسفه'];
       if (schoolCore.some(k => s.includes(k))) return true;
     }
 
-    // Technology & Finance subjects (Finance, Accounting, Economics, Mathematics, Business)
+    // Technology & Finance subjects (Finance, Accounting, Economics, FinTech)
     if (targetSubject.categoryId === 'technology') {
-      const techFinCore = ['finance', 'accounting', 'economics', 'fintech', 'blockchain', 'trading', 'banking'];
+      const techFinCore = ['finance', 'accounting', 'economics', 'fintech', 'blockchain', 'trading', 'banking', 'ماليه', 'محاسبه', 'اقتصاد', 'تداول'];
       if (techFinCore.some(k => s.includes(k))) return true;
     }
 
@@ -1289,10 +1373,31 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   const doesTutorMatchSubject = (tutor: Tutor, targetSubject: Subject): boolean => {
     const tutorSubjects = parseSubjects(tutor.subjects);
-    if (tutorSubjects.some(ts => isSubjectMatch(ts, targetSubject))) return true;
-    // Also match if the teacher registered directly under this subject's parent category
+    if (tutorSubjects.length > 0) {
+      return tutorSubjects.some(ts => isSubjectMatch(ts, targetSubject));
+    }
+    // Only fall back to parent category when the tutor has not listed any specific subjects
     const catIds = normalizeTutorCategoryToId(tutor.category);
-    if (catIds.includes(targetSubject.categoryId)) return true;
+    return catIds.includes(targetSubject.categoryId);
+  };
+
+  const doesTutorMatchLevel = (tutor: Tutor, targetLevel: Level, parentSubject?: Subject | null): boolean => {
+    const tutorSubjects = parseSubjects(tutor.subjects);
+    if (tutorSubjects.length === 0) {
+      return parentSubject ? doesTutorMatchSubject(tutor, parentSubject) : true;
+    }
+    // 1. Direct match on this specific level/course (e.g. "Python" matches "Python Programming")
+    if (tutorSubjects.some(ts => isLevelMatch(ts, targetLevel))) {
+      return true;
+    }
+    // 2. For generic grades/proficiency levels (Grade 1-5, A1-C2, Beginner-Pro), parent subject match applies
+    if (parentSubject && isGenericLevel(targetLevel.id)) {
+      return doesTutorMatchSubject(tutor, parentSubject);
+    }
+    // 3. If the tutor registered the broad parent subject itself (e.g. "Programming & Development"), match its courses
+    if (parentSubject && tutorSubjects.some(ts => isDirectSubjectNameMatch(ts, parentSubject))) {
+      return true;
+    }
     return false;
   };
 
@@ -1306,19 +1411,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     return Math.min(...matched.map(tut => tut.hourlyRate));
   };
 
-  const getLevelTutorCount = (_level: Level): number => {
-    if (selectedSubject) {
-      return tutorsList.filter(tut => doesTutorMatchSubject(tut, selectedSubject)).length;
-    }
-    return 0;
+  const getLevelTutorCount = (level: Level): number => {
+    return tutorsList.filter(tut => doesTutorMatchLevel(tut, level, selectedSubject)).length;
   };
 
   const getLevelPrice = (level: Level): number => {
-    if (selectedSubject) {
-      const matched = tutorsList.filter(tut => doesTutorMatchSubject(tut, selectedSubject));
-      if (matched.length > 0) {
-        return Math.min(...matched.map(tut => tut.hourlyRate));
-      }
+    const matched = tutorsList.filter(tut => doesTutorMatchLevel(tut, level, selectedSubject));
+    if (matched.length > 0) {
+      return Math.min(...matched.map(tut => tut.hourlyRate));
     }
     return level.price;
   };
@@ -1478,7 +1578,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     let list = activeList.filter(tut => {
       const tutorSubjects = parseSubjects(tut.subjects);
       const tutorCategory = (tut.category || '').trim().toLowerCase();
-      const matchesSubject = !selectedSubject || doesTutorMatchSubject(tut, selectedSubject);
+      const matchesSubject = selectedLevel
+        ? doesTutorMatchLevel(tut, selectedLevel, selectedSubject)
+        : !selectedSubject || doesTutorMatchSubject(tut, selectedSubject);
       const matchesCategoryOnly =
         selectedSubject || !selectedCategory
           ? true
@@ -2260,20 +2362,57 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
           {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
           <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start lg:col-span-4 lg:p-5">
-          <div className="relative shrink-0">
-            <div className="w-15 h-15 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-extrabold select-none">
-              {studentName.charAt(0).toUpperCase()}
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              onChange={handleStudentAvatarUpload}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
+              aria-label={t('Change profile photo', 'تغيير صورة الملف الشخصي', 'Changer la photo de profil')}
+              className="relative shrink-0 group cursor-pointer active:scale-95 transition-transform duration-150 disabled:opacity-70"
+            >
+              <div className="w-16 h-16 rounded-2xl bg-[#2563EB] overflow-hidden flex items-center justify-center text-white text-2xl font-extrabold select-none">
+                {studentAvatarUrl ? (
+                  <img
+                    src={studentAvatarUrl}
+                    alt={studentName}
+                    onError={() => setStudentAvatarUrl('')}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  studentName.charAt(0).toUpperCase()
+                )}
             </div>
-            <span className="absolute -bottom-1 -end-1 w-5 h-5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center">
-              <PhSealCheck size={12} weight="fill" className="text-white" />
+            {avatarUploading && (
+              <div className="absolute inset-0 rounded-2xl bg-slate-900/55 flex items-center justify-center">
+                <Loader2 className="w-5 h-5 text-white animate-spin" />
+              </div>
+            )}
+            <span className="absolute -bottom-1 -end-1 w-6 h-6 bg-[#2563EB] text-white border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center shadow-sm">
+              <Camera className="w-3.5 h-3.5" />
             </span>
-          </div>
+          </button>
           <div className="flex-1 min-w-0">
-            <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">{studentName}</h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">{studentName}</h2>
+              <PhSealCheck size={16} weight="fill" className="text-emerald-500 shrink-0" />
+            </div>
             <p className="tm-ink-muted text-xs truncate mt-0.5"><span dir="ltr">{user.email}</span></p>
-            <p className="text-xs font-semibold tm-brand-text mt-1">
-              {t('Student · Verified account', 'طالب · حساب موثّق', 'Élève · Compte vérifié')}
-            </p>
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
+              className="text-xs font-bold tm-brand-text mt-1.5 inline-flex items-center gap-1 active:opacity-75 cursor-pointer disabled:opacity-60"
+            >
+              {avatarUploading
+                ? t('Uploading photo...', 'جاري رفع الصورة...', 'Téléversement...')
+                : t('Change photo', 'تغيير الصورة', 'Changer la photo')}
+            </button>
           </div>
         </section>
 
@@ -2574,9 +2713,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               type="button"
               onClick={() => switchTab('profile')}
               aria-label={t('Profile', 'الملف', 'Profil')}
-              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
+              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full overflow-hidden flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
             >
-              {studentName.charAt(0).toUpperCase()}
+              {studentAvatarUrl ? (
+                <img
+                  src={studentAvatarUrl}
+                  alt={studentName}
+                  onError={() => setStudentAvatarUrl('')}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                studentName.charAt(0).toUpperCase()
+              )}
             </button>
           </div>
         </div>
@@ -2760,12 +2908,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
         {/* Welcome Free First Lesson Banner */}
         <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
-          <div className="relative overflow-hidden rounded-[22px] bg-[#1D4ED8] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[152px] sm:min-h-[178px] flex items-center">
+          <div
+            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[156px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
+            style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
+          >
             <img
               src="/images/welcome-free-lesson.jpg"
               alt=""
               aria-hidden="true"
-              className={`absolute inset-0 w-full h-full object-cover object-right select-none pointer-events-none ${
+              className={`absolute top-0 bottom-0 end-0 h-full w-auto max-w-none object-contain select-none pointer-events-none ${
                 language === 'ar' ? '-scale-x-100' : ''
               }`}
             />
@@ -2775,11 +2926,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               style={{
                 background:
                   language === 'ar'
-                    ? 'linear-gradient(270deg, rgba(16, 48, 173, 0.90) 0%, rgba(22, 60, 196, 0.62) 48%, rgba(29, 78, 216, 0.08) 72%, transparent 100%)'
-                    : 'linear-gradient(90deg, rgba(16, 48, 173, 0.90) 0%, rgba(22, 60, 196, 0.62) 48%, rgba(29, 78, 216, 0.08) 72%, transparent 100%)',
+                    ? 'linear-gradient(270deg, rgba(22, 53, 196, 0.96) 0%, rgba(23, 50, 193, 0.82) 38%, rgba(23, 50, 193, 0.12) 60%, transparent 74%)'
+                    : 'linear-gradient(90deg, rgba(22, 53, 196, 0.96) 0%, rgba(23, 50, 193, 0.82) 38%, rgba(23, 50, 193, 0.12) 60%, transparent 74%)',
               }}
             />
-            <div className="relative z-10 w-[64%] sm:w-[58%] px-5 py-5 sm:px-7 sm:py-6 text-start">
+            <div className="relative z-10 w-[64%] sm:w-[58%] md:w-[55%] px-5 py-5 sm:px-7 sm:py-6 text-start">
               <h2 className={`font-black text-white text-[20px] sm:text-[26px] !leading-[1.22] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
                 {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
               </h2>
@@ -3318,7 +3469,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'tutors') {
     const liveInScope = (tutorsList.length > 0 ? tutorsList : tutors).filter(tut =>
       Boolean(tut.isLive && tut.activeSessionUrl) &&
-      (!selectedSubject || doesTutorMatchSubject(tut, selectedSubject))
+      (selectedLevel
+        ? doesTutorMatchLevel(tut, selectedLevel, selectedSubject)
+        : !selectedSubject || doesTutorMatchSubject(tut, selectedSubject))
     ).length;
 
     return (
@@ -4236,6 +4389,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         roomId={liveRoomId}
         userName={studentName}
         userId={user.id}
+        userAvatar={studentAvatarUrl || undefined}
         isTutor={false}
         language={language}
         onClose={() => {

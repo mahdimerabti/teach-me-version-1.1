@@ -41,6 +41,7 @@ type User = {
   email: string;
   role: 'student' | 'tutor' | 'admin';
   id: string;
+  avatarUrl?: string | null;
 };
 
 type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
@@ -511,7 +512,8 @@ export default function App() {
         id: authUser.id,
         name: profile?.full_name || defaultName,
         email: authUser.email || '',
-        role: resolvedRole
+        role: resolvedRole,
+        avatarUrl: profile?.avatar_url || authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null
       };
 
       localStorage.setItem('tm_user_session', JSON.stringify(updatedUser));
