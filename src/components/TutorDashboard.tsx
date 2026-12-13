@@ -572,6 +572,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       const studentIds = Array.from(studentIdsSet);
 
       let studentMapping: Record<string, string> = {};
+      let studentAvatarMap: Record<string, string> = {};
       if (studentIds.length > 0) {
         const { data: profiles } = await supabase.rpc('get_participant_profiles', {
           p_user_ids: studentIds
@@ -579,6 +580,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         if (Array.isArray(profiles)) {
           studentMapping = profiles.reduce((acc: any, curr: any) => {
             acc[curr.user_id] = curr.full_name;
+            return acc;
+          }, {});
+          studentAvatarMap = profiles.reduce((acc: any, curr: any) => {
+            if (curr.avatar_url) acc[curr.user_id] = curr.avatar_url;
             return acc;
           }, {});
           setStudentNames(studentMapping);
@@ -595,7 +600,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           return {
             id: q.id,
             studentName: name,
-            studentAvatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=3B82F6&color=fff`,
+            studentAvatar: studentAvatarMap[q.student_id] || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=3B82F6&color=fff`,
             subject: q.subject,
             question: q.question,
             answer: q.answer,
