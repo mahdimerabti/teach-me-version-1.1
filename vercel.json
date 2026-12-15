@@ -29,7 +29,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|brand/|fonts/|sw\\.js|splash-failsafe\\.js|favicon\\.ico).*)",
+      "source": "/((?!assets/|brand/|fonts/|images/|sw\\.js|splash-failsafe\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

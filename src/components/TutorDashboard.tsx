@@ -903,7 +903,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
       {/* Clean Sticky Glass Header — Maximum Negative Space (Logo + Bell + Avatar only) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20">
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
@@ -933,7 +933,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               className="w-10 h-10 rounded-full overflow-hidden bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white text-sm font-bold select-none shrink-0 ring-2 ring-[var(--tm-border)]"
             >
               {editAvatarUrl ? (
-                <img src={editAvatarUrl} alt={displayName} className="w-full h-full object-cover" />
+                <img
+                  src={editAvatarUrl}
+                  alt={displayName}
+                  onError={() => setEditAvatarUrl('')}
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 displayName.charAt(0).toUpperCase()
               )}
@@ -948,8 +953,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             {/* Direct Greeting + Compact Quick Action Pills */}
             <section>
               <div className="text-start">
-                <h1 className="text-[24px] font-extrabold leading-[1.3] tm-ink truncate">
-                  {t(`Hi, ${displayName.split(' ')[0]}`, `مرحباً، ${displayName.split(' ')[0]}`, `Bonjour, ${displayName.split(' ')[0]}`)}
+                <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start flex items-baseline gap-1.5 flex-wrap">
+                  <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
+                  <span className="font-black tm-brand-text truncate max-w-full">{displayName.split(' ')[0]}</span>
                 </h1>
                 <p className="text-[13px] tm-ink-muted mt-1 font-medium">
                   {t('Tutor Dashboard', 'لوحة الأستاذ', 'Espace professeur')}
@@ -961,18 +967,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
               <div className="grid grid-cols-3 gap-2.5 mt-5">
                 {[
-                  { Icon: PhPencilSimple, label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
-                  { Icon: PhQuestion, label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
-                  { Icon: PhClock, label: t('Schedule', 'أوقاتي', 'Horaires'), onClick: openScheduleModal },
-                ].map(({ Icon, label, onClick }) => (
+                  { img: '/images/icons/personal.webp', label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
+                  { img: '/images/icons/messages.webp', label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
+                  { img: '/images/icons/schedule.webp', label: t('Schedule', 'أوقاتي', 'Horaires'), onClick: openScheduleModal },
+                ].map(({ img, label, onClick }) => (
                   <button
                     key={label}
                     type="button"
                     onClick={onClick}
-                    className="h-11 px-2 rounded-full tm-surface border tm-card-interactive flex items-center justify-center gap-1.5 select-none"
+                    className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer"
                   >
-                    <Icon size={16} weight="regular" className="tm-brand-text shrink-0" />
-                    <span className="text-[12px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
+                    <img src={img} alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[20px] h-[20px] object-contain shrink-0" />
+                    <span className="text-[12px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
                   </button>
                 ))}
               </div>
@@ -1161,8 +1167,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   ))}
                 </div>
               ) : (
-                <div className="tm-surface rounded-[20px] border tm-border p-6 text-center flex flex-col items-center">
-                  <PhCalendarBlank size={28} weight="regular" className="tm-brand-text mb-2.5" />
+                <div className="tm-surface rounded-[22px] border tm-border p-6 text-center flex flex-col items-center">
+                  <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                   <p className="text-sm font-bold tm-ink">
                     {t('No sessions scheduled today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session aujourd\'hui')}
                   </p>
@@ -1172,7 +1178,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <button
                     type="button"
                     onClick={openScheduleModal}
-                    className="mt-4 h-10 px-5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold active:scale-95 transition-transform"
+                    className="mt-4 h-10 px-5 rounded-full tm-soft-pill tm-brand-text text-xs font-bold cursor-pointer"
                   >
                     {t('Manage Availability', 'تعديل أوقات التفرغ', 'Gérer mes horaires')}
                   </button>
@@ -1664,7 +1670,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
                 {conversations.length === 0 ? (
                   <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
-                    <PhChatCircleDots size={34} weight="regular" className="tm-brand-text mb-1" />
+                    <img src="/images/icons/messages.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                     <p className="text-sm font-bold tm-ink">
                       {t('No student conversations yet', 'لا توجد محادثات طلاب حتى الآن', 'Aucune conversation pour le moment')}
                     </p>
