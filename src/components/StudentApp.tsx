@@ -1119,6 +1119,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
     return false;
   }, true);
+
+  useEffect(() => {
+    if (!selectedAchievementId && !reviewTarget && !showNotifications) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (selectedAchievementId) setSelectedAchievementId(null);
+      else if (reviewTarget) setReviewTarget(null);
+      else if (showNotifications) setShowNotifications(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [selectedAchievementId, reviewTarget, showNotifications]);
   
   const calculateStreak = () => {
     const uniqueDates = Array.from(new Set(completedActivityRecords.map(r => r.date)))
@@ -1796,7 +1808,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       </div>
                       <div className="h-2.5 tm-surface-subtle rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
+                          className="h-full bg-[#2563EB] rounded-full transition-[width] duration-500"
                           style={{ width: `${progress}%` }}
                         />
                       </div>
@@ -1829,7 +1841,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     key={ach.id}
                     type="button"
                     onClick={() => setSelectedAchievementId(ach.id)}
-                    className={`tm-card-interactive relative rounded-[20px] p-4 text-center border flex flex-col items-center justify-center gap-2 transition-all select-none ${
+                    className={`tm-card-interactive relative rounded-[20px] p-4 text-center border flex flex-col items-center justify-center gap-2 transition-colors select-none ${
                       ach.earned
                         ? isAmber
                           ? 'tm-surface border-amber-500/45 bg-amber-500/[0.04]'
@@ -1866,7 +1878,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       <div className="w-full space-y-1 pt-0.5">
                         <div className="h-1.5 w-full tm-surface-subtle rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
+                            className="h-full bg-[#2563EB] rounded-full transition-[width] duration-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -1887,7 +1899,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {selectedAchievement && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 lg:items-center lg:p-6">
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedAchievementId(null)} />
-            <div className="relative w-full max-w-sm tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl text-center space-y-4 animate-slide-up lg:max-w-lg lg:rounded-[28px] lg:border lg:pb-6">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedAchievement.label}
+              className="relative w-full max-w-sm tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl text-center space-y-4 animate-slide-up lg:max-w-lg lg:rounded-[28px] lg:border lg:pb-6"
+            >
               <div className="w-10 h-1 rounded-full bg-[var(--tm-border)] mx-auto lg:hidden" />
               <div className="flex justify-center pt-1">
                 {(() => {
@@ -1932,7 +1949,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 </div>
                 <div className="h-2.5 tm-surface rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ${
+                    className={`h-full rounded-full transition-[width] duration-500 ${
                       selectedAchievement.earned ? 'bg-emerald-500' : 'bg-[#2563EB]'
                     }`}
                     style={{
@@ -2291,7 +2308,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       {reviewTarget && (
         <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setReviewTarget(null)} />
-          <div className="relative w-full max-w-lg tm-surface border-t tm-border rounded-t-[24px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up shadow-2xl lg:max-w-xl lg:rounded-[28px] lg:border lg:p-6 lg:pb-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Rate Your Tutor', 'قيّم أستاذك', 'Évaluer votre professeur')}
+            className="relative w-full max-w-lg tm-surface border-t tm-border rounded-t-[24px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up shadow-2xl lg:max-w-xl lg:rounded-[28px] lg:border lg:p-6 lg:pb-6"
+          >
             <div className="w-10 h-1 bg-[var(--tm-border)] rounded-full mx-auto mb-4 lg:hidden" />
             <div className="text-center mb-4">
               <PhCertificate size={36} weight="regular" className="tm-brand-text mx-auto mb-2.5" />
@@ -2477,7 +2499,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <p className="text-xs tm-ink-muted font-medium">
                   {t('Email Address', 'البريد الإلكتروني', 'Adresse e-mail')}
                 </p>
-                <p className="text-sm font-bold tm-ink truncate mt-0.5">{user.email}</p>
+                <p className="text-sm font-bold tm-ink truncate mt-0.5"><span dir="ltr">{user.email}</span></p>
               </div>
             </div>
 
@@ -2751,7 +2773,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                           )
                         : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
                   </p>
-                  <p className="text-[11px] text-[#BFD3FF] truncate">
+                  <p className="text-[11px] text-blue-100 truncate">
                     {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
                   </p>
                 </div>
@@ -2801,7 +2823,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               )}
 
               {searchQuery && (
-                <div className="absolute inset-x-0 tm-surface rounded-2xl shadow-xl border z-50 mt-2 overflow-hidden">
+                <div className="absolute inset-x-0 tm-surface rounded-2xl shadow-xl border z-50 mt-2 max-h-[60vh] overflow-y-auto">
               {filteredCategories.slice(0, 3).map(cat => (
                 <button
                   key={`cat-${cat.id}`}
@@ -2814,7 +2836,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 >
                   <div className="w-10 h-10 rounded-xl tm-surface-subtle flex items-center justify-center shrink-0">
                     {CATEGORY_3D_ICON_MAP[cat.icon] ? (
-                      <img src={CATEGORY_3D_ICON_MAP[cat.icon]} alt="" aria-hidden="true" className="w-7 h-7 object-contain" />
+                      <img src={CATEGORY_3D_ICON_MAP[cat.icon]} alt="" aria-hidden="true" width={28} height={28} decoding="async" className="w-7 h-7 object-contain" />
                     ) : (
                       React.createElement(CATEGORY_ICON_MAP[cat.icon] || BookOpen, { className: 'w-5 h-5 text-[#2563EB]' })
                     )}
@@ -2843,7 +2865,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border text-start"
                   >
                     {subjectImg ? (
-                      <img src={subjectImg} alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0" />
+                      <img src={subjectImg} alt="" aria-hidden="true" width={32} height={32} loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0" />
                     ) : (
                       <SubjectIcon size={20} weight="regular" className="tm-brand-text shrink-0" />
                     )}
@@ -2898,8 +2920,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   onClick={onClick}
                   className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer lg:h-12"
                 >
-                  <img src={img} alt="" aria-hidden="true" className="w-[21px] h-[21px] object-contain shrink-0" />
-                  <span className="text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
+                  <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[21px] h-[21px] object-contain shrink-0" />
+                  <span className="text-[13px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
                 </button>
               ))}
             </div>
@@ -2913,9 +2935,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
           >
             <img
-              src="/images/welcome-free-lesson.jpg"
+              src="/images/welcome-free-lesson.webp"
               alt=""
               aria-hidden="true"
+              fetchPriority="high"
+              decoding="async"
+              width={960}
+              height={451}
               className={`absolute top-0 bottom-0 end-0 h-full w-auto max-w-none object-contain select-none pointer-events-none ${
                 language === 'ar' ? '-scale-x-100' : ''
               }`}
@@ -3003,6 +3029,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       src={CATEGORY_3D_ICON_MAP[cat.icon]}
                       alt=""
                       aria-hidden="true"
+                      width={44}
+                      height={44}
+                      decoding="async"
                       className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
                     />
                   ) : (
@@ -3125,7 +3154,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       {showNotifications && (
         <div className="fixed inset-0 z-50 flex justify-center lg:items-center lg:p-6">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setShowNotifications(false)} />
-          <div className="relative w-full tm-app-shell tm-surface border-b tm-border rounded-b-[24px] shadow-2xl overflow-hidden animate-slide-down self-start max-h-[90dvh] flex flex-col lg:self-auto lg:max-w-2xl lg:rounded-[28px] lg:border lg:max-h-[82vh]">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
+            className="relative w-full tm-app-shell tm-surface border-b tm-border rounded-b-[24px] shadow-2xl overflow-hidden animate-slide-down self-start max-h-[90dvh] flex flex-col lg:self-auto lg:max-w-2xl lg:rounded-[28px] lg:border lg:max-h-[82vh]"
+          >
             <div className="tm-surface border-b tm-border px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-start">
@@ -3280,6 +3314,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     src={CATEGORY_3D_ICON_MAP[cat.icon]}
                     alt=""
                     aria-hidden="true"
+                    width={44}
+                    height={44}
+                    decoding="async"
                     className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
                   />
                 ) : (
@@ -3342,6 +3379,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     src={subImg}
                     alt=""
                     aria-hidden="true"
+                    width={44}
+                    height={44}
                     loading="lazy"
                     decoding="async"
                     className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
@@ -3417,6 +3456,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     src={courseImg}
                     alt=""
                     aria-hidden="true"
+                    width={40}
+                    height={40}
                     loading="lazy"
                     decoding="async"
                     className="w-10 h-10 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
@@ -3524,7 +3565,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               key={f}
               type="button"
               onClick={() => setFilterType(f)}
-              className={`h-8 px-2 rounded-full text-xs font-bold transition-all duration-150 select-none whitespace-nowrap ${
+              className={`h-8 px-2 rounded-full text-xs font-bold transition-colors duration-150 select-none whitespace-nowrap ${
                 filterType === f
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'tm-ink-muted'
@@ -3588,13 +3629,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             const showSecondaryName = Boolean(tutor.nameAr && tutor.nameAr.trim() !== tutor.name.trim());
             const isFav = favorites.includes(tutor.id);
             return (
-              <div
+              <article
                 key={tutor.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => openTutorProfile(tutor, 'tutors')}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTutorProfile(tutor, 'tutors'); } }}
-                className="w-full tm-surface rounded-[20px] p-4 border tm-border tm-card-interactive text-start select-none cursor-pointer lg:flex lg:flex-col lg:justify-between"
+                className="relative w-full tm-surface rounded-[20px] p-4 border tm-border tm-card-interactive text-start select-none lg:flex lg:flex-col lg:justify-between"
               >
                 <div className="flex items-start gap-3.5">
                   <div className="relative flex-shrink-0">
@@ -3611,15 +3648,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <p className="font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</p>
+                        <button
+                          type="button"
+                          onClick={() => openTutorProfile(tutor, 'tutors')}
+                          className="min-w-0 text-start cursor-pointer after:absolute after:inset-0 after:rounded-[20px]"
+                        >
+                          <span className="block font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</span>
+                        </button>
                         {tutor.isVerified && (
                           <PhSealCheck size={15} weight="fill" className="tm-brand-text shrink-0" />
                         )}
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="relative z-10 flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={e => { e.stopPropagation(); setSelectedTutor(tutor); nav('chat'); }}
+                          onClick={() => { setSelectedTutor(tutor); nav('chat'); }}
                           aria-label={t('Message', 'مراسلة', 'Message')}
                           className="w-8 h-8 rounded-full hover:bg-[var(--tm-surface-subtle)] tm-brand-text flex items-center justify-center active:scale-90 transition-transform"
                         >
@@ -3627,7 +3670,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                         </button>
                         <button
                           type="button"
-                          onClick={e => { e.stopPropagation(); toggleFav(tutor.id); }}
+                          onClick={() => toggleFav(tutor.id)}
                           aria-label={t('Favorite', 'المفضلة', 'Favori')}
                           className={`w-8 h-8 rounded-full hover:bg-[var(--tm-surface-subtle)] flex items-center justify-center active:scale-90 transition-transform ${
                             isFav ? 'text-red-500' : 'tm-ink-muted'
@@ -3693,11 +3736,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </span>
                     <button
                       type="button"
-                      onClick={e => {
-                        e.stopPropagation();
-                        handleJoinLiveTutorSession(tutor);
-                      }}
-                      className="h-9 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold flex items-center gap-1.5 shrink-0 transition-transform"
+                      onClick={() => handleJoinLiveTutorSession(tutor)}
+                      className="relative z-10 h-9 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold flex items-center gap-1.5 shrink-0 transition-transform"
                     >
                       <PhVideoCamera size={14} weight="fill" />
                       {joiningLiveTutorId === tutor.id
@@ -3706,7 +3746,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </button>
                   </div>
                 )}
-              </div>
+              </article>
             );
           })}
           </div>
@@ -4197,21 +4237,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <div className="tm-surface rounded-[20px] border p-4 space-y-4 text-start lg:p-5">
                 <div>
                   <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Card Number', 'رقم البطاقة', 'Numéro de carte')}</label>
-                  <input placeholder="1234 5678 9012 3456" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                  <input autoComplete="cc-number" dir="ltr" placeholder="1234 5678 9012 3456" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Expiry', 'تاريخ الانتهاء', 'Expiration')}</label>
-                    <input placeholder="MM/YY" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                    <input autoComplete="cc-exp" dir="ltr" placeholder="MM/YY" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold tm-ink-muted mb-1.5">CVV</label>
-                    <input placeholder="123" type="password" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                    <input autoComplete="cc-csc" dir="ltr" placeholder="123" type="password" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
                   </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Cardholder Name', 'اسم حامل البطاقة', 'Titulaire de la carte')}</label>
-                  <input placeholder={t('Name on card', 'الاسم على البطاقة', 'Nom sur la carte')} className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                  <input autoComplete="cc-name" placeholder={t('Name on card', 'الاسم على البطاقة', 'Nom sur la carte')} className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
                 </div>
               </div>
             )}
@@ -4441,7 +4481,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   type="button"
                   onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
-                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-all duration-150 cursor-pointer"
+                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-[transform,background-color] duration-150 cursor-pointer"
                 >
                   {t('Join Live', 'انضم للبث الآن', 'Rejoindre')}
                 </button>

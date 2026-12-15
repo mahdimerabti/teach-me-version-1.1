@@ -405,7 +405,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       } else if (err.message?.includes('Email not confirmed')) {
         msg = t(
           'Email not confirmed. Please check your inbox for the confirmation link.',
-          'البريد الإلكتروني غير مأكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
+          'البريد الإلكتروني غير مؤكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
           'Veuillez confirmer votre adresse e-mail.'
         );
       } else if (err.message?.toLowerCase().includes('failed to fetch') || err.name === 'TypeError') {
@@ -753,7 +753,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               type="button"
               onClick={() => switchMode(mode === 'forgot' ? 'login' : 'welcome', true)}
               aria-label={t('Back', 'رجوع', 'Retour')}
-              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none"
+              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-[transform,background-color] duration-150 select-none"
             >
               <svg
                 width="16"
@@ -849,6 +849,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               <div className="flex bg-[#F5F8FF]/90 dark:lg:bg-slate-800/80 border border-slate-300/60 dark:lg:border-slate-700 p-1 rounded-full lg:rounded-xl mb-5 gap-1">
                 <button
                   type="button"
+                  aria-pressed={role === 'student'}
                   onClick={() => setRole('student')}
                   className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold transition-colors duration-150 select-none ${role === 'student'
                     ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
@@ -859,6 +860,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 </button>
                 <button
                   type="button"
+                  aria-pressed={role === 'tutor'}
                   onClick={() => setRole('tutor')}
                   className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold transition-colors duration-150 select-none ${role === 'tutor'
                     ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
@@ -884,7 +886,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                     placeholder={t('Your full name', 'الاسم الكامل', 'Nom complet')}
                     value={form.name}
                     onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                    className="w-full h-[52px] lg:h-[46px] px-5 lg:px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-400 text-base lg:text-sm font-medium focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                    className="w-full h-[52px] lg:h-[46px] px-5 lg:px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-500 text-base lg:text-sm font-medium focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                   />
                 </div>
               )}
@@ -902,7 +904,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   placeholder="name@email.com"
                   value={form.email}
                   onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                  className="w-full h-[52px] lg:h-[46px] px-5 lg:px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-400 text-base lg:text-sm font-medium text-start focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                  className="w-full h-[52px] lg:h-[46px] px-5 lg:px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-500 text-base lg:text-sm font-medium text-start focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                 />
               </div>
 
@@ -920,7 +922,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                       placeholder="••••••••"
                       value={form.password}
                       onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                      className="w-full h-[52px] lg:h-[46px] ps-5 lg:ps-4 pe-[52px] lg:pe-[46px] rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-400 text-base lg:text-sm font-medium focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                      className="w-full h-[52px] lg:h-[46px] ps-5 lg:ps-4 pe-[52px] lg:pe-[46px] rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 text-[#0F172A] lg:text-[var(--tm-ink)] placeholder:text-slate-500 text-base lg:text-sm font-medium focus:outline-none focus:bg-white dark:lg:focus:bg-slate-800 focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                     />
                     <button
                       type="button"
