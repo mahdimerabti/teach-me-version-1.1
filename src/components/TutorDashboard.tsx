@@ -215,6 +215,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   }, true);
 
   useEffect(() => {
+    if (!isEditingProfileModal && !isEditingScheduleModal && !isVideoModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isVideoModalOpen) setIsVideoModalOpen(false);
+      else if (isEditingScheduleModal) setIsEditingScheduleModal(false);
+      else if (isEditingProfileModal) setIsEditingProfileModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isEditingProfileModal, isEditingScheduleModal, isVideoModalOpen]);
+
+  useEffect(() => {
     if (profile) {
       setEditBio(profile.bio || '');
       setEditHourlyRate(profile.hourlyRate || 0);
@@ -977,7 +989,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     onClick={onClick}
                     className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer"
                   >
-                    <img src={img} alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[20px] h-[20px] object-contain shrink-0" />
+                    <img src={img} alt="" aria-hidden="true" width={20} height={20} decoding="async" className="w-[20px] h-[20px] object-contain shrink-0" />
                     <span className="text-[12px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
                   </button>
                 ))}
@@ -1168,7 +1180,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </div>
               ) : (
                 <div className="tm-surface rounded-[22px] border tm-border p-6 text-center flex flex-col items-center">
-                  <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
+                  <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" width={44} height={44} loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                   <p className="text-sm font-bold tm-ink">
                     {t('No sessions scheduled today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session aujourd\'hui')}
                   </p>
@@ -1263,6 +1275,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                             value={answerInputs[q.id] || ''}
                             onChange={e => setAnswerInputs(prev => ({ ...prev, [q.id]: e.target.value }))}
                             placeholder={t('Write your answer...', 'اكتب إجابتك هنا...', 'Écrivez votre réponse...')}
+                            aria-label={t('Write your answer', 'اكتب إجابتك هنا', 'Écrivez votre réponse')}
                             rows={2}
                             className="flex-1 px-4 py-3 rounded-2xl tm-surface-subtle border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none transition-colors resize-none"
                           />
@@ -1485,7 +1498,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       >
                         <div className="flex items-baseline justify-between gap-2">
                           <p className="font-bold tm-ink text-[14.5px] truncate">{localizeSlotDay(slot)}</p>
-                          <span className="text-xs tm-brand-text font-bold shrink-0 tabular-nums">
+                          <span dir="ltr" className="text-xs tm-brand-text font-bold shrink-0 tabular-nums">
                             {slot.startTime} – {slot.endTime}
                           </span>
                         </div>
@@ -1497,18 +1510,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   );
                 })}
               </section>
-
-              {/* Signature Floating Blue Rounded-Square "+" Action Button */}
-              <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={openScheduleModal}
-                  aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
-                  className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
-                >
-                  <PhPlus size={24} weight="bold" />
-                </button>
-              </div>
             </div>
           );
         })()}
@@ -1664,13 +1665,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     value={convSearch}
                     onChange={e => setConvSearch(e.target.value)}
                     placeholder={t('Search student or message...', 'ابحث عن طالب أو رسالة...', 'Rechercher un élève ou un message...')}
+                    aria-label={t('Search student or message', 'ابحث عن طالب أو رسالة', 'Rechercher un élève ou un message')}
                     className="w-full h-12 ps-11 pe-4 rounded-full tm-surface border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                   />
                 </div>
 
                 {conversations.length === 0 ? (
                   <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
-                    <img src="/images/icons/messages.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
+                    <img src="/images/icons/messages.webp" alt="" aria-hidden="true" width={48} height={48} loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                     <p className="text-sm font-bold tm-ink">
                       {t('No student conversations yet', 'لا توجد محادثات طلاب حتى الآن', 'Aucune conversation pour le moment')}
                     </p>
@@ -1780,13 +1782,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 tm-surface p-2 rounded-full border tm-border">
+                <div className="flex items-center gap-2 tm-surface p-2 rounded-full border tm-border focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-500/20 transition-colors">
                   <input
                     type="text"
                     value={replyInput}
                     onChange={e => setReplyInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleTeacherSendReply()}
                     placeholder={t('Write a reply...', 'اكتب رداً للطالب...', 'Écrire une réponse...')}
+                    aria-label={t('Write a reply', 'اكتب رداً للطالب', 'Écrire une réponse')}
                     className="flex-1 h-10 px-4 bg-transparent text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:outline-none"
                   />
                   <button
@@ -1805,6 +1808,20 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         )}
       </main>
 
+      {/* Signature Floating Blue Rounded-Square "+" Action Button (sibling of main so tm-stagger transform never traps fixed positioning) */}
+      {tab === 'schedule' && (
+        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+          <button
+            type="button"
+            onClick={openScheduleModal}
+            aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
+            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
+          >
+            <PhPlus size={24} weight="bold" />
+          </button>
+        </div>
+      )}
+
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (Matches StudentApp) */}
       {(() => {
         const navTabs: { id: Tab; Icon: any; label: string; badge?: number }[] = [
@@ -1817,7 +1834,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         const activeIdx = Math.max(0, navTabs.findIndex(item => item.id === tab));
         const isRtl = language === 'ar';
         return (
-          <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+          <nav
+            aria-label={t('Main navigation', 'التنقل الرئيسي', 'Navigation principale')}
+            className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full"
+          >
             <div className="relative grid grid-cols-5 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
               <div
                 aria-hidden="true"
@@ -1830,6 +1850,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <button
                     key={id}
                     type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       setTab(id);
                       if (id !== 'messages') setSelectedConv(null);
@@ -1857,7 +1878,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 );
               })}
             </div>
-          </div>
+          </nav>
         );
       })()}
 
@@ -1865,7 +1886,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {isEditingProfileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingProfileModal(false)} />
-          <div className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}
+            className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</h3>
               <button
@@ -1963,7 +1989,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   {editSubjects.map(s => (
                     <span key={s} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-brand-text border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {s}
-                      <button type="button" onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))} className="hover:text-red-500">
+                      <button
+                        type="button"
+                        onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))}
+                        aria-label={t(`Remove ${s}`, `حذف ${s}`, `Supprimer ${s}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500"
+                      >
                         <PhX size={12} weight="bold" />
                       </button>
                     </span>
@@ -2007,7 +2038,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   {editLanguages.map(l => (
                     <span key={l} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-ink border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {l}
-                      <button type="button" onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))} className="hover:text-red-500">
+                      <button
+                        type="button"
+                        onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))}
+                        aria-label={t(`Remove ${l}`, `حذف ${l}`, `Supprimer ${l}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500"
+                      >
                         <PhX size={12} weight="bold" />
                       </button>
                     </span>
@@ -2066,7 +2102,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {isEditingScheduleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingScheduleModal(false)} />
-          <div className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}
+            className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}</h3>
               <button
@@ -2155,7 +2196,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <p className="text-xs font-bold tm-ink">{t('Current Slots', 'المواعيد الحالية', 'Créneaux actuels')}</p>
                 {editScheduleList.map((slot, i) => (
                   <div key={i} className="flex items-center justify-between px-4 py-3 tm-surface border tm-border rounded-2xl">
-                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · {slot.startTime} – {slot.endTime}</span>
+                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · <span dir="ltr">{slot.startTime} – {slot.endTime}</span></span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSlot(i)}
@@ -2197,7 +2238,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {isVideoModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)} />
-          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <div>
                 <h3 className="font-extrabold tm-ink text-base">

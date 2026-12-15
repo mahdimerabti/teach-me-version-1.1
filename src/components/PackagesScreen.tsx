@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { makeT } from '../i18n';
 import {
   ArrowLeft,
@@ -35,6 +35,17 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   const [claimingTrial, setClaimingTrial] = useState(false);
   const [trialBanner, setTrialBanner] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
 
+  useEffect(() => {
+    if (!selectedPkg && !justPurchased) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (justPurchased) setJustPurchased(null);
+      else if (selectedPkg && !loadingCheckout) setSelectedPkg(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [selectedPkg, justPurchased, loadingCheckout]);
+
   const handleClaimFreeTrial = async () => {
     setClaimingTrial(true);
     setTrialBanner(null);
@@ -43,7 +54,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       if (!res.ok) {
         setTrialBanner({
           type: 'error',
-          message: res.error || t('Could not claim trial credits right now.', 'تعذر استلام الأرصدة المجانية حالياً.')
+          message: res.error || t('Could not claim trial credits right now.', 'تعذر استلام الأرصدة المجانية حالياً.', 'Impossible de réclamer les crédits d\'essai pour le moment.')
         });
       } else if (res.alreadySufficient) {
         setTrialBanner({
@@ -89,7 +100,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         window.open(safeCheckoutUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (err: any) {
-      alert(t('Payment error: ', 'خطأ في عملية الدفع: ') + err.message);
+      alert(t('Payment error: ', 'خطأ في عملية الدفع: ', 'Erreur de paiement : ') + err.message);
     } finally {
       setLoadingCheckout(false);
     }
@@ -179,7 +190,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
               className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-full font-bold text-sm transition-transform duration-150 flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {claimingTrial ? (
-                <><CircleNotch size={17} weight="bold" className="animate-spin" /> {t('Adding Free Credits...', 'جاري إضافة الأرصدة...')}</>
+                <><CircleNotch size={17} weight="bold" className="animate-spin" /> {t('Adding Free Credits...', 'جاري إضافة الأرصدة...', 'Ajout des crédits gratuits...')}</>
               ) : (
                 <><Gift size={17} weight="regular" /> {t(`Claim +${FREE_TRIAL_INITIAL_CREDITS} Free Credits`, `استلام +${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`, `Réclamer +${FREE_TRIAL_INITIAL_CREDITS} crédits`)}</>
               )}
@@ -191,8 +202,8 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
           <div className="tm-surface-subtle border tm-border rounded-[16px] p-3.5 flex items-center gap-3 text-start">
             <CreditCard size={20} weight="regular" className="tm-brand-text shrink-0" />
             <p className="text-xs tm-ink-muted leading-snug">
-              <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:')}</strong>{' '}
-              {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو الكارت البنكي CIB.')}
+              <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:', 'Paiement en ligne sécurisé :')}</strong>{' '}
+              {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو الكارت البنكي CIB.', 'Payez en toute sécurité par carte EDAHABIA ou CIB.')}
             </p>
           </div>
         )}
@@ -274,34 +285,40 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       {PAID_PLANS_ENABLED && selectedPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedPkg(null)} />
-          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-md shadow-2xl animate-slide-up text-start">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Secure Checkout', 'إتمام الدفع الإلكتروني الآمن', 'Paiement sécurisé')}
+            className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-md shadow-2xl animate-slide-up text-start"
+          >
             <div className="flex items-center gap-3 border-b tm-border pb-4 mb-4">
               <ShieldCheck size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div>
-                <h3 className="font-extrabold tm-ink text-base">{t('Secure Checkout', 'إتمام الدفع الإلكتروني الآمن')}</h3>
-                <p className="text-xs tm-ink-muted">{t('256-Bit SSL Encrypted Payment', 'عملية دفع مشفرة وآمنة 100%')}</p>
+                <h3 className="font-extrabold tm-ink text-base">{t('Secure Checkout', 'إتمام الدفع الإلكتروني الآمن', 'Paiement sécurisé')}</h3>
+                <p className="text-xs tm-ink-muted">{t('256-Bit SSL Encrypted Payment', 'عملية دفع مشفرة وآمنة 100%', 'Paiement chiffré SSL 256 bits')}</p>
               </div>
             </div>
 
             <div className="tm-surface-subtle border tm-border rounded-2xl p-4 mb-4 space-y-2">
               <div className="flex justify-between text-xs tm-ink-muted">
-                <span>{t('Selected Package:', 'الباقة المختارة:')}</span>
+                <span>{t('Selected Package:', 'الباقة المختارة:', 'Forfait sélectionné :')}</span>
                 <span className="font-bold tm-ink">{language === 'ar' ? selectedPkg.nameAr : selectedPkg.name}</span>
               </div>
               <div className="flex justify-between text-xs tm-ink-muted">
-                <span>{t('Total Credits:', 'مجموع الأرصدة:')}</span>
-                <span className="font-bold tm-brand-text tabular-nums">{selectedPkg.credits + selectedPkg.bonusCredits} {t('credits', 'رصيد')}</span>
+                <span>{t('Total Credits:', 'مجموع الأرصدة:', 'Total des crédits :')}</span>
+                <span className="font-bold tm-brand-text tabular-nums">{selectedPkg.credits + selectedPkg.bonusCredits} {t('credits', 'رصيد', 'crédits')}</span>
               </div>
               <div className="flex justify-between text-sm font-extrabold tm-ink border-t tm-border pt-2">
-                <span>{t('Total Price:', 'المبلغ الإجمالي:')}</span>
+                <span>{t('Total Price:', 'المبلغ الإجمالي:', 'Prix total :')}</span>
                 <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">{selectedPkg.price * 200} DZD</span>
               </div>
             </div>
 
-            <p className="text-xs font-bold tm-ink mb-2">{t('Select Payment Card:', 'اختر بطاقة الدفع:')}</p>
+            <p className="text-xs font-bold tm-ink mb-2">{t('Select Payment Card:', 'اختر بطاقة الدفع:', 'Choisissez votre carte :')}</p>
             <div className="grid grid-cols-2 gap-3 mb-6">
               <button
                 type="button"
+                aria-pressed={paymentMethod === 'edahabia'}
                 onClick={() => setPaymentMethod('edahabia')}
                 className={`p-3.5 rounded-2xl border text-center transition-colors flex flex-col items-center gap-1.5 ${
                   paymentMethod === 'edahabia'
@@ -312,11 +329,12 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 <div className="px-2 py-1 bg-amber-500 text-white font-black text-[10px] rounded-md">
                   EDAHABIA
                 </div>
-                <span className="text-xs font-bold">{t('الذهبية (Algérie Poste)', 'الذهبية (بريد الجزائر)')}</span>
+                <span className="text-xs font-bold">{t('الذهبية (Algérie Poste)', 'الذهبية (بريد الجزائر)', 'Edahabia (Algérie Poste)')}</span>
               </button>
 
               <button
                 type="button"
+                aria-pressed={paymentMethod === 'cib'}
                 onClick={() => setPaymentMethod('cib')}
                 className={`p-3.5 rounded-2xl border text-center transition-colors flex flex-col items-center gap-1.5 ${
                   paymentMethod === 'cib'
@@ -327,7 +345,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 <div className="px-2 py-1 bg-[#2563EB] text-white font-black text-[10px] rounded-md">
                   CIB
                 </div>
-                <span className="text-xs font-bold">{t('CIB (Interbank Card)', 'CIB (البنكية)')}</span>
+                <span className="text-xs font-bold">{t('CIB (Interbank Card)', 'CIB (البنكية)', 'CIB (Carte interbancaire)')}</span>
               </button>
             </div>
 
@@ -337,7 +355,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 onClick={() => setSelectedPkg(null)}
                 className="flex-1 h-11 tm-surface-subtle border tm-border tm-ink font-bold rounded-full text-xs active:scale-95 transition-transform"
               >
-                {t('Cancel', 'إلغاء')}
+                {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
               <button
                 type="button"
@@ -346,9 +364,9 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 className="flex-[2] h-11 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold rounded-full text-xs transition-transform flex items-center justify-center gap-2 disabled:opacity-70"
               >
                 {loadingCheckout ? (
-                  <><CircleNotch size={16} weight="bold" className="animate-spin" /> {t('Processing...', 'جاري المعالجة...')}</>
+                  <><CircleNotch size={16} weight="bold" className="animate-spin" /> {t('Processing...', 'جاري المعالجة...', 'Traitement...')}</>
                 ) : (
-                  <><ArrowSquareOut size={16} weight="regular" /> {t('Proceed to Checkout', 'متابعة الدفع')}</>
+                  <><ArrowSquareOut size={16} weight="regular" /> {t('Proceed to Checkout', 'متابعة الدفع', 'Procéder au paiement')}</>
                 )}
               </button>
             </div>
@@ -360,21 +378,26 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       {justPurchased && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
           <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setJustPurchased(null)} />
-          <div className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-sm text-center animate-slide-up shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Payment Successful!', 'تم الدفع بنجاح!', 'Paiement réussi !')}
+            className="relative tm-surface border tm-border rounded-[24px] p-6 w-full max-w-sm text-center animate-slide-up shadow-2xl"
+          >
             <Sparkle size={40} weight="regular" className="text-emerald-500 mx-auto mb-3" />
-            <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful!', 'تم الدفع بنجاح!')}</h3>
+            <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful!', 'تم الدفع بنجاح!', 'Paiement réussi !')}</h3>
             <p className="text-sm tm-ink-muted mt-2">
               {t(`${justPurchased.credits} credits + ${justPurchased.bonusCredits} bonus added to your balance.`, `تمت إضافة ${justPurchased.credits} رصيد + ${justPurchased.bonusCredits} رصيد مجاني إلى حسابك.`, `${justPurchased.credits} crédits + ${justPurchased.bonusCredits} en bonus ajoutés à votre solde.`)}
             </p>
             <p className="text-2xl font-extrabold tm-brand-text mt-3 tabular-nums">
-              {balance} {t('credits', 'رصيد')}
+              {balance} {t('credits', 'رصيد', 'crédits')}
             </p>
             <button
               type="button"
               onClick={() => setJustPurchased(null)}
               className="mt-5 w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white rounded-full font-bold text-sm transition-transform"
             >
-              {t('Done', 'تم')}
+              {t('Done', 'تم', 'Terminé')}
             </button>
           </div>
         </div>

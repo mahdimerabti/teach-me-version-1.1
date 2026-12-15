@@ -323,7 +323,12 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <h4 className="font-bold text-red-800 text-xs">{t('Error', 'خطأ')}</h4>
               <p className="text-xs text-red-700 mt-0.5">{errorMessage}</p>
             </div>
-            <button onClick={() => setErrorMessage('')} className="text-red-400 hover:text-red-600 font-bold text-sm">✕</button>
+            <button
+              type="button"
+              onClick={() => setErrorMessage('')}
+              aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
+              className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full text-red-400 hover:text-red-600 font-bold text-sm"
+            >✕</button>
           </div>
         )}
         {step === 0 && (
@@ -419,7 +424,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   rows={4}
                   className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 resize-none font-outfit"
                 />
-                <p className="text-xs text-gray-400 mt-1">{profile.bio.length}/500 {t('characters', 'حرف', 'caractères')}</p>
+                <p className="text-xs tm-ink-muted mt-1">{profile.bio.length}/500 {t('characters', 'حرف', 'caractères')}</p>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
@@ -444,7 +449,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <label className="block text-sm font-semibold text-gray-700 mb-1">
                 {t('Your Subjects *', 'المواد الدراسية التي تدرسها *', 'Vos matières *')}
               </label>
-              <p className="text-xs text-gray-400 mb-3">
+              <p className="text-xs tm-ink-muted mb-3">
                 {t(
                   'Type any subject you can teach and press Enter or the + button to add it',
                   'اكتب أي مادة دراسية تدرسها واضغط Enter أو زر + لإضافتها',
@@ -483,20 +488,25 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   {profile.subjects.map(s => (
                     <span key={s} className="flex items-center gap-1.5 bg-blue-100 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">
                       {s}
-                      <button onClick={() => removeSubject(s)} className="hover:bg-blue-200 rounded-full p-0.5 transition-colors"><Trash2 className="w-3 h-3" /></button>
+                      <button
+                        type="button"
+                        onClick={() => removeSubject(s)}
+                        aria-label={t(`Remove ${s}`, `حذف ${s}`, `Supprimer ${s}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full transition-colors"
+                      ><Trash2 className="w-3 h-3" /></button>
                     </span>
                   ))}
                 </div>
               )}
               {subjectSearch && filteredSubjects.length > 0 && (
                 <div>
-                  <p className="text-xs text-gray-400 mb-1.5">{t('Suggestions:', 'الاقتراحات:', 'Suggestions :')}</p>
+                  <p className="text-xs tm-ink-muted mb-1.5">{t('Suggestions:', 'الاقتراحات:', 'Suggestions :')}</p>
                   <div className="max-h-36 overflow-y-auto space-y-1 border border-gray-100 rounded-xl p-2">
                     {filteredSubjects.slice(0, 8).map(s => (
                       <button
                         key={s}
                         onClick={() => { addSubject(s); setSubjectSearch(''); }}
-                        className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-colors flex items-center gap-2"
+                        className="w-full text-start px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-colors flex items-center gap-2"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         {s}
@@ -512,14 +522,14 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 {t('Hourly Rate (DZD) *', 'سعر الساعة (بالدينار الجزائري) *', 'Tarif horaire (DZD) *')}
               </label>
               <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold">{CURRENCY_CODE}</span>
+                <span className="absolute start-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold">{CURRENCY_CODE}</span>
                 <input
                   type="number"
                   min="500"
                   max="10000"
                   value={profile.hourlyRate}
                   onChange={e => setProfile(p => ({ ...p, hourlyRate: parseInt(e.target.value) || 0 }))}
-                  className="w-full pl-12 pr-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                  className="w-full ps-12 pe-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
                 />
               </div>
               <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
@@ -560,7 +570,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
  
         {step === 2 && (
           <div className="animate-slide-up space-y-4">
-            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3 text-left">
+            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3 text-start">
               <Clock className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-blue-700">
                 {t(
@@ -576,13 +586,15 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="font-semibold text-gray-800 text-sm">{t('Slot', 'الفترة', 'Créneau')} {i + 1}</h4>
                   <button
+                    type="button"
                     onClick={() => removeSchedule(i)}
-                    className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-colors"
+                    aria-label={t(`Remove slot ${i + 1}`, `حذف الفترة ${i + 1}`, `Supprimer le créneau ${i + 1}`)}
+                    className="min-w-6 min-h-6 p-1.5 inline-flex items-center justify-center text-red-400 hover:bg-red-50 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-left">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-start">
                   <div>
                     <label className="block text-xs text-gray-500 mb-1">{t('Day', 'اليوم', 'Jour')}</label>
                     <select
@@ -624,7 +636,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             </button>
  
             {profile.schedule.length === 0 && (
-              <div className="text-center py-8 text-gray-400">
+              <div className="text-center py-8 tm-ink-muted">
                 <Clock className="w-12 h-12 mx-auto mb-3 opacity-30" />
                 <p className="text-sm font-semibold">{t('No schedule added yet', 'لم يتم إضافة جدول عمل بعد', 'Aucun planning ajouté')}</p>
                 <p className="text-xs mt-1">{t('Add at least one available time slot', 'أضف فترة عمل واحدة متاحة على الأقل', 'Ajoutez au moins un créneau disponible')}</p>
@@ -635,7 +647,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
  
         {step === 3 && (
           <div className="animate-slide-up space-y-4">
-            <div className="bg-indigo-50 rounded-2xl p-4 flex items-start gap-3 text-left">
+            <div className="bg-indigo-50 rounded-2xl p-4 flex items-start gap-3 text-start">
               <Video className="w-5 h-5 text-indigo-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-indigo-700">
                 {t(
@@ -646,7 +658,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </p>
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 text-left">
+            <div className="tm-surface rounded-[22px] border tm-border p-4 text-start">
               <label className="block text-sm font-semibold text-gray-700 mb-3">
                 {t('YouTube / Vimeo Video URL', 'رابط فيديو تعريفي من يوتيوب / فيميو', 'URL de la vidéo YouTube / Vimeo')}
               </label>
@@ -663,7 +675,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 <div className="aspect-video bg-gray-900 flex items-center justify-center relative">
                   <div className="absolute inset-0 bg-gradient-to-br from-blue-900/50 to-indigo-900/50" />
                   <div className="relative text-center text-white">
-                    <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3 animate-pulse-ring">
+                    <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
                       <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ml-1" />
                     </div>
                     <p className="text-sm font-medium">{t('Video Preview', 'معاينة الفيديو', 'Aperçu de la vidéo')}</p>
@@ -679,25 +691,25 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <div className="bg-white rounded-2xl p-8 shadow-sm text-center border-2 border-dashed border-gray-200">
                 <Video className="w-12 h-12 mx-auto mb-3 text-gray-300" />
                 <p className="text-sm font-medium text-gray-500">{t('No video added', 'لم يتم إضافة فيديو بعد', 'Aucune vidéo ajoutée')}</p>
-                <p className="text-xs text-gray-400 mt-1">{t('Optional but highly recommended', 'اختياري ولكن موصى به للغاية', 'Optionnel mais fortement recommandé')}</p>
+                <p className="text-xs tm-ink-muted mt-1">{t('Optional but highly recommended', 'اختياري ولكن موصى به للغاية', 'Optionnel mais fortement recommandé')}</p>
               </div>
             )}
  
-            <div className="bg-amber-50 rounded-2xl p-4 text-left">
+            <div className="bg-amber-50 rounded-2xl p-4 text-start">
               <h4 className="text-sm font-semibold text-amber-800 mb-2 flex items-center gap-1.5">
                 <Video className="w-4 h-4 shrink-0" />
                 <span>{t('Video Tips', 'نصائح لتصوير الفيديو', 'Conseils pour la vidéo')}</span>
               </h4>
               <ul className="text-xs text-amber-700 space-y-1.5">
-                <li>• Show your enthusiasm for the subject</li>
-                <li>• Keep it between 60–120 seconds</li>
+                <li>• {t('Show your enthusiasm for the subject', 'أظهر شغفك وحماسك للمادة التي تدرسها', 'Montrez votre enthousiasme pour la matière')}</li>
+                <li>• {t('Keep it between 60–120 seconds', 'اجعل مدته بين 60 و120 ثانية', 'Gardez-le entre 60 et 120 secondes')}</li>
               </ul>
             </div>
           </div>
         )}
  
         {step === 4 && profile.meetingSettings && (
-          <div className="animate-slide-up space-y-4 text-left">
+          <div className="animate-slide-up space-y-4 text-start">
             <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3">
               <Clock className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-blue-700">
@@ -741,10 +753,10 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   desc: t('Allow students to present or share their screens.', 'السماح للطلاب بعرض أو مشاركة شاشاتهم.', 'Permettre aux étudiants de partager leur écran.')
                 }
               ].map(item => (
-                <div key={item.key} className="flex items-start justify-between gap-4 py-2 border-b border-gray-50 last:border-0">
+                <label key={item.key} className="flex items-start justify-between gap-4 py-2 border-b border-gray-50 last:border-0 cursor-pointer">
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-gray-800">{item.title}</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">{item.desc}</p>
+                    <p className="text-[10px] tm-ink-muted mt-0.5">{item.desc}</p>
                   </div>
                   <input
                     type="checkbox"
@@ -758,7 +770,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     }))}
                     className="w-4 h-4 rounded text-blue-600 border-gray-300 focus:ring-blue-500"
                   />
-                </div>
+                </label>
               ))}
             </div>
           </div>
@@ -766,7 +778,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
  
         {step === 5 && (
           <div className="animate-slide-up space-y-4">
-            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3 text-left">
+            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3 text-start">
               <Upload className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-blue-700">
                 {t(
@@ -777,7 +789,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </p>
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-4 text-left">
+            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-4 text-start">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                   {t('Professional Certificates (Optional)', 'الشهادات المهنية (اختياري)', 'Certificats professionnels (Optionnel)')}
@@ -837,7 +849,8 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                             setProfile(p => ({ ...p, certificates: (p.certificates || []).filter(x => x !== c) }));
                             setCertFiles(prev => prev.filter(f => f.name !== c));
                           }}
-                          className="hover:bg-blue-100 rounded-full p-0.5"
+                          aria-label={t(`Remove ${c.includes('|') ? c.split('|')[0] : c}`, `حذف ${c.includes('|') ? c.split('|')[0] : c}`, `Supprimer ${c.includes('|') ? c.split('|')[0] : c}`)}
+                          className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-100 rounded-full"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -848,11 +861,11 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </div>
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-3 text-left">
+            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-3 text-start">
               <label className="block text-sm font-semibold text-gray-700">
                 {t('Identity Verification (Optional)', 'التحقق من الهوية (اختياري)', 'Vérification d\'identité (Optionnel)')}
               </label>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs tm-ink-muted">
                 {t(
                   'Confirm your identity by uploading a government-issued ID (Passport, National Card).',
                   'قم بتأكيد هويتك عن طريق تحميل بطاقة الهوية الصادرة عن الحكومة (جواز السفر، البطاقة الوطنية).',
@@ -904,14 +917,14 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   <h3 className="font-bold text-gray-900">{profile.name}</h3>
                   {profile.nameAr && <p className="text-sm text-gray-500 font-cairo">{profile.nameAr}</p>}
                   <p className="text-blue-600 text-xs font-medium mt-1">{profile.category}</p>
-                  <p className="text-green-600 font-bold text-lg mt-1">${profile.hourlyRate}<span className="text-gray-400 text-xs font-normal">/hr</span></p>
+                  <p className="text-green-600 font-bold text-lg mt-1">{profile.hourlyRate} {CURRENCY_CODE}<span className="tm-ink-muted text-xs font-normal">/{t('hr', 'ساعة', 'h')}</span></p>
                 </div>
               </div>
               {profile.bio && <p className="text-sm text-gray-600 mt-4 leading-relaxed">{profile.bio}</p>}
             </div>
  
             <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">Subjects ({profile.subjects.length})</h4>
+              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Subjects', 'المواد الدراسية', 'Matières')} ({profile.subjects.length})</h4>
               <div className="flex flex-wrap gap-2">
                 {profile.subjects.map(s => (
                   <span key={s} className="bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">{s}</span>
@@ -920,7 +933,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             </div>
  
             <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">Languages</h4>
+              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Languages', 'اللغات', 'Langues')}</h4>
               <div className="flex flex-wrap gap-2">
                 {profile.languages.map(l => (
                   <span key={l} className="bg-gray-100 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full">{l}</span>
@@ -929,12 +942,12 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             </div>
  
             <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">Schedule ({profile.schedule.length} slots)</h4>
+              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Schedule', 'جدول العمل', 'Planning')} ({profile.schedule.length} {t('slots', 'فترات', 'créneaux')})</h4>
               <div className="space-y-2">
                 {profile.schedule.map((s, i) => (
                   <div key={i} className="flex items-center justify-between text-sm">
                     <span className="font-medium text-gray-700">{s.day}</span>
-                    <span className="text-gray-500">{s.startTime} – {s.endTime}</span>
+                    <span dir="ltr" className="text-gray-500">{s.startTime} – {s.endTime}</span>
                   </div>
                 ))}
               </div>
@@ -944,18 +957,18 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
                 <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Meeting Settings', 'إعدادات الحصص', 'Paramètres des cours')}</h4>
                 <ul className="text-xs text-gray-500 space-y-1">
-                  <li>• Mute Microphone on Join: {profile.meetingSettings.muteOnJoin ? 'Yes' : 'No'}</li>
-                  <li>• Video Muted on Join: {profile.meetingSettings.videoOnJoin ? 'Yes' : 'No'}</li>
-                  <li>• Lobby/Waiting Room: {profile.meetingSettings.waitingRoom ? 'Enabled' : 'Disabled'}</li>
-                  <li>• Allow Text Chat: {profile.meetingSettings.allowChat ? 'Yes' : 'No'}</li>
-                  <li>• Allow Screen Sharing: {profile.meetingSettings.allowScreenShare ? 'Yes' : 'No'}</li>
+                  <li>• {t('Mute Microphone on Join', 'كتم الصوت عند الانضمام', "Couper le micro à l'entrée")}: {profile.meetingSettings.muteOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                  <li>• {t('Video Muted on Join', 'بدء الفيديو مكتوماً', "Caméra désactivée à l'entrée")}: {profile.meetingSettings.videoOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                  <li>• {t('Lobby/Waiting Room', 'غرفة الانتظار / اللوبي', "Salle d'attente")}: {profile.meetingSettings.waitingRoom ? t('Enabled', 'مفعّل', 'Activé') : t('Disabled', 'معطّل', 'Désactivé')}</li>
+                  <li>• {t('Allow Text Chat', 'السماح بالمراسلة والدردشة', 'Autoriser le chat')}: {profile.meetingSettings.allowChat ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                  <li>• {t('Allow Screen Sharing', 'السماح بمشاركة الشاشة', "Autoriser le partage d'écran")}: {profile.meetingSettings.allowScreenShare ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
                 </ul>
               </div>
             )}
  
             {profile.certificates && profile.certificates.length > 0 && (
               <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-                <h4 className="font-semibold text-gray-800 text-sm mb-3">Certificates ({profile.certificates.length})</h4>
+                <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Certificates', 'الشهادات', 'Certificats')} ({profile.certificates.length})</h4>
                 <div className="flex flex-wrap gap-2">
                   {profile.certificates.map(c => (
                     <span key={c} className="bg-indigo-50 text-indigo-700 text-xs font-medium px-3 py-1.5 rounded-full">{c}</span>
@@ -979,7 +992,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 <CheckCircle className="w-5 h-5 text-green-500" />
                 <div>
                   <p className="text-sm font-semibold text-green-800">{t('Intro video added', 'تمت إضافة الفيديو التعريفي', 'Vidéo de présentation ajoutée')}</p>
-                  <p className="text-xs text-green-600 mt-0.5">Your profile will stand out!</p>
+                  <p className="text-xs text-green-600 mt-0.5">{t('Your profile will stand out!', 'سيبرز ملفك الشخصي بشكل مميز!', 'Votre profil se démarquera !')}</p>
                 </div>
               </div>
             )}
@@ -990,23 +1003,28 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       <div className="tm-glass-bar backdrop-blur-md border-t tm-border p-4 flex gap-3">
         {step > 0 && (
           <button
+            type="button"
             onClick={() => setStep(s => s - 1)}
             className="flex-1 py-3 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50 transition-colors"
           >
-            Back
+            {t('Back', 'رجوع', 'Retour')}
           </button>
         )}
         {step < STEP_TITLES.length - 1 ? (
           <button
+            type="button"
             onClick={() => { if (canNext()) setStep(s => s + 1); }}
             disabled={!canNext()}
             className={`flex-1 py-3 rounded-xl font-semibold text-sm transition-colors duration-150 ${
               canNext()
                 ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-200'
-                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                : 'bg-gray-100 tm-ink-muted cursor-not-allowed'
             }`}
           >
-            Continue →
+            <span className="inline-flex items-center justify-center gap-1.5">
+              <span>{t('Continue', 'متابعة', 'Continuer')}</span>
+              <span aria-hidden="true" className={language === 'ar' ? 'inline-block rotate-180' : 'inline-block'}>→</span>
+            </span>
           </button>
         ) : (
           <button

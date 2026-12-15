@@ -55,6 +55,8 @@ svg.lucide {
 
 body.theme-dark {
   color-scheme: dark;
+  background: #0b1220;
+  color: #e5e7eb;
   --tm-accent: #FBBF24;
   --tm-canvas: #070C18;
   --tm-surface: #0F172A;
@@ -101,7 +103,6 @@ body.theme-dark {
 /* Tactile GPU-composited card & button motion (Emil Kowalski / animate skill) */
 .tm-card-interactive {
   transition: transform 200ms var(--tm-ease-out), border-color 180ms ease, box-shadow 220ms var(--tm-ease-out);
-  will-change: transform;
 }
 @media (hover: hover) and (pointer: fine) {
   .tm-card-interactive:hover {
@@ -114,92 +115,81 @@ body.theme-dark {
   transform: scale(0.97);
 }
 
-/* Soft-3D Pillowy Elevated Cards & Pills (Global across all .tm-surface cards + .tm-soft-card/.tm-soft-pill, Light + Dark) */
-.tm-soft-card,
-.tm-soft-pill,
-.tm-surface:not(input):not(textarea):not(select):is(
-  [class*="rounded-xl"],
-  [class*="rounded-2xl"],
-  [class*="rounded-3xl"],
-  [class*="rounded-["]
-) {
-  background: linear-gradient(180deg, #FFFFFF 0%, #F9FBFF 100%);
-  border-color: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 10px 24px -6px rgba(15, 23, 42, 0.08),
-    0 3px 8px -2px rgba(37, 99, 235, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(37, 99, 235, 0.045);
-}
-.tm-soft-card,
-.tm-soft-pill {
-  border-width: 1px;
-  border-style: solid;
-  transition: transform 180ms var(--tm-ease-out), box-shadow 200ms var(--tm-ease-out), border-color 180ms ease;
-  will-change: transform;
-}
-.tm-soft-pill {
-  box-shadow:
-    0 8px 18px -5px rgba(15, 23, 42, 0.09),
-    0 2px 6px -1px rgba(37, 99, 235, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -2px 5px rgba(37, 99, 235, 0.05);
-}
-@media (hover: hover) and (pointer: fine) {
-  .tm-soft-card:hover,
-  .tm-soft-pill:hover,
-  .tm-surface.tm-card-interactive:hover {
-    transform: translateY(-2px);
-    border-color: rgba(37, 99, 235, 0.22);
+/* Soft-3D Pillowy Elevated Cards & Pills (in @layer components so Tailwind utility classes always win) */
+@layer components {
+  .tm-soft-card,
+  .tm-soft-pill,
+  .tm-surface:not(input):not(textarea):not(select):is(
+    [class*="rounded-xl"],
+    [class*="rounded-2xl"],
+    [class*="rounded-3xl"],
+    [class*="rounded-["]
+  ) {
+    background: linear-gradient(180deg, #FFFFFF 0%, #F9FBFF 100%);
+    border-color: rgba(255, 255, 255, 0.92);
     box-shadow:
-      0 14px 28px -6px rgba(37, 99, 235, 0.14),
-      0 4px 10px -2px rgba(15, 23, 42, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.98),
-      inset 0 -3px 6px rgba(37, 99, 235, 0.05);
+      0 10px 24px -6px rgba(15, 23, 42, 0.08),
+      0 3px 8px -2px rgba(37, 99, 235, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -3px 6px rgba(37, 99, 235, 0.045);
   }
-}
-.tm-soft-card:active,
-.tm-soft-pill:active {
-  transform: scale(0.97);
-}
-body.theme-dark .tm-soft-card,
-body.theme-dark .tm-soft-pill,
-body.theme-dark .tm-surface:not(input):not(textarea):not(select):is(
-  [class*="rounded-xl"],
-  [class*="rounded-2xl"],
-  [class*="rounded-3xl"],
-  [class*="rounded-["]
-) {
-  background: linear-gradient(180deg, #16223B 0%, #10192E 100%);
-  border-color: rgba(148, 163, 184, 0.15);
-  box-shadow:
-    0 12px 26px -6px rgba(0, 0, 0, 0.45),
-    0 3px 8px -2px rgba(0, 0, 0, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
-}
-@media (hover: hover) and (pointer: fine) {
-  body.theme-dark .tm-soft-card:hover,
-  body.theme-dark .tm-soft-pill:hover,
-  body.theme-dark .tm-surface.tm-card-interactive:hover {
-    border-color: rgba(96, 165, 250, 0.32);
-    box-shadow:
-      0 16px 32px -6px rgba(0, 0, 0, 0.55),
-      0 4px 12px -2px rgba(59, 130, 246, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.11),
-      inset 0 -3px 6px rgba(0, 0, 0, 0.30);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
   .tm-soft-card,
   .tm-soft-pill {
-    transition: none !important;
+    border-width: 1px;
+    border-style: solid;
+    transition: transform 180ms var(--tm-ease-out), box-shadow 200ms var(--tm-ease-out), border-color 180ms ease;
   }
-  .tm-soft-card:hover,
+  .tm-soft-pill {
+    box-shadow:
+      0 8px 18px -5px rgba(15, 23, 42, 0.09),
+      0 2px 6px -1px rgba(37, 99, 235, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -2px 5px rgba(37, 99, 235, 0.05);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tm-soft-card:hover,
+    .tm-soft-pill:hover,
+    .tm-surface.tm-card-interactive:hover {
+      transform: translateY(-2px);
+      border-color: rgba(37, 99, 235, 0.22);
+      box-shadow:
+        0 14px 28px -6px rgba(37, 99, 235, 0.14),
+        0 4px 10px -2px rgba(15, 23, 42, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.98),
+        inset 0 -3px 6px rgba(37, 99, 235, 0.05);
+    }
+  }
   .tm-soft-card:active,
-  .tm-soft-pill:hover,
   .tm-soft-pill:active {
-    transform: none !important;
+    transform: scale(0.97);
+  }
+  body.theme-dark .tm-soft-card,
+  body.theme-dark .tm-soft-pill,
+  body.theme-dark .tm-surface:not(input):not(textarea):not(select):is(
+    [class*="rounded-xl"],
+    [class*="rounded-2xl"],
+    [class*="rounded-3xl"],
+    [class*="rounded-["]
+  ) {
+    background: linear-gradient(180deg, #16223B 0%, #10192E 100%);
+    border-color: rgba(148, 163, 184, 0.15);
+    box-shadow:
+      0 12px 26px -6px rgba(0, 0, 0, 0.45),
+      0 3px 8px -2px rgba(0, 0, 0, 0.30),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    body.theme-dark .tm-soft-card:hover,
+    body.theme-dark .tm-soft-pill:hover,
+    body.theme-dark .tm-surface.tm-card-interactive:hover {
+      border-color: rgba(96, 165, 250, 0.32);
+      box-shadow:
+        0 16px 32px -6px rgba(0, 0, 0, 0.55),
+        0 4px 12px -2px rgba(59, 130, 246, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.11),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.30);
+    }
   }
 }
 
@@ -254,23 +244,6 @@ body.theme-dark .tm-surface:not(input):not(textarea):not(select):is(
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .tm-card-interactive,
-  .tm-nav-pill-slider,
-  .tm-lang-trigger,
-  .tm-lang-caret,
-  .tm-lang-menu,
-  .tm-lang-option {
-    transition: none !important;
-  }
-  .tm-card-interactive:hover,
-  .tm-card-interactive:active,
-  .tm-lang-trigger:active,
-  .tm-lang-option:active {
-    transform: none !important;
-  }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -301,17 +274,13 @@ body {
 
 /* Accessible WCAG-AA visible focus states */
 button:focus-visible,
+[role="button"]:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--tm-brand);
   outline-offset: 2px;
-}
-
-/* Safe-area utility */
-.pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 /* Adaptive App Shell — Phones (edge-to-edge) + Tablets Portrait/Landscape + Desktop:
@@ -810,11 +779,6 @@ span, button, a, label {
 }
 
 /* Simple global dark mode overrides */
-body.theme-dark {
-  background: #0b1220;
-  color: #e5e7eb;
-}
-
 body.theme-dark .bg-gray-50 { background-color: #0f172a !important; }
 body.theme-dark .bg-white { background-color: #111827 !important; }
 body.theme-dark .bg-blue-50,
@@ -1074,11 +1038,11 @@ body.theme-dark .glass-nav-bar {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 .tm-stagger > * {
-  animation: tmStaggerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tmStaggerIn 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .tm-stagger > *:nth-child(1) { animation-delay: 0ms; }
 .tm-stagger > *:nth-child(2) { animation-delay: 35ms; }
@@ -1097,5 +1061,25 @@ body.theme-dark .glass-nav-bar {
   }
   .tm-stagger > * {
     animation: none !important;
+  }
+  .tm-soft-card,
+  .tm-soft-pill,
+  .tm-card-interactive,
+  .tm-nav-pill-slider,
+  .tm-lang-trigger,
+  .tm-lang-caret,
+  .tm-lang-menu,
+  .tm-lang-option {
+    transition: none !important;
+  }
+  .tm-soft-card:hover,
+  .tm-soft-card:active,
+  .tm-soft-pill:hover,
+  .tm-soft-pill:active,
+  .tm-card-interactive:hover,
+  .tm-card-interactive:active,
+  .tm-lang-trigger:active,
+  .tm-lang-option:active {
+    transform: none !important;
   }
 }
