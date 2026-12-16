@@ -20,8 +20,6 @@ import {
   MoonStars as PhMoonStars,
   SunDim as PhSunDim,
   MagnifyingGlass as PhMagnifyingGlass,
-  CalendarDots as PhCalendarDots,
-  ChartLineUp as PhChartLineUp,
   ChatCircleDots as PhChatCircleDots,
   VideoCamera as PhVideoCamera,
   Star as PhStar,
@@ -75,10 +73,13 @@ import {
 } from '../lib/pushNotifications';
 import {
   getOrCreateConversation,
+  fetchUserConversations,
   fetchMessages,
   sendChatMessage,
   markMessagesAsRead,
   subscribeToConversationMessages,
+  subscribeToUserInbox,
+  type ConversationSummary,
   type DBMessage
 } from '../lib/messagingService';
 
@@ -102,6 +103,7 @@ type Screen =
   | 'booking'
   | 'payment'
   | 'success'
+  | 'messages'
   | 'chat'
   | 'dashboard'
   | 'schedule'
@@ -559,11 +561,38 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       });
   }, [selectedTutor?.id]);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [studentConversations, setStudentConversations] = useState<ConversationSummary[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(false);
+  const [chatBackScreen, setChatBackScreen] = useState<Screen>('tutor-profile');
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [realMessages, setRealMessages] = useState<DBMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
+
+  const loadStudentConversations = useCallback(async (showLoader = false) => {
+    if (!user?.id) return;
+    if (showLoader) setLoadingConversations(true);
+    try {
+      const convs = await fetchUserConversations(user.id);
+      setStudentConversations(convs);
+    } finally {
+      if (showLoader) setLoadingConversations(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadStudentConversations(true);
+    const unsubInbox = subscribeToUserInbox(user.id, () => {
+      void loadStudentConversations(false);
+    });
+    return () => {
+      unsubInbox();
+    };
+  }, [user?.id, loadStudentConversations]);
+
+  const totalUnreadMessages = studentConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
   // Auto-scroll chat to newest message
   useEffect(() => {
@@ -624,13 +653,16 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         setRealMessages(msgs);
         await markMessagesAsRead(convId, user.id);
         if (cancelled) return;
+        void loadStudentConversations(false);
 
         const sub = subscribeToConversationMessages(convId, (newMsg) => {
           setRealMessages(prev => {
             if (prev.some(m => m.id === newMsg.id)) return prev;
             return [...prev, newMsg];
           });
-          markMessagesAsRead(convId, user.id);
+          markMessagesAsRead(convId, user.id).then(() => {
+            void loadStudentConversations(false);
+          });
         });
         if (cancelled) {
           sub();
@@ -925,6 +957,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         if (found.isLive && found.activeSessionUrl) {
           handleJoinLiveTutorSession(found);
         } else {
+          setActiveNav('home');
           openTutorProfile(found, 'home');
         }
       }
@@ -1023,7 +1056,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const t = makeT(language);
 
   const formatCurrency = (val: number) => {
-    const amountDzd = val > 200 ? Math.round(val) : Math.round(val * 200);
+    const amountDzd = Math.round(val);
     return `${fmtNumber(language, amountDzd)} ${t('DZD', 'د.ج', 'DA')}`;
   };
 
@@ -1075,12 +1108,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       setScreen('packages');
       return true;
     }
-    if (screen === 'packages' || screen === 'success' || screen === 'dashboard' || screen === 'schedule') {
+    if (screen === 'packages' || screen === 'success' || screen === 'dashboard' || screen === 'schedule' || screen === 'messages') {
       setScreen('home');
       return true;
     }
     if (screen === 'chat') {
-      setScreen(selectedTutor ? 'tutor-profile' : 'home');
+      if (chatBackScreen === 'messages') void loadStudentConversations(false);
+      setScreen(chatBackScreen);
       return true;
     }
     if (screen === 'payment') {
@@ -1492,15 +1526,26 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     if (resolvedTutorId && isValidUuid(resolvedTutorId) && isValidUuid(user.id)) {
       try {
-        await supabase.from('reviews').insert({
-          tutor_id: resolvedTutorId,
-          student_id: user.id,
-          session_id: isValidUuid(reviewTarget.id) ? reviewTarget.id : null,
-          rating: Math.max(1, Math.min(5, Math.round(reviewStars))),
-          comment: reviewMessage.trim().slice(0, 1000)
-        });
-      } catch (_err) {
-        // Trigger recomputes aggregate rating server-side; ignore duplicate session review
+        const { error } = await supabase
+          .from('reviews')
+          .upsert(
+            {
+              tutor_id: resolvedTutorId,
+              student_id: user.id,
+              session_id: isValidUuid(reviewTarget.id) ? reviewTarget.id : null,
+              rating: Math.max(1, Math.min(5, Math.round(reviewStars))),
+              comment: reviewMessage.trim().slice(0, 1000) || null,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'tutor_id,student_id' }
+          );
+        if (error) {
+          console.error('Failed to save review:', error.message);
+        } else {
+          void fetchApprovedTutors();
+        }
+      } catch (err) {
+        console.error('Exception saving review:', err);
       }
     }
 
@@ -1634,6 +1679,37 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const toggleFav = (id: string) =>
     setFavorites(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
 
+  const openConversationChat = (conv: ConversationSummary) => {
+    const matched = tutorsList.find(tut => tut.user_id === conv.tutor_id || tut.id === conv.tutor_id);
+    const tutorForChat: Tutor = matched || {
+      id: conv.tutor_id,
+      user_id: conv.tutor_id,
+      name: conv.participantName || t('Tutor', 'أستاذ', 'Professeur'),
+      nameAr: conv.participantName || t('Tutor', 'أستاذ', 'Professeur'),
+      bio: '',
+      bioAr: '',
+      subjects: [],
+      hourlyRate: 0,
+      rating: null,
+      reviewCount: 0,
+      studentsCount: 0,
+      experienceYears: 0,
+      languages: [],
+      avatarUrl: conv.participantAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(conv.participantName || 'Tutor')}&background=2563EB&color=fff&size=150`,
+      isOnline: false,
+      responseTime: null,
+      isVerified: false,
+      category: '',
+      levelId: '',
+      schedule: []
+    };
+    setRealMessages([]);
+    setActiveConversationId(conv.id);
+    setSelectedTutor(tutorForChat);
+    setChatBackScreen('messages');
+    nav('chat');
+  };
+
   const sendMessage = async () => {
     if (!chatInput.trim() || !selectedTutor || !user?.id) return;
     const text = chatInput.trim();
@@ -1649,10 +1725,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       tutorUserId = tData?.user_id;
     }
     const targetReceiverId = tutorUserId || selectedTutor.id;
-    if (!targetReceiverId) return;
+    if (!targetReceiverId) {
+      setChatInput(text);
+      return;
+    }
 
     const convId = activeConversationId || await getOrCreateConversation(user.id, targetReceiverId);
-    if (!convId) return;
+    if (!convId) {
+      setChatInput(text);
+      alert(t(
+        'Failed to start conversation. Please try again.',
+        'تعذّر بدء المحادثة. يرجى المحاولة مرة أخرى.',
+        'Impossible de démarrer la conversation. Veuillez réessayer.'
+      ));
+      return;
+    }
 
     const tempId = `temp-${Date.now()}`;
     const tempMsg: DBMessage = {
@@ -1668,16 +1755,31 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     setRealMessages(prev => [...prev, tempMsg]);
 
-    const sent = await sendChatMessage({
+    const saved = await sendChatMessage({
       conversationId: convId,
       senderId: user.id,
       receiverId: targetReceiverId,
       content: text
     });
 
-    if (sent) {
-      setRealMessages(prev => prev.map(m => m.id === tempId ? sent : m));
+    if (!saved) {
+      setRealMessages(prev => prev.filter(m => m.id !== tempId));
+      setChatInput(text);
+      alert(t(
+        'Failed to send message. Please check your connection and try again.',
+        'فشل إرسال الرسالة. يرجى التحقق من اتصالك والمحاولة مرة أخرى.',
+        'Échec de l\'envoi du message. Veuillez vérifier votre connexion et réessayer.'
+      ));
+      return;
     }
+
+    setRealMessages(prev => {
+      if (prev.some(m => m.id === saved.id)) {
+        return prev.filter(m => m.id !== tempId);
+      }
+      return prev.map(m => (m.id === tempId ? saved : m));
+    });
+    void loadStudentConversations(false);
   };
 
   const renderActiveScreen = () => {
@@ -2911,17 +3013,22 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             {/* Compact Horizontal Quick Action Pills */}
             <div className="grid grid-cols-3 gap-2.5 mt-3.5 lg:mt-0 lg:col-span-5">
               {[
-                { label: t('Schedule', 'المواعيد', 'Planning'), img: '/images/icons/schedule.webp', onClick: () => { switchTab('schedule'); } },
-                { label: t('Progress', 'تقدمي', 'Progrès'), img: '/images/icons/progress.webp', onClick: () => switchTab('dashboard') },
-                { label: t('Messages', 'المحادثة', 'Messages'), img: '/images/icons/messages.webp', onClick: () => { if (tutorsList.length > 0) { setSelectedTutor(tutorsList[0]); nav('chat'); } else { nav('tutors'); } } },
-              ].map(({ label, img, onClick }) => (
+                { label: t('Schedule', 'المواعيد', 'Planning'), img: '/images/icons/schedule.webp', badge: 0, onClick: () => { switchTab('schedule'); } },
+                { label: t('Progress', 'تقدمي', 'Progrès'), img: '/images/icons/progress.webp', badge: 0, onClick: () => switchTab('dashboard') },
+                { label: t('Messages', 'المحادثات', 'Messages'), img: '/images/icons/messages.webp', badge: totalUnreadMessages, onClick: () => { void loadStudentConversations(false); nav('messages'); } },
+              ].map(({ label, img, badge, onClick }) => (
                 <button
                   key={label}
                   onClick={onClick}
-                  className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer lg:h-12"
+                  className="relative h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer lg:h-12"
                 >
                   <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[21px] h-[21px] object-contain shrink-0" />
                   <span className="text-[13px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
+                  {badge > 0 && (
+                    <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 bg-[#2563EB] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-canvas)] tabular-nums">
+                      {badge > 9 ? '9+' : badge}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -3662,7 +3769,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       <div className="relative z-10 flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => { setSelectedTutor(tutor); nav('chat'); }}
+                          onClick={() => { setActiveConversationId(null); setRealMessages([]); setSelectedTutor(tutor); setChatBackScreen('tutors'); nav('chat'); }}
                           aria-label={t('Message', 'مراسلة', 'Message')}
                           className="w-8 h-8 rounded-full hover:bg-[var(--tm-surface-subtle)] tm-brand-text flex items-center justify-center active:scale-90 transition-transform"
                         >
@@ -3894,7 +4001,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <div className="hidden lg:flex gap-2.5">
               <button
                 type="button"
-                onClick={() => { nav('chat'); }}
+                onClick={() => { setActiveConversationId(null); setRealMessages([]); setChatBackScreen('tutor-profile'); nav('chat'); }}
                 className="flex-1 h-12 tm-surface border tm-border tm-brand-text rounded-full font-bold text-sm active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none cursor-pointer"
               >
                 <PhChatCircleDots size={18} weight="regular" /> {t('Message', 'مراسلة', 'Message')}
@@ -4076,7 +4183,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-3 lg:hidden">
         <button
           type="button"
-          onClick={() => { nav('chat'); }}
+          onClick={() => { setActiveConversationId(null); setRealMessages([]); setChatBackScreen('tutor-profile'); nav('chat'); }}
           className="flex-1 h-12 tm-surface border tm-border tm-brand-text rounded-full font-bold text-sm active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
         >
           <PhChatCircleDots size={18} weight="regular" /> {t('Message', 'مراسلة', 'Message')}
@@ -4324,6 +4431,141 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     </div>
   );
 
+  if (screen === 'messages') return (
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => nav('home')}
+            aria-label={t('Back', 'رجوع', 'Retour')}
+            className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
+          >
+            <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
+          </button>
+          <div className="min-w-0 text-start">
+            <h1 className="font-extrabold tm-ink text-[18px] leading-tight truncate">
+              {t('Messages', 'المحادثات', 'Messages')}
+            </h1>
+            {totalUnreadMessages > 0 && (
+              <p className="text-xs tm-brand-text font-semibold tabular-nums mt-0.5">
+                {t(`${totalUnreadMessages} unread`, `${totalUnreadMessages} غير مقروءة`, `${totalUnreadMessages} non lus`)}
+              </p>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div key="messages" className="flex-1 overflow-y-auto p-4 pb-10 space-y-3 tm-stagger">
+        {loadingConversations && studentConversations.length === 0 ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-3">
+            <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
+            <p className="text-xs tm-ink-muted font-medium">
+              {t('Loading conversations...', 'جاري تحميل المحادثات...', 'Chargement des conversations...')}
+            </p>
+          </div>
+        ) : studentConversations.length === 0 ? (
+          <div className="tm-surface rounded-[20px] border tm-border px-6 py-10 text-center space-y-4">
+            <img
+              src="/images/icons/messages.webp"
+              alt=""
+              aria-hidden="true"
+              width={64}
+              height={64}
+              decoding="async"
+              className="w-16 h-16 object-contain mx-auto drop-shadow-[0_6px_14px_rgba(37,99,235,0.16)]"
+            />
+            <div className="space-y-1.5">
+              <h2 className="font-extrabold tm-ink text-base">
+                {t('No messages yet', 'لا توجد محادثات بعد', 'Aucun message pour le moment')}
+              </h2>
+              <p className="text-xs tm-ink-muted max-w-[260px] mx-auto leading-relaxed">
+                {t(
+                  'Start a conversation with any tutor to ask about lessons, availability, or goals.',
+                  'ابدأ محادثة مع أي أستاذ للاستفسار عن الحصص أو الأوقات المتاحة.',
+                  'Démarrez une conversation avec un professeur pour poser vos questions.'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => nav('tutors')}
+              className="h-11 px-6 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs active:scale-[0.98] transition-transform"
+            >
+              {t('Browse Tutors', 'تصفح الأساتذة', 'Parcourir les profs')}
+            </button>
+          </div>
+        ) : (
+          studentConversations.map((conv) => {
+            const matchedTutor = tutorsList.find(
+              tut => tut.user_id === conv.tutor_id || tut.id === conv.tutor_id
+            );
+            const displayName = matchedTutor?.name || conv.participantName || t('Tutor', 'أستاذ', 'Professeur');
+            const avatarSrc =
+              matchedTutor?.avatarUrl ||
+              conv.participantAvatar ||
+              `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=2563EB&color=fff&size=150`;
+            const unread = conv.unreadCount || 0;
+            const timeLabel = conv.last_message_at
+              ? fmtDateTime(language, conv.last_message_at, {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '';
+
+            return (
+              <button
+                key={conv.id}
+                type="button"
+                onClick={() => openConversationChat(conv)}
+                className="w-full tm-surface rounded-[20px] border tm-border p-4 text-start tm-card-interactive flex items-center gap-3.5 select-none cursor-pointer"
+              >
+                <div className="relative shrink-0">
+                  <img
+                    src={avatarSrc}
+                    alt={displayName}
+                    className="w-12 h-12 rounded-2xl object-cover border tm-border"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=2563EB&color=fff&size=150`;
+                    }}
+                  />
+                  {matchedTutor?.isLive && (
+                    <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className={`text-[15px] leading-snug truncate ${unread > 0 ? 'font-extrabold tm-ink' : 'font-bold tm-ink'}`}>
+                      {displayName}
+                    </p>
+                    {timeLabel && (
+                      <span className={`text-[11px] shrink-0 tabular-nums ${unread > 0 ? 'tm-brand-text font-bold' : 'tm-ink-muted font-medium'}`}>
+                        {timeLabel}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <p className={`text-xs truncate ${unread > 0 ? 'tm-ink font-semibold' : 'tm-ink-muted'}`}>
+                      {conv.last_message || t('Tap to view conversation', 'اضغط لفتح المحادثة', 'Appuyez pour ouvrir')}
+                    </p>
+                    {unread > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#2563EB] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                        {unread > 99 ? '99+' : unread}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
   if (screen === 'chat' && selectedTutor) return (
     <div
       className="w-full tm-app-shell tm-canvas flex flex-col overflow-hidden"
@@ -4333,7 +4575,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => nav('tutor-profile')}
+            onClick={() => { if (chatBackScreen === 'messages') void loadStudentConversations(false); nav(chatBackScreen); }}
             aria-label={t('Back', 'رجوع', 'Retour')}
             className="w-9 h-9 rounded-full tm-surface-subtle border tm-border tm-ink flex items-center justify-center shrink-0 active:scale-95 transition-transform duration-150"
           >

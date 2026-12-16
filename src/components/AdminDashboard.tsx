@@ -71,11 +71,65 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const [tutorStatusFilter, setTutorStatusFilter] = useState('all');
   const [sessionFilter, setSessionFilter] = useState('all');
   const [selectedTutor, setSelectedTutor] = useState<any | null>(null);
+  const [signedIdDocUrl, setSignedIdDocUrl] = useState<string>('');
+  const [loadingIdDoc, setLoadingIdDoc] = useState<boolean>(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [updatingTutorId, setUpdatingTutorId] = useState<string | null>(null);
+
+  const selectedRawIdDocUrl = String(
+    selectedTutor?.id_document_url || selectedTutor?.identity_document_url || ''
+  ).trim();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedRawIdDocUrl) {
+      setSignedIdDocUrl('');
+      setLoadingIdDoc(false);
+      return;
+    }
+    if (/^https?:\/\//i.test(selectedRawIdDocUrl)) {
+      setSignedIdDocUrl(selectedRawIdDocUrl);
+      setLoadingIdDoc(false);
+      return;
+    }
+    if (selectedRawIdDocUrl.startsWith('id-documents:')) {
+      const storagePath = selectedRawIdDocUrl.slice('id-documents:'.length);
+      if (!storagePath) {
+        setSignedIdDocUrl('');
+        setLoadingIdDoc(false);
+        return;
+      }
+      setSignedIdDocUrl('');
+      setLoadingIdDoc(true);
+      supabase.storage
+        .from('id-documents')
+        .createSignedUrl(storagePath, 300)
+        .then(({ data, error }) => {
+          if (cancelled) return;
+          if (!error && data?.signedUrl) {
+            setSignedIdDocUrl(data.signedUrl);
+          } else {
+            console.warn('Failed to create signed URL for ID document:', error?.message);
+            setSignedIdDocUrl('');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSignedIdDocUrl('');
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingIdDoc(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setSignedIdDocUrl('');
+    setLoadingIdDoc(false);
+    return undefined;
+  }, [selectedRawIdDocUrl]);
 
   useBackHandler(() => {
     if (showLogoutConfirm) {
@@ -1336,17 +1390,19 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 )}
               </div>
 
-              {(() => {
-                const rawDocUrl = String(selectedTutor.id_document_url || selectedTutor.identity_document_url || '').trim();
-                const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
-                return safeDocUrl ? (
-                  <div className="lg:col-span-2 tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
-                    <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
-                      <IdentificationCard size={18} weight="regular" />
-                      <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
-                    </h4>
+              {selectedRawIdDocUrl && (
+                <div className="lg:col-span-2 tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
+                  <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
+                    <IdentificationCard size={18} weight="regular" />
+                    <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
+                  </h4>
+                  {loadingIdDoc ? (
+                    <p className="text-xs tm-ink-muted font-medium">
+                      {t('Preparing secure document link...', 'جاري تجهيز رابط الوثيقة الآمن...', 'Préparation du lien sécurisé...')}
+                    </p>
+                  ) : signedIdDocUrl ? (
                     <a
-                      href={safeDocUrl}
+                      href={signedIdDocUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[42px] inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-full font-bold text-xs transition-colors"
@@ -1354,9 +1410,13 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       <FileText size={16} weight="regular" />
                       <span>{t('View Uploaded Identity Document', 'فتح معاينة وثيقة الهوية', 'Voir le document')}</span>
                     </a>
-                  </div>
-                ) : null;
-              })()}
+                  ) : (
+                    <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                      {t('Unable to load secure document link.', 'تعذر تحميل رابط الوثيقة الآمن.', 'Impossible de charger le lien du document.')}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Verification & Status Actions */}

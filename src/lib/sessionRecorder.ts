@@ -28,6 +28,7 @@ export interface StartSessionRecorderOptions {
 function pickBestRecorderMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp9,opus',
     'video/webm',
@@ -71,11 +72,72 @@ function drawCoverOrContain(
   const x = dstX + (dstW - w) / 2;
   const y = dstY + (dstH - h) / 2;
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(dstX, dstY, dstW, dstH);
-  ctx.clip();
-  ctx.drawImage(source, x, y, w, h);
-  ctx.restore();
+  try {
+    ctx.beginPath();
+    ctx.rect(dstX, dstY, dstW, dstH);
+    ctx.clip();
+    ctx.drawImage(source, x, y, w, h);
+  } catch {
+    // Ignore transient frame decode or WebView drawImage errors
+  } finally {
+    ctx.restore();
+  }
+}
+
+function isVideoVisible(video: HTMLVideoElement): boolean {
+  if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return false;
+  }
+  if (video.hidden) return false;
+  if (video.isConnected && typeof window !== 'undefined') {
+    try {
+      const style = window.getComputedStyle(video);
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        parseFloat(style.opacity || '1') === 0
+      ) {
+        return false;
+      }
+      const rect = video.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return false;
+      }
+    } catch {
+      // Fall through if computed style or layout rect is unavailable
+    }
+  }
+  return true;
+}
+
+function selectStageVideos(getStageVideos: () => HTMLVideoElement[]): HTMLVideoElement[] {
+  const domTagged =
+    typeof document !== 'undefined'
+      ? Array.from(document.querySelectorAll<HTMLVideoElement>('video[data-tm-record-video="true"]')).filter(
+          isVideoVisible
+        )
+      : [];
+
+  let candidates: HTMLVideoElement[];
+  if (domTagged.length > 0) {
+    candidates = domTagged;
+  } else {
+    const rawVisible = getStageVideos().filter(isVideoVisible);
+    const rawTagged = rawVisible.filter((v) => v.getAttribute('data-tm-record-video') === 'true');
+    candidates = rawTagged.length > 0 ? rawTagged : rawVisible;
+  }
+
+  // Deduplicate videos backed by the same MediaStream (e.g. duplicate fullscreen clone)
+  const seenStreams = new Set<MediaProvider>();
+  const unique: HTMLVideoElement[] = [];
+  for (const video of candidates) {
+    if (video.srcObject) {
+      if (seenStreams.has(video.srcObject)) continue;
+      seenStreams.add(video.srcObject);
+    }
+    unique.push(video);
+  }
+  return unique;
 }
 
 export function isSessionRecordingSupported(): boolean {
@@ -92,8 +154,11 @@ export function startSessionRecorder(
     return null;
   }
 
-  const width = 1280;
-  const height = 720;
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const width = isMobile ? 960 : 1280;
+  const height = isMobile ? 540 : 720;
+  const fps = isMobile ? 10 : 15;
+  const videoBitsPerSecond = isMobile ? 600_000 : 1_000_000;
   const compCanvas = document.createElement('canvas');
   compCanvas.width = width;
   compCanvas.height = height;
@@ -108,6 +173,9 @@ export function startSessionRecorder(
 
   const attachLiveAudioTracks = () => {
     if (!audioCtx || !audioDest) return;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
     const streams = options.getAudioStreams();
     for (const stream of streams) {
       if (!stream) continue;
@@ -160,9 +228,7 @@ export function startSessionRecorder(
     ctx.fillRect(0, 0, width, height);
 
     const wbCanvas = options.getWhiteboardCanvas();
-    const videos = options
-      .getStageVideos()
-      .filter((v) => v && v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0);
+    const videos = selectStageVideos(options.getStageVideos);
 
     if (wbCanvas && wbCanvas.width > 0 && wbCanvas.height > 0) {
       // Whiteboard full-frame + small speaker PiP in bottom-right
@@ -171,8 +237,8 @@ export function startSessionRecorder(
       drawCoverOrContain(ctx, wbCanvas, wbCanvas.width, wbCanvas.height, 0, 0, width, height, 'contain');
 
       if (videos.length > 0) {
-        const pipW = 240;
-        const pipH = 136;
+        const pipW = isMobile ? 192 : 240;
+        const pipH = isMobile ? 108 : 136;
         const pipX = width - pipW - 18;
         const pipY = height - pipH - 18;
         ctx.save();
@@ -259,14 +325,14 @@ export function startSessionRecorder(
   };
 
   drawFrame();
-  const frameInterval = window.setInterval(drawFrame, Math.round(1000 / 15));
+  const frameInterval = window.setInterval(drawFrame, Math.round(1000 / fps));
   const tickInterval = window.setInterval(() => {
     if (stopped) return;
     attachLiveAudioTracks();
     options.onTick?.(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
   }, 1000);
 
-  const canvasStream = compCanvas.captureStream(15);
+  const canvasStream = compCanvas.captureStream(fps);
   const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
   if (audioDest) {
     combinedTracks.push(...audioDest.stream.getAudioTracks());
@@ -280,8 +346,8 @@ export function startSessionRecorder(
     recorder = new MediaRecorder(
       combinedStream,
       mimeType
-        ? { mimeType, videoBitsPerSecond: 1_400_000, audioBitsPerSecond: 96_000 }
-        : { videoBitsPerSecond: 1_400_000, audioBitsPerSecond: 96_000 }
+        ? { mimeType, videoBitsPerSecond, audioBitsPerSecond: 96_000 }
+        : { videoBitsPerSecond, audioBitsPerSecond: 96_000 }
     );
   } catch {
     window.clearInterval(frameInterval);
@@ -298,7 +364,21 @@ export function startSessionRecorder(
     }
   };
 
-  recorder.start(1000);
+  if (audioCtx && audioCtx.state === 'suspended') {
+    void (async () => {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        await audioCtx.resume().catch(() => {});
+      }
+      if (stopped || recorder.state !== 'inactive') return;
+      try {
+        recorder.start(1000);
+      } catch {
+        // ignore if stopped or recorder failed to start after resume
+      }
+    })();
+  } else {
+    recorder.start(1000);
+  }
 
   const stop = (): Promise<SessionRecordingOutput | null> => {
     if (stopped) return Promise.resolve(null);

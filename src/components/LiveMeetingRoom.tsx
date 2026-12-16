@@ -30,6 +30,7 @@ import {
   ThumbsUp,
   Users,
   Video,
+  Volume2,
   VolumeX,
   X
 } from 'lucide-react';
@@ -57,7 +58,7 @@ import {
 
 function withMediaTimeout(
   promise: Promise<MediaStream>,
-  timeoutMs = 8000
+  timeoutMs = 25000
 ): Promise<MediaStream> {
   let timedOut = false;
   let timerId: number | undefined;
@@ -113,7 +114,7 @@ function renderReactionIcon(key: string) {
 
 function VideoStreamTile({
   stream,
-  muted = false,
+  muted: _muted = true,
   mirror = false,
   participant,
   isLocal = false,
@@ -179,7 +180,8 @@ function VideoStreamTile({
         ref={videoRef}
         autoPlay
         playsInline
-        muted={muted}
+        muted={true}
+        data-tm-record-video={hasLiveVideo && !isFullscreen ? 'true' : undefined}
         className={`absolute inset-0 w-full h-full ${
           isFullscreen || participant.isSharingScreen
             ? 'object-contain bg-slate-950'
@@ -330,6 +332,50 @@ function VideoStreamTile({
   );
 }
 
+function RemoteAudioPlayer({
+  peerId,
+  stream,
+  onAudioBlocked,
+  onRegisterAudioEl
+}: {
+  peerId: string;
+  stream: MediaStream;
+  onAudioBlocked: () => void;
+  onRegisterAudioEl: (peerId: string, el: HTMLAudioElement | null) => void;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    onRegisterAudioEl(peerId, el);
+    return () => {
+      onRegisterAudioEl(peerId, null);
+    };
+  }, [peerId, onRegisterAudioEl]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    const tryPlay = () => {
+      el.play().catch((err: unknown) => {
+        if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
+          onAudioBlocked();
+        }
+      });
+    };
+    tryPlay();
+    stream.addEventListener?.('addtrack', tryPlay);
+    return () => {
+      stream.removeEventListener?.('addtrack', tryPlay);
+    };
+  }, [stream, onAudioBlocked]);
+
+  return <audio ref={audioRef} autoPlay playsInline />;
+}
+
 export default function LiveMeetingRoom({
   roomId,
   userName,
@@ -364,6 +410,8 @@ export default function LiveMeetingRoom({
   const [pinnedUserId, setPinnedUserId] = useState<string | null>(null);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [showReactionsMenu, setShowReactionsMenu] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [copiedRoomId, setCopiedRoomId] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
@@ -496,6 +544,10 @@ export default function LiveMeetingRoom({
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const canvasStreamRef = useRef<MediaStream | null>(null);
+  const pendingCanvasStreamRef = useRef<boolean>(false);
+  const isFlippingCameraRef = useRef<boolean>(false);
+  const remoteAudioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const stopAndSaveSessionRecordingRef = useRef<() => Promise<void>>(async () => {});
   const startTimeMsRef = useRef<number>(Date.now());
   const historyIdRef = useRef<string | null>(null);
   const sidePanelRef = useRef<'none' | 'chat' | 'participants'>(sidePanel);
@@ -515,6 +567,115 @@ export default function LiveMeetingRoom({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  const handleRegisterAudioEl = useCallback(
+    (peerId: string, el: HTMLAudioElement | null) => {
+      if (el) {
+        remoteAudioElsRef.current.set(peerId, el);
+      } else {
+        remoteAudioElsRef.current.delete(peerId);
+      }
+    },
+    []
+  );
+
+  const handleAudioBlocked = useCallback(() => {
+    setAudioBlocked(true);
+  }, []);
+
+  const handleUnblockAudio = useCallback(() => {
+    setAudioBlocked(false);
+    remoteAudioElsRef.current.forEach((el) => {
+      el.play().catch((err: unknown) => {
+        if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
+          setAudioBlocked(true);
+        }
+      });
+    });
+  }, []);
+
+  // Keep screen awake during live class (Web Wake Lock API + Android native bridge)
+  useEffect(() => {
+    let active = true;
+    let wakeLockSentinel: { release: () => Promise<void> } | null = null;
+    const nav =
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & {
+            wakeLock?: {
+              request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+            };
+          })
+        : null;
+    const androidBridge =
+      typeof window !== 'undefined'
+        ? (
+            window as unknown as {
+              TeachMeDownload?: { setKeepScreenOn?: (keep: boolean) => void };
+            }
+          ).TeachMeDownload
+        : undefined;
+
+    const requestWakeLock = async () => {
+      if (!active || !nav?.wakeLock?.request) return;
+      try {
+        wakeLockSentinel = await nav.wakeLock.request('screen');
+        if (!active && wakeLockSentinel) {
+          wakeLockSentinel.release().catch(() => {});
+          wakeLockSentinel = null;
+        }
+      } catch (_) {
+        // Wake lock unsupported or denied in current context
+      }
+    };
+
+    try {
+      androidBridge?.setKeepScreenOn?.(true);
+    } catch (_) {}
+    void requestWakeLock();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (wakeLockSentinel) {
+        wakeLockSentinel.release().catch(() => {});
+        wakeLockSentinel = null;
+      }
+      try {
+        androidBridge?.setKeepScreenOn?.(false);
+      } catch (_) {}
+    };
+  }, []);
+
+  // Cleanly stop/release active session recorder if component unmounts unexpectedly
+  useEffect(() => {
+    return () => {
+      const activeRec = sessionRecorderRef.current;
+      if (activeRec) {
+        sessionRecorderRef.current = null;
+        activeRec.stop().catch(() => {});
+      }
+    };
+  }, []);
+
+  // Close leave confirmation modal on Escape key
+  useEffect(() => {
+    if (!showLeaveConfirm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowLeaveConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showLeaveConfirm]);
 
   const stopAllMediaTracks = useCallback(() => {
     if (localStreamRef.current) {
@@ -657,7 +818,7 @@ export default function LiveMeetingRoom({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Acquire camera + microphone with fast mobile constraints, 8s timeout & 5-step fallback
+  // Acquire camera + microphone with fast mobile constraints, 25s timeout & 5-step fallback
   const acquireMediaStream = useCallback(
     async (preferredFacing: 'user' | 'environment'): Promise<MediaStream | null> => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -686,7 +847,7 @@ export default function LiveMeetingRoom({
               frameRate: { ideal: 24, max: 30 }
             }
           }),
-          8000
+          25000
         );
         setMediaNotice(null);
         return stream;
@@ -695,7 +856,7 @@ export default function LiveMeetingRoom({
         try {
           const fallbackStream = await withMediaTimeout(
             navigator.mediaDevices.getUserMedia({ audio: true, video: true }),
-            8000
+            25000
           );
           setMediaNotice(null);
           return fallbackStream;
@@ -710,7 +871,7 @@ export default function LiveMeetingRoom({
                 },
                 video: false
               }),
-              8000
+              25000
             );
             setMediaNotice(
               t(
@@ -724,7 +885,7 @@ export default function LiveMeetingRoom({
             try {
               const videoOnlyStream = await withMediaTimeout(
                 navigator.mediaDevices.getUserMedia({ audio: false, video: true }),
-                8000
+                25000
               );
               setMediaNotice(
                 t(
@@ -835,6 +996,7 @@ export default function LiveMeetingRoom({
           if (cmd.type === 'end-room') {
             if (isLeavingRef.current) return;
             isLeavingRef.current = true;
+            setShowLeaveConfirm(false);
             exitStageFullscreen();
             showToast(
               t(
@@ -845,6 +1007,9 @@ export default function LiveMeetingRoom({
             );
             window.setTimeout(async () => {
               try {
+                if (sessionRecorderRef.current) {
+                  await stopAndSaveSessionRecordingRef.current();
+                }
                 if (historyIdRef.current) {
                   await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
                 }
@@ -1022,8 +1187,14 @@ export default function LiveMeetingRoom({
 
     try {
       const micStream = await withMediaTimeout(
-        navigator.mediaDevices.getUserMedia({ audio: true }),
-        8000
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        }),
+        25000
       );
       const newAudioTrack = micStream.getAudioTracks().find((tr) => tr.readyState === 'live');
       if (!newAudioTrack) {
@@ -1107,12 +1278,12 @@ export default function LiveMeetingRoom({
               height: { ideal: 480, max: 720 }
             }
           }),
-          8000
+          25000
         );
       } catch (_errConstraints) {
         camStream = await withMediaTimeout(
           navigator.mediaDevices.getUserMedia({ video: true }),
-          8000
+          25000
         );
       }
       const newVideoTrack = camStream.getVideoTracks().find((tr) => tr.readyState === 'live');
@@ -1150,7 +1321,18 @@ export default function LiveMeetingRoom({
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
-    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+    if (isFlippingCameraRef.current) return;
+    isFlippingCameraRef.current = true;
+
+    const prevFacing = facingMode;
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
+    const audioTracks = localStreamRef.current
+      ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+      : [];
+
+    // Android Camera2 requires releasing the active video track before opening the opposite lens
+    localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+
     try {
       let newStream: MediaStream;
       try {
@@ -1163,26 +1345,22 @@ export default function LiveMeetingRoom({
             },
             audio: false
           }),
-          8000
+          25000
         );
-      } catch (_exactErr) {
+      } catch (_exactConstraintsErr) {
         newStream = await withMediaTimeout(
           navigator.mediaDevices.getUserMedia({
-            video: { facingMode: nextFacing },
+            video: { facingMode: { exact: nextFacing } },
             audio: false
           }),
-          8000
+          25000
         );
       }
       const newVideoTrack = newStream.getVideoTracks().find((tr) => tr.readyState === 'live');
       if (!newVideoTrack) {
         newStream.getTracks().forEach((tr) => tr.stop());
-        return;
+        throw new Error('No live video track');
       }
-      const audioTracks = localStreamRef.current
-        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
-        : [];
-      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
       // Always create a fresh MediaStream reference so VideoStreamTile re-binds srcObject on Android WebView/Safari
       const freshStream = new MediaStream([...audioTracks, newVideoTrack]);
       localStreamRef.current = freshStream;
@@ -1192,11 +1370,61 @@ export default function LiveMeetingRoom({
       await replaceOutgoingVideoTrack(newVideoTrack, false);
       controllerRef.current?.updateLocalState({ isCameraOff: false });
     } catch (_) {
-      // Camera switch unavailable on this device; preserve current facingMode
+      // Switching failed: re-acquire previous camera lens and notify user
+      try {
+        let restoredStream: MediaStream;
+        try {
+          restoredStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: prevFacing,
+                width: { ideal: 640, max: 1280 },
+                height: { ideal: 480, max: 720 }
+              },
+              audio: false
+            }),
+            25000
+          );
+        } catch (_prevConstraintsErr) {
+          restoredStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
+            25000
+          );
+        }
+        const restoredTrack = restoredStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+        if (restoredTrack) {
+          const restoredMediaStream = new MediaStream([...audioTracks, restoredTrack]);
+          localStreamRef.current = restoredMediaStream;
+          setLocalStream(restoredMediaStream);
+          setIsCameraOff(false);
+          await replaceOutgoingVideoTrack(restoredTrack, false);
+          controllerRef.current?.updateLocalState({ isCameraOff: false });
+        } else {
+          restoredStream.getTracks().forEach((tr) => tr.stop());
+          throw new Error('Could not restore camera');
+        }
+      } catch (_restoreErr) {
+        const audioOnlyStream = audioTracks.length > 0 ? new MediaStream(audioTracks) : null;
+        localStreamRef.current = audioOnlyStream;
+        setLocalStream(audioOnlyStream);
+        setIsCameraOff(true);
+        await replaceOutgoingVideoTrack(null, false);
+        controllerRef.current?.updateLocalState({ isCameraOff: true });
+      }
+      showToast(
+        t(
+          'Could not switch camera on this device.',
+          'تعذر تبديل الكاميرا على هذا الجهاز.',
+          'Impossible de changer de caméra sur cet appareil.'
+        )
+      );
+    } finally {
+      isFlippingCameraRef.current = false;
     }
   };
 
   const stopScreenSharing = useCallback(async () => {
+    pendingCanvasStreamRef.current = false;
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
@@ -1219,16 +1447,19 @@ export default function LiveMeetingRoom({
     }
 
     const cStream = canvasStreamRef.current;
-    const videoTrack = cStream?.getVideoTracks()[0] || null;
-    if (videoTrack) {
-      if ('contentHint' in videoTrack) {
-        videoTrack.contentHint = 'detail';
-      }
-      setIsSharingScreen(true);
-      setIsStreamingCanvas(true);
-      await replaceOutgoingVideoTrack(videoTrack, true);
-      controllerRef.current?.updateLocalState({ isSharingScreen: true });
+    const videoTrack = cStream?.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
+    if (!videoTrack) {
+      pendingCanvasStreamRef.current = true;
+      return;
     }
+    pendingCanvasStreamRef.current = false;
+    if ('contentHint' in videoTrack) {
+      videoTrack.contentHint = 'detail';
+    }
+    setIsSharingScreen(true);
+    setIsStreamingCanvas(true);
+    await replaceOutgoingVideoTrack(videoTrack, true);
+    controllerRef.current?.updateLocalState({ isSharingScreen: true });
   }, [isTutor, replaceOutgoingVideoTrack]);
 
   const toggleScreenShare = async () => {
@@ -1303,9 +1534,25 @@ export default function LiveMeetingRoom({
     [applyWhiteboardEventToState]
   );
 
-  const handleCanvasStreamReady = useCallback((cStream: MediaStream | null) => {
-    canvasStreamRef.current = cStream;
-  }, []);
+  const handleCanvasStreamReady = useCallback(
+    (cStream: MediaStream | null) => {
+      canvasStreamRef.current = cStream;
+      if (cStream && pendingCanvasStreamRef.current) {
+        pendingCanvasStreamRef.current = false;
+        const videoTrack = cStream.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
+        if (videoTrack) {
+          if ('contentHint' in videoTrack) {
+            videoTrack.contentHint = 'detail';
+          }
+          setIsSharingScreen(true);
+          setIsStreamingCanvas(true);
+          void replaceOutgoingVideoTrack(videoTrack, true);
+          controllerRef.current?.updateLocalState({ isSharingScreen: true });
+        }
+      }
+    },
+    [replaceOutgoingVideoTrack]
+  );
 
   const handleToggleStudentDraw = async (studentId: string, currentlyAllowed: boolean) => {
     if (!isTutor || !controllerRef.current) return;
@@ -1478,6 +1725,10 @@ export default function LiveMeetingRoom({
     }
   }, [showRecordingToast, t]);
 
+  useEffect(() => {
+    stopAndSaveSessionRecordingRef.current = stopAndSaveSessionRecording;
+  }, [stopAndSaveSessionRecording]);
+
   const toggleSessionRecording = useCallback(async () => {
     if (isSavingRecording) return;
     if (sessionRecorderRef.current) {
@@ -1512,7 +1763,9 @@ export default function LiveMeetingRoom({
         return el;
       },
       getStageVideos: () => {
-        const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
+        const videos = Array.from(
+          document.querySelectorAll<HTMLVideoElement>('video[data-tm-record-video="true"]')
+        );
         return videos.filter((v) => v.offsetParent !== null && v.readyState >= 2);
       },
       onTick: (sec) => setRecordingSeconds(sec),
@@ -1536,6 +1789,7 @@ export default function LiveMeetingRoom({
   const handleEndRoomForAll = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    setShowLeaveConfirm(false);
     if (sessionRecorderRef.current) {
       await stopAndSaveSessionRecording();
     }
@@ -1558,15 +1812,12 @@ export default function LiveMeetingRoom({
       stopAllMediaTracks();
       onCloseRef.current();
     }
-  }, [exitStageFullscreen, stopAllMediaTracks]);
+  }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  const handleLeaveRoom = useCallback(async () => {
-    if (isTutor) {
-      await handleEndRoomForAll();
-      return;
-    }
+  const handleLeaveLocally = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    setShowLeaveConfirm(false);
     if (sessionRecorderRef.current) {
       await stopAndSaveSessionRecording();
     }
@@ -1580,37 +1831,34 @@ export default function LiveMeetingRoom({
       stopAllMediaTracks();
       onCloseRef.current();
     }
-  }, [isTutor, handleEndRoomForAll, exitStageFullscreen, stopAllMediaTracks]);
+  }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  // Android hardware Back cleanly ends the session for all when pressed by the tutor
+  // Android hardware Back opens safe confirmation dialog instead of abruptly leaving/ending
   useBackHandler(() => {
+    if (showLeaveConfirm) {
+      setShowLeaveConfirm(false);
+      return true;
+    }
     if (isStageFullscreen) {
       exitStageFullscreen();
       return true;
     }
-    void handleEndRoomForAll();
+    setShowLeaveConfirm(true);
     return true;
-  }, isTutor);
+  }, true);
 
-  // Best-effort end-room broadcast when the tutor closes the tab/window
+  // Warn before accidental refresh/close — never end the room for students on page refresh
   useEffect(() => {
-    if (!isTutor) return;
-    const handlePageExit = () => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (isLeavingRef.current) return;
-      isLeavingRef.current = true;
-      try {
-        controllerRef.current?.broadcastHostCommand({ type: 'end-room' });
-      } catch (_) {}
-      stopAllMediaTracks();
-      try {
-        onCloseRef.current();
-      } catch (_) {}
+      e.preventDefault();
+      e.returnValue = '';
     };
-    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
-      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [isTutor, stopAllMediaTracks]);
+  }, []);
 
   const copyRoomCode = () => {
     const shareUrl =
@@ -1676,6 +1924,19 @@ export default function LiveMeetingRoom({
       ref={rootContainerRef}
       className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased w-screen h-[100dvh] overflow-hidden"
     >
+      {/* Persistent Remote Audio Elements — never unmounted on Video/Whiteboard/Pin/Fullscreen switches */}
+      <div className="sr-only" aria-hidden="true">
+        {Object.entries(remoteStreams).map(([peerId, stream]) => (
+          <RemoteAudioPlayer
+            key={peerId}
+            peerId={peerId}
+            stream={stream}
+            onAudioBlocked={handleAudioBlocked}
+            onRegisterAudioEl={handleRegisterAudioEl}
+          />
+        ))}
+      </div>
+
       {/* Floating Vector Reactions */}
       {!showCinemaFullscreen && (
         <div className="fixed bottom-24 start-4 sm:start-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
@@ -1820,6 +2081,26 @@ export default function LiveMeetingRoom({
         </div>
       </header>
 
+      {/* Autoplay-Blocked Audio Unblock Banner */}
+      {audioBlocked && (
+        <div className="bg-[#2563EB] text-white px-4 py-2 flex items-center justify-center z-[65] shadow-md">
+          <button
+            type="button"
+            onClick={handleUnblockAudio}
+            className="min-h-[36px] px-4 py-1.5 rounded-full bg-white text-[#2563EB] hover:bg-blue-50 active:scale-95 text-xs font-extrabold flex items-center gap-2 shadow-sm transition-transform"
+          >
+            <Volume2 className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                'Tap to enable classroom audio',
+                'اضغط لتفعيل صوت الحصة',
+                'Appuyez pour activer le son'
+              )}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Optional Media Permission Notice Banner */}
       {mediaNotice && (
         <div className="bg-amber-500/12 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-amber-700 dark:text-amber-300 text-xs font-medium z-20">
@@ -1850,7 +2131,7 @@ export default function LiveMeetingRoom({
                             ? screenStream || localStream
                             : remoteStreams[pinnedParticipant.userId] || null
                         }
-                        muted={pinnedParticipant.userId === localUserId}
+                        muted={true}
                         mirror={
                           pinnedParticipant.userId === localUserId && facingMode === 'user'
                         }
@@ -1874,7 +2155,7 @@ export default function LiveMeetingRoom({
                                 ? screenStream || localStream
                                 : remoteStreams[p.userId] || null
                             }
-                            muted={p.userId === localUserId}
+                            muted={true}
                             mirror={p.userId === localUserId && facingMode === 'user'}
                             participant={p}
                             isLocal={p.userId === localUserId}
@@ -1915,7 +2196,7 @@ export default function LiveMeetingRoom({
                     <VideoStreamTile
                       key={remote.userId}
                       stream={remoteStreams[remote.userId] || null}
-                      muted={false}
+                      muted={true}
                       mirror={false}
                       participant={remote}
                       isLocal={false}
@@ -2073,7 +2354,7 @@ export default function LiveMeetingRoom({
                     <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                       <VideoStreamTile
                         stream={remoteStreams[remote.userId] || null}
-                        muted={false}
+                        muted={true}
                         participant={remote}
                         isLocal={false}
                         compact={true}
@@ -2674,17 +2955,17 @@ export default function LiveMeetingRoom({
             {isTutor && (
               <button
                 type="button"
-                onClick={handleEndRoomForAll}
+                onClick={() => setShowLeaveConfirm(true)}
                 className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95"
-                title={t('End session for all participants', 'إنهاء الحصة للجميع')}
+                title={t('End session for all participants', 'إنهاء الحصة للجميع', 'Terminer pour tous')}
               >
                 <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
               </button>
             )}
             <button
               type="button"
-              onClick={handleLeaveRoom}
-              aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
+              onClick={() => setShowLeaveConfirm(true)}
+              aria-label={isTutor ? t('Leave or end class', 'مغادرة أو إنهاء الحصة', 'Quitter ou terminer') : t('Leave', 'مغادرة', 'Quitter')}
               className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95 shadow-sm"
             >
               <PhoneOff className="w-4 h-4" />
@@ -2693,6 +2974,96 @@ export default function LiveMeetingRoom({
           </div>
         </div>
       </footer>
+
+      {/* Safe Leave / End-Class Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div
+          className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setShowLeaveConfirm(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tm-leave-confirm-title"
+            className="w-full max-w-sm tm-surface border tm-border rounded-[24px] p-5 shadow-2xl space-y-4 text-start animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 id="tm-leave-confirm-title" className="text-base font-extrabold tm-ink">
+                  {isTutor
+                    ? t('Leave or end class?', 'مغادرة أم إنهاء الحصة؟', 'Quitter ou terminer le cours ?')
+                    : t('Leave classroom?', 'مغادرة القاعة الدراسية؟', 'Quitter la salle ?')}
+                </h2>
+                <p className="text-xs tm-ink-muted leading-relaxed">
+                  {isTutor
+                    ? t(
+                        'Leaving keeps the classroom open so you can rejoin later. Ending closes the class for everyone.',
+                        'المغادرة تُبقي القاعة مفتوحة لتتمكن من العودة لاحقاً. الإنهاء يغلق الحصة للجميع.',
+                        'Quitter laisse la salle ouverte pour revenir plus tard. Terminer ferme le cours pour tous.'
+                      )
+                    : t(
+                        'You can rejoin anytime while the class is still live.',
+                        'يمكنك العودة في أي وقت طالما أن الحصة ما زالت جارية.',
+                        'Vous pourrez revenir tant que le cours est en direct.'
+                      )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                aria-label={t('Cancel', 'إلغاء', 'Annuler')}
+                className="w-8 h-8 rounded-full tm-surface-subtle border tm-border tm-ink flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isTutor ? (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveLocally()}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-all active:scale-[0.98]"
+                >
+                  {t('Leave & rejoin later', 'مغادرة والعودة لاحقاً', 'Quitter et revenir plus tard')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEndRoomForAll()}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                >
+                  {t('End class for everyone', 'إنهاء الحصة للجميع', 'Terminer le cours pour tous')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="w-full min-h-[40px] px-4 py-2 rounded-2xl text-xs font-semibold tm-ink-muted hover:opacity-80 transition-opacity"
+                >
+                  {t('Cancel', 'إلغاء', 'Annuler')}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-all active:scale-[0.98]"
+                >
+                  {t('Stay', 'البقاء', 'Rester')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveLocally()}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                >
+                  {t('Leave classroom', 'مغادرة القاعة', 'Quitter la salle')}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
