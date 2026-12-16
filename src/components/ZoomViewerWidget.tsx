@@ -360,7 +360,14 @@ export default function ZoomViewerWidget({
     followTeacherRef.current = followTeacher;
   }, [followTeacher]);
 
-  const lastTeacherViewportRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const lastTeacherViewportRef = useRef<{
+    scale?: number;
+    position?: { x: number; y: number };
+    centerX?: number;
+    centerY?: number;
+    worldW?: number;
+    worldH?: number;
+  } | null>(null);
   const viewportNoticeTimerRef = useRef<number | null>(null);
 
   // Board content state
@@ -799,15 +806,70 @@ export default function ZoomViewerWidget({
   // Expose WebRTC board stream
   useEffect(() => {
     if (!onCanvasStreamReady || !compositeCanvasRef.current) return;
+    let stream: MediaStream | null = null;
     try {
       const comp = compositeCanvasRef.current;
       if (typeof comp.captureStream === 'function') {
-        onCanvasStreamReady(comp.captureStream(20));
+        stream = comp.captureStream(20);
+        onCanvasStreamReady(stream);
       }
     } catch (_) {
       onCanvasStreamReady(null);
     }
+    return () => {
+      if (stream) {
+        stream.getTracks().forEach((tr) => tr.stop());
+      }
+      onCanvasStreamReady(null);
+    };
   }, [onCanvasStreamReady]);
+
+  const computeCameraFromViewportEvent = useCallback(
+    (vp: {
+      scale?: number;
+      position?: { x: number; y: number };
+      centerX?: number;
+      centerY?: number;
+      worldW?: number;
+      worldH?: number;
+    }) => {
+      const worldW = Number(vp.worldW);
+      const worldH = Number(vp.worldH);
+      const centerX = Number(vp.centerX);
+      const centerY = Number(vp.centerY);
+      const rect = stageRef.current?.getBoundingClientRect();
+      const stageW = rect?.width || 0;
+      const stageH = rect?.height || 0;
+
+      if (
+        Number.isFinite(worldW) &&
+        Number.isFinite(worldH) &&
+        worldW > 0 &&
+        worldH > 0 &&
+        Number.isFinite(centerX) &&
+        Number.isFinite(centerY) &&
+        stageW > 0 &&
+        stageH > 0
+      ) {
+        const fitZoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, Math.min(stageW / worldW, stageH / worldH))
+        );
+        return {
+          zoom: Number(fitZoom.toFixed(3)),
+          x: stageW / 2 - centerX * fitZoom,
+          y: stageH / 2 - centerY * fitZoom
+        };
+      }
+
+      return {
+        zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(vp.scale) || 1)),
+        x: Number(vp.position?.x) || 0,
+        y: Number(vp.position?.y) || 0
+      };
+    },
+    []
+  );
 
   // Apply incoming realtime whiteboard events losslessly
   const applySyncEvent = useCallback(
@@ -939,15 +1001,18 @@ export default function ZoomViewerWidget({
         }
       } else if (ev.type === 'viewport') {
         if (!isTutor && ev.senderId !== currentUserId) {
-          const nextCam = {
-            zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(ev.scale) || 1)),
-            x: Number(ev.position?.x) || 0,
-            y: Number(ev.position?.y) || 0
+          const vp = ev as {
+            scale?: number;
+            position?: { x: number; y: number };
+            centerX?: number;
+            centerY?: number;
+            worldW?: number;
+            worldH?: number;
           };
-          lastTeacherViewportRef.current = nextCam;
+          lastTeacherViewportRef.current = vp;
           setHasTeacherViewport(true);
           if (followTeacherRef.current) {
-            setCamera(nextCam);
+            setCamera(computeCameraFromViewportEvent(vp));
           }
         }
       } else if (ev.type === 'laser') {
@@ -964,7 +1029,7 @@ export default function ZoomViewerWidget({
         }
       }
     },
-    [currentUserId, isTutor, ensureLaserLoop]
+    [currentUserId, isTutor, ensureLaserLoop, computeCameraFromViewportEvent]
   );
 
   useEffect(() => {
@@ -1339,12 +1404,25 @@ export default function ZoomViewerWidget({
   const handleBringEveryoneToMe = () => {
     if (!isTutor) return;
     const cam = cameraRef.current;
+    const rect = stageRef.current?.getBoundingClientRect();
+    const stageW = rect?.width || 0;
+    const stageH = rect?.height || 0;
+    const worldBox =
+      stageW > 0 && stageH > 0 && cam.zoom > 0
+        ? {
+            centerX: (stageW / 2 - cam.x) / cam.zoom,
+            centerY: (stageH / 2 - cam.y) / cam.zoom,
+            worldW: stageW / cam.zoom,
+            worldH: stageH / cam.zoom
+          }
+        : {};
     onBroadcastEvent?.({
       type: 'viewport',
       scale: cam.zoom,
       position: { x: cam.x, y: cam.y },
+      ...worldBox,
       senderId: currentUserId
-    });
+    } as WhiteboardSyncEvent);
     setViewportSyncNotice(
       t('Brought everyone to your view', 'تمت مزامنة عرض الجميع', 'Tout le monde suit votre vue')
     );
@@ -1362,7 +1440,7 @@ export default function ZoomViewerWidget({
     followTeacherRef.current = true;
     setFollowTeacher(true);
     if (target) {
-      setCamera(target);
+      setCamera(computeCameraFromViewportEvent(target));
     }
   };
 

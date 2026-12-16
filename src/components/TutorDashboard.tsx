@@ -15,7 +15,6 @@ import {
   ChartLineUp as PhChartLineUp,
   VideoCamera as PhVideoCamera,
   PencilSimple as PhPencilSimple,
-  Clock as PhClock,
   CheckCircle as PhCheckCircle,
   CaretRight as PhCaretRight,
   ShieldWarning as PhShieldWarning,
@@ -101,8 +100,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   // Profile & Schedule Edit Modals (real fields saved to public.tutors)
   const [isEditingProfileModal, setIsEditingProfileModal] = useState(false);
   const [editBio, setEditBio] = useState(profile?.bio || '');
+  const [savedBio, setSavedBio] = useState(profile?.bio || '');
   const [editHourlyRate, setEditHourlyRate] = useState<number>(profile?.hourlyRate || 0);
   const [editCategory, setEditCategory] = useState(profile?.category || '');
+  const [savedCategory, setSavedCategory] = useState(profile?.category || '');
   const [editSubjects, setEditSubjects] = useState<string[]>(profile?.subjects || []);
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [editLanguages, setEditLanguages] = useState<string[]>(profile?.languages || []);
@@ -229,8 +230,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   useEffect(() => {
     if (profile) {
       setEditBio(profile.bio || '');
+      setSavedBio(profile.bio || '');
       setEditHourlyRate(profile.hourlyRate || 0);
       setEditCategory(profile.category || '');
+      setSavedCategory(profile.category || '');
       setEditSubjects(profile.subjects || []);
       setEditLanguages(profile.languages || []);
       setEditExperienceYears(profile.experienceYears || 0);
@@ -338,6 +341,16 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         { onConflict: 'user_id' }
       );
 
+      const cleanCategory = editCategory.trim();
+      setEditBio(cleanBio);
+      setSavedBio(cleanBio);
+      setEditCategory(cleanCategory);
+      setSavedCategory(cleanCategory);
+      setEditHourlyRate(cleanRate);
+      setEditExperienceYears(cleanExp);
+      setEditSubjects(cleanSubjects);
+      setEditLanguages(cleanLanguages);
+
       setProfileSuccessMsg(t('Profile updated successfully!', 'تم تحديث الملف الشخصي بنجاح!', 'Profil mis à jour!'));
       setTimeout(() => {
         setProfileSuccessMsg(null);
@@ -367,6 +380,16 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   };
 
   const handleAddSlot = () => {
+    if (!newSlotStart || !newSlotEnd || newSlotEnd <= newSlotStart) {
+      alert(
+        t(
+          'End time must be after start time.',
+          'يجب أن يكون وقت النهاية بعد وقت البداية.',
+          "L'heure de fin doit être postérieure à l'heure de début."
+        )
+      );
+      return;
+    }
     setEditScheduleList(prev => [...prev, { day: newSlotDay, startTime: newSlotStart, endTime: newSlotEnd }]);
   };
 
@@ -375,6 +398,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   };
 
   const handleSaveScheduleModal = async () => {
+    const invalidSlot = editScheduleList.find(s => !s.startTime || !s.endTime || s.endTime <= s.startTime);
+    if (invalidSlot) {
+      alert(
+        t(
+          `Invalid time slot on ${invalidSlot.day}: end time must be after start time.`,
+          `فترة غير صالحة في يوم ${invalidSlot.day}: يجب أن يكون وقت النهاية بعد وقت البداية.`,
+          `Créneau invalide le ${invalidSlot.day} : l'heure de fin doit être après l'heure de début.`
+        )
+      );
+      return;
+    }
+
     let realTutorId = tutorId;
     if (!realTutorId && user?.id) {
       const { data: tData } = await supabase.from('tutors').select('id').eq('user_id', user.id).maybeSingle();
@@ -412,8 +447,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     setScheduleSuccessMsg(null);
 
     try {
-      await supabase.from('schedules').delete().eq('tutor_id', realTutorId);
-
       const toInsert = editScheduleList.map(s => {
         const dayInt = typeof s.day === 'number' ? s.day : (DAY_NAME_MAP[s.day] ?? 0);
         return {
@@ -425,9 +458,20 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         };
       });
 
+      const { error: deleteErr } = await supabase.from('schedules').delete().eq('tutor_id', realTutorId);
+      if (deleteErr) throw deleteErr;
+
       if (toInsert.length > 0) {
         const { data: newScheds, error: insertErr } = await supabase.from('schedules').insert(toInsert).select('*');
-        if (insertErr) throw insertErr;
+        if (insertErr) {
+          throw new Error(
+            t(
+              `Could not save new slots (${insertErr.message}). Please review your slots and tap Save again.`,
+              `تعذر حفظ المواعيد الجديدة (${insertErr.message}). يرجى مراجعة المواعيد والمحاولة مرة أخرى.`,
+              `Impossible d'enregistrer les nouveaux créneaux (${insertErr.message}). Veuillez réessayer.`
+            )
+          );
+        }
         if (newScheds) setDbSchedules(newScheds);
       } else {
         setDbSchedules([]);
@@ -440,7 +484,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       }, 1200);
     } catch (err: any) {
       console.error('Error saving schedule:', err);
-      alert(t('Failed to save schedule: ', 'فشل حفظ الجدول: ') + (err?.message || err));
+      alert(t('Failed to save schedule: ', 'فشل حفظ الجدول: ', 'Échec de l\'enregistrement du planning : ') + (err?.message || err));
     } finally {
       setIsSavingSchedule(false);
     }
@@ -556,8 +600,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       setDbReviewCount(revCount);
       setDbRating(revCount > 0 && data.rating != null ? Number(data.rating) : null);
       setEditBio(data.bio || '');
+      setSavedBio(data.bio || '');
       setEditHourlyRate(Number(data.hourly_rate || 0));
       setEditCategory(data.category || '');
+      setSavedCategory(data.category || '');
       setEditSubjects(Array.isArray(data.subjects) ? data.subjects : []);
       setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
       setEditExperienceYears(Number(data.experience_years || 0));
@@ -758,7 +804,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     ? status === 'approved'
     : (status === 'approved' || profile?.status === 'approved');
 
-  const handleStartLesson = async (sessionId: string, _liveRoomId?: string) => {
+  const handleStartLesson = async (sessionId: string, existingLiveRoomId?: string) => {
     if (!isApprovedByAdmin) {
       alert(
         t('Sorry, your tutor account is pending approval by administration. Live class creation will be activated once your profile is approved.', 'عذراً، حسابك كأستاذ ما زال قيد المراجعة والتدقيق من طرف الإدارة. سيتم تفعيل ميزة فتح الحصص المباشرة فور موافقة المسؤول على حسابك.', "Désolé, votre compte enseignant est en attente de validation par l'administration. Les cours en direct seront activés dès l'approbation de votre profil.")
@@ -766,9 +812,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       return;
     }
 
-    // Always create a brand-new unique live room ID for every broadcast so chat & whiteboard start completely fresh
-    const roomId = createFreshLiveRoomId(sessionId || tutorId || user.id);
-    let sessionSubject = profile?.subjects?.[0] || profile?.category || 'Live Lesson';
+    // Reuse an existing non-empty live_room_id so students already in the room are never stranded
+    const matchedSession = sessions.find(s => s.id === sessionId);
+    const reusableRoomId =
+      (existingLiveRoomId || '').trim() ||
+      String(matchedSession?.live_room_id || '').trim();
+    const roomId = reusableRoomId || createFreshLiveRoomId(sessionId || tutorId || user.id);
+    let sessionSubject = matchedSession?.subject || editSubjects[0] || savedCategory || profile?.subjects?.[0] || profile?.category || 'Live Lesson';
     try {
       const { data: updatedSess, error: updateErr } = await supabase
         .from('sessions')
@@ -779,12 +829,27 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
       if (updateErr) {
         console.warn('Notice updating session status to live:', updateErr.message);
-      } else {
-        if (updatedSess?.subject) sessionSubject = updatedSess.subject;
-        setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live', live_room_id: roomId } : s)));
+        alert(
+          t(
+            'Could not start live lesson: ',
+            'تعذر بدء الحصة المباشرة: ',
+            'Impossible de démarrer le cours en direct : '
+          ) + updateErr.message
+        );
+        return;
       }
-    } catch (e) {
+      if (updatedSess?.subject) sessionSubject = updatedSess.subject;
+      setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live', live_room_id: roomId } : s)));
+    } catch (e: any) {
       console.warn('Notice updating session status:', e);
+      alert(
+        t(
+          'Could not start live lesson: ',
+          'تعذر بدء الحصة المباشرة: ',
+          'Impossible de démarrer le cours en direct : '
+        ) + (e?.message || e)
+      );
+      return;
     }
 
     // Broadcast teacher's active live room on public.tutors so booked/following students see LIVE NOW immediately
@@ -823,23 +888,29 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       if (realId) setTutorId(realId);
     }
 
-    // Always generate a fresh unique room ID for every quick live broadcast
-    const roomId = createFreshLiveRoomId(realId || user.id);
-    let liveSubject = profile?.subjects?.[0] || profile?.category || 'Live Zoom Class';
+    let roomId = createFreshLiveRoomId(realId || user.id);
+    let liveSubject = editSubjects[0] || savedCategory || profile?.subjects?.[0] || profile?.category || 'Live Zoom Class';
 
     if (realId) {
       try {
-        const { data: activeSess } = await supabase
+        const { data: todayActiveSessions } = await supabase
           .from('sessions')
-          .select('id, subject')
+          .select('id, subject, status, live_room_id')
           .eq('tutor_id', realId)
           .eq('date', todayStr)
-          .in('status', ['confirmed', 'live'])
-          .order('date', { ascending: true })
-          .limit(1)
-          .maybeSingle();
+          .in('status', ['live', 'confirmed'])
+          .order('start_time', { ascending: true });
+
+        const activeSess =
+          todayActiveSessions?.find(s => s.status === 'live') ||
+          todayActiveSessions?.[0] ||
+          null;
 
         if (activeSess?.id) {
+          const existingRoomId = String(activeSess.live_room_id || '').trim();
+          if (existingRoomId) {
+            roomId = existingRoomId;
+          }
           const { error: liveErr } = await supabase
             .from('sessions')
             .update({ status: 'live', live_room_id: roomId })
@@ -902,7 +973,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         <LiveMeetingRoom
           roomId={activeMeetingRoomId}
           userName={displayName}
-          userAvatar={profile?.avatarUrl}
+          userAvatar={editAvatarUrl || profile?.avatarUrl}
           userId={user.id}
           isTutor={true}
           language={language}
@@ -1547,7 +1618,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     {language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}
                   </h2>
                   <p className="tm-brand-text text-xs font-semibold mt-0.5 truncate">
-                    {profile?.category || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
+                    {savedCategory || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
                   </p>
                   <p className="tm-ink-muted text-xs truncate mt-0.5">
                     <span dir="ltr">{user.email}</span>
@@ -1555,8 +1626,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </div>
               </div>
 
-              {profile?.bio && (
-                <p className="text-xs tm-ink-muted leading-relaxed pt-3 border-t tm-border">{profile.bio}</p>
+              {savedBio && (
+                <p className="text-xs tm-ink-muted leading-relaxed pt-3 border-t tm-border">{savedBio}</p>
               )}
 
               <button

@@ -4,6 +4,7 @@ import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen, L
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
 import { getSafeUploadExtension } from '../lib/security';
+import { useBackHandler } from '../lib/backNavigation';
 
 interface TutorRegisterScreenProps {
   user: { name: string; email: string; id: string };
@@ -73,7 +74,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
     bio: '',
     bioAr: '',
     subjects: [],
-    hourlyRate: 30,
+    hourlyRate: 1500,
     languages: ['Arabic'],
     videoUrl: '',
     schedule: [],
@@ -104,6 +105,15 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
   const [errorMessage, setErrorMessage] = useState<string>('');
  
   const t = makeT(language);
+
+  useBackHandler(() => {
+    if (step > 0) {
+      setStep(s => s - 1);
+      return true;
+    }
+    onBack();
+    return true;
+  }, true);
  
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -167,6 +177,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       setLangInput('');
     }
   };
+  const removeLanguage = (l: string) => setProfile(p => ({ ...p, languages: p.languages.filter(x => x !== l) }));
 
   const addSchedule = () => {
     setProfile(p => ({ ...p, schedule: [...p.schedule, { day: 'Monday', startTime: '09:00', endTime: '12:00' }] }));
@@ -214,7 +225,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       if (idFile) {
         const fileExt = getSafeUploadExtension(idFile.name, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 'jpg');
         const privatePath = `${user.id}/id-${Date.now()}.${fileExt}`;
-        // Prefer private id-documents bucket so government IDs are never publicly accessible
+        // Always upload government IDs to the private id-documents bucket — never fall back to public storage
         const { error: privateErr } = await supabase.storage
           .from('id-documents')
           .upload(privatePath, idFile, {
@@ -223,28 +234,17 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             upsert: true
           });
 
-        if (!privateErr) {
-          finalIdDocumentUrl = `id-documents:${privatePath}`;
-          idVerified = false; // Pending admin verification
-        } else {
-          // Graceful fallback only if private bucket migration has not yet been applied
-          const fallbackPath = `${user.id}/id-${Date.now()}.${fileExt}`;
-          const { error: idUploadError } = await supabase.storage
-            .from('avatars')
-            .upload(fallbackPath, idFile, {
-              cacheControl: '3600',
-              contentType: idFile.type,
-              upsert: true
-            });
-          if (idUploadError) {
-            throw new Error(t(`ID document upload failed: ${idUploadError.message}`, `فشل تحميل وثيقة الهوية: ${idUploadError.message}`, `Échec de l'envoi de la pièce d'identité : ${idUploadError.message}`));
-          }
-          const { data: { publicUrl } } = supabase.storage
-            .from('avatars')
-            .getPublicUrl(fallbackPath);
-          finalIdDocumentUrl = publicUrl;
-          idVerified = false;
+        if (privateErr) {
+          throw new Error(
+            t(
+              `ID document upload failed: ${privateErr.message}`,
+              `فشل تحميل وثيقة الهوية: ${privateErr.message}`,
+              `Échec de l'envoi de la pièce d'identité : ${privateErr.message}`
+            )
+          );
         }
+        finalIdDocumentUrl = `id-documents:${privatePath}`;
+        idVerified = false; // Pending admin verification
       }
 
       if (certFiles.length > 0) {
@@ -549,15 +549,42 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             </div>
 
             <div className="tm-surface rounded-[22px] border tm-border p-4">
-                            <div className="flex gap-2">
+              <label htmlFor="tutor-languages-input" className="block text-sm font-semibold text-gray-700 mb-2">
+                {t('Languages Spoken', 'اللغات التي تتحدثها', 'Langues parlées')}
+              </label>
+              {profile.languages.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-3">
+                  {profile.languages.map(lang => (
+                    <span key={lang} className="flex items-center gap-1.5 bg-blue-100 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">
+                      {lang}
+                      <button
+                        type="button"
+                        onClick={() => removeLanguage(lang)}
+                        aria-label={t(`Remove ${lang}`, `حذف ${lang}`, `Supprimer ${lang}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2">
                 <input
+                  id="tutor-languages-input"
                   value={langInput}
                   onChange={e => setLangInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && addLanguage()}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addLanguage();
+                    }
+                  }}
                   placeholder={t('Add language...', 'إضافة لغة...', 'Ajouter une langue...')}
                   className="flex-1 px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
                 />
                 <button
+                  type="button"
                   onClick={addLanguage}
                   className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors touch-press font-semibold"
                 >

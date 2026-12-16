@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { makeT } from '../../i18n';
 import { CalendarClock, X } from 'lucide-react';
 import type { ScheduleSlot } from '../../lib/db';
+import { PAID_PLANS_ENABLED } from '../../lib/config';
 import {
   formatMinutes,
   parseTimeToMinutes,
@@ -20,6 +21,7 @@ type Props = {
 };
 
 export function creditCostFor(hourlyRate: number): number {
+  if (!PAID_PLANS_ENABLED) return 1;
   return Math.max(1, Math.round(hourlyRate / 25));
 }
 
@@ -54,12 +56,8 @@ export default function MultiSlotCalendar({
   const t = makeT(language);
 
   const effectiveSchedule = useMemo(() => {
-    if (schedule && schedule.length > 0) return schedule;
-    return [0, 1, 2, 3, 4, 5, 6].flatMap(d => [
-      { id: `def-am-${d}`, tutorId, dayOfWeek: d, startTime: '09:00', endTime: '12:00', isAvailable: true },
-      { id: `def-pm-${d}`, tutorId, dayOfWeek: d, startTime: '14:00', endTime: '18:00', isAvailable: true }
-    ]);
-  }, [schedule, tutorId]);
+    return schedule && schedule.length > 0 ? schedule : [];
+  }, [schedule]);
 
   const days = useMemo(() => {
     const list: { iso: string; label: string; isToday: boolean; slots: { start: number; end: number }[] }[] = [];
@@ -160,7 +158,17 @@ export default function MultiSlotCalendar({
             ))}
           {days.every(d => d.slots.length === 0) && (
             <p className="text-sm text-gray-400 text-center py-4">
-              {t('No available slots for the next 14 days.', 'لا توجد مواعيد متاحة خلال الـ 14 يوماً القادمة.')}
+              {effectiveSchedule.length === 0
+                ? t(
+                    "This tutor hasn't published their availability yet.",
+                    'لم ينشر هذا الأستاذ أوقات توفره بعد.',
+                    "Ce professeur n'a pas encore publié ses disponibilités."
+                  )
+                : t(
+                    'No available slots for the next 14 days.',
+                    'لا توجد مواعيد متاحة خلال الـ 14 يوماً القادمة.',
+                    'Aucun créneau disponible pour les 14 prochains jours.'
+                  )}
             </p>
           )}
         </div>

@@ -59,7 +59,11 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       } else if (res.alreadySufficient) {
         setTrialBanner({
           type: 'info',
-          message: t(`You already have ${res.balance} Free Trial Credits ready to use! Come back when your balance reaches 2 or fewer.`, `لديك بالفعل ${res.balance} أرصدة تجريبية مجانية جاهزة للاستخدام! يمكنك المطالبة بمزيد عندما يصل رصيدك إلى 2 أو أقل.`, `Vous avez déjà ${res.balance} crédits d'essai disponibles ! Revenez quand votre solde sera de 2 ou moins.`)
+          message: t(
+            `You already received your ${FREE_TRIAL_INITIAL_CREDITS} free trial credits welcome balance (current balance: ${res.balance}).`,
+            `لقد استلمت بالفعل رصيد الترحيب المجاني (${FREE_TRIAL_INITIAL_CREDITS} أرصدة تجريبية لمرة واحدة). رصيدك الحالي: ${res.balance}.`,
+            `Vous avez déjà reçu vos ${FREE_TRIAL_INITIAL_CREDITS} crédits d'essai de bienvenue (solde actuel : ${res.balance}).`
+          )
         });
       } else {
         setTrialBanner({
@@ -163,9 +167,9 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                 </h2>
                 <p className="text-xs tm-ink-muted mt-1.5 leading-relaxed">
                   {t(
-                    'Paid subscriptions are temporarily disabled while we offer free trial access. Each live session uses 1 free trial credit — claim more anytime when you run low!',
-                    'تم إيقاف الباقات المدفوعة مؤقتاً وإتاحة التجربة المجانية بالكامل. كل حصة مباشرة تستهلك رصيداً تجريبياً واحداً، ويمكنك المطالبة برصيد مجاني إضافي عند الحاجة!',
-                    'Les paiements sont temporairement désactivés pendant la période d\'essai. Chaque session utilise 1 crédit d\'essai gratuit.'
+                    `Paid subscriptions are temporarily paused during our free trial. New students receive ${FREE_TRIAL_INITIAL_CREDITS} free trial credits as a one-time welcome balance — each live session uses 1 credit.`,
+                    `تم إيقاف الباقات المدفوعة مؤقتاً خلال فترة التجربة المجانية. يحصل الطلاب الجدد على ${FREE_TRIAL_INITIAL_CREDITS} أرصدة تجريبية مجانية كرصيد ترحيبي لمرة واحدة — كل حصة مباشرة تستهلك رصيداً واحداً.`,
+                    `Les abonnements payants sont temporairement en pause pendant la période d'essai. Les nouveaux étudiants reçoivent ${FREE_TRIAL_INITIAL_CREDITS} crédits d'essai gratuits en solde de bienvenue unique — chaque session en direct utilise 1 crédit.`
                   )}
                 </p>
               </div>
@@ -192,7 +196,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
               {claimingTrial ? (
                 <><CircleNotch size={17} weight="bold" className="animate-spin" /> {t('Adding Free Credits...', 'جاري إضافة الأرصدة...', 'Ajout des crédits gratuits...')}</>
               ) : (
-                <><Gift size={17} weight="regular" /> {t(`Claim +${FREE_TRIAL_INITIAL_CREDITS} Free Credits`, `استلام +${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`, `Réclamer +${FREE_TRIAL_INITIAL_CREDITS} crédits`)}</>
+                <><Gift size={17} weight="regular" /> {t(`Claim ${FREE_TRIAL_INITIAL_CREDITS} Free Trial Credits`, `استلام ${FREE_TRIAL_INITIAL_CREDITS} أرصدة تجريبية مجانية`, `Réclamer ${FREE_TRIAL_INITIAL_CREDITS} crédits d'essai`)}</>
               )}
             </button>
           </section>

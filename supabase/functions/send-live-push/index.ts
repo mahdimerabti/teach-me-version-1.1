@@ -9,8 +9,11 @@ import webpush from 'npm:web-push@3.6.7';
 const ALLOWED_ORIGINS = new Set([
   'https://teachmelearn.netlify.app',
   'https://teach-me-app-one.vercel.app',
+  'https://teach-me-web.vercel.app',
   'http://localhost:5173',
   'http://localhost:3000',
+  'capacitor://localhost',
+  'https://localhost',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,25 +101,34 @@ Deno.serve(async (req) => {
     }
 
     // 3. Safe parameterized queries (no string interpolation into .or())
-    const { data: tutorFollows } = await adminClient
-      .from('student_follows')
-      .select('student_id')
-      .eq('tutor_id', tutorId);
-
-    let subjectFollows: { student_id: string }[] = [];
-    if (subject) {
-      const { data: sf } = await adminClient
+    //    Include students following the tutor/subject AND students with confirmed/live sessions
+    const [{ data: tutorFollows }, { data: bookedSessions }, subjectFollows] = await Promise.all([
+      adminClient
         .from('student_follows')
         .select('student_id')
-        .ilike('subject', subject);
-      subjectFollows = sf || [];
-    }
+        .eq('tutor_id', tutorId),
+      adminClient
+        .from('sessions')
+        .select('student_id')
+        .eq('tutor_id', tutorId)
+        .in('status', ['confirmed', 'live']),
+      subject
+        ? adminClient
+            .from('student_follows')
+            .select('student_id')
+            .ilike('subject', subject)
+            .then(({ data }) => data || [])
+        : Promise.resolve([] as { student_id: string }[]),
+    ]);
 
     const studentIds = Array.from(
-      new Set([
-        ...(tutorFollows || []).map((f) => f.student_id),
-        ...subjectFollows.map((f) => f.student_id),
-      ])
+      new Set(
+        [
+          ...(tutorFollows || []).map((f) => f.student_id),
+          ...(bookedSessions || []).map((s) => s.student_id),
+          ...subjectFollows.map((f) => f.student_id),
+        ].filter((id) => Boolean(id) && id !== callerId)
+      )
     );
 
     if (studentIds.length === 0) {

@@ -1,9 +1,9 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react';
 import AuthScreen from './components/AuthScreen';
 import type { TutorProfile } from './components/TutorRegisterScreen';
 import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
-import { handleOAuthDeepLink } from './lib/androidAuth';
+import { handleOAuthDeepLink, ALLOWED_REDIRECT_ORIGINS } from './lib/androidAuth';
 import { runBackNavigation } from './lib/backNavigation';
 import { trackEvent, requestNotificationPermission } from './lib/firebase';
 
@@ -51,6 +51,7 @@ export default function App() {
   const [appState, setAppState] = useState<AppState>('auth');
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
+  const consumedOAuthCodesRef = useRef<Set<string>>(new Set());
   const [tutorProfile, setTutorProfile] = useState<TutorProfile | null>(null);
   const [language, setLanguage] = useState<'en' | 'ar' | 'fr'>(() => {
     const stored = localStorage.getItem('tm_lang');
@@ -159,6 +160,10 @@ export default function App() {
       const searchParams = new URLSearchParams(search);
       const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
       const oauthErrorDesc = searchParams.get('error_description') || hashParams.get('error_description') || searchParams.get('error') || hashParams.get('error');
+      const hasAuthParams =
+        searchParams.has('code') ||
+        hashParams.has('access_token') ||
+        hashParams.has('refresh_token');
 
       if (search.includes('error_code=otp_expired') || hash.includes('error_code=otp_expired') || search.includes('expired') || hash.includes('expired')) {
         setInitialAuthBanner({
@@ -167,17 +172,20 @@ export default function App() {
             ? 'رابط تفعيل البريد الإلكتروني انتهت صلاحيته. يرجى إدخال بريدك والنقر على "إعادة إرسال رابط التفعيل".'
             : 'Your email verification link has expired. Please enter your email and click "Resend Verification Email".'
         });
-        window.history.replaceState(null, '', window.location.pathname);
+        if (!hasAuthParams && window.location.protocol !== 'file:') {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       } else if (oauthErrorDesc) {
         setInitialAuthBanner({
           type: 'error',
           message: decodeURIComponent(oauthErrorDesc.replace(/\+/g, ' '))
         });
-        window.history.replaceState(null, '', window.location.pathname);
+        if (!hasAuthParams && window.location.protocol !== 'file:') {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       } else if (hash.includes('type=recovery') || search.includes('type=recovery')) {
         authLog('Detected password recovery redirect link in URL!');
         setIsSetPasswordOpen(true);
-        window.history.replaceState(null, '', window.location.pathname);
       } else if (hash.includes('type=signup') || search.includes('type=signup')) {
         setInitialAuthBanner({
           type: 'success',
@@ -185,7 +193,6 @@ export default function App() {
             ? 'تم تفعيل حسابك وبريدك الإلكتروني بنجاح! يمكنك الآن تسجيل الدخول.'
             : 'Your email has been successfully verified! You can now sign in to your account.'
         });
-        window.history.replaceState(null, '', window.location.pathname);
       }
     }
   }, [language]);
@@ -209,19 +216,47 @@ export default function App() {
     let isMounted = true;
     let initialResolved = false;
 
-    // 1. Global Capacitor Deep-Link listener for Mobile App
+    const extractOAuthCode = (url: string): string | null => {
+      try {
+        const qIdx = url.indexOf('?');
+        const hIdx = url.indexOf('#');
+        const queryStr = qIdx >= 0 ? url.slice(qIdx + 1, hIdx > qIdx ? hIdx : undefined) : '';
+        return new URLSearchParams(queryStr).get('code');
+      } catch {
+        return null;
+      }
+    };
+
+    // 1. Global Capacitor Deep-Link listener for Mobile App (single authoritative PKCE handler)
     const CapacitorApp = (window as any).Capacitor?.Plugins?.App;
     if (CapacitorApp?.addListener) {
       authLog('Registering global Capacitor appUrlOpen deep-link listener...');
       CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
         authLog(`Global appUrlOpen received deep link: ${event.url}`);
-        if (event.url) {
+        if (!event.url) return;
+        const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin));
+        const code = extractOAuthCode(event.url);
+        if (code) {
+          if (consumedOAuthCodesRef.current.has(code)) {
+            authLog('Skipping duplicate PKCE code exchange in appUrlOpen');
+            return;
+          }
+          consumedOAuthCodesRef.current.add(code);
+        }
+        try {
           const ok = await handleOAuthDeepLink(event.url);
           if (ok) {
             const { data: { session } } = await supabase.auth.getSession();
             if (session?.user) {
               await handleSessionUser(session.user);
             }
+          }
+        } finally {
+          if (isOAuthOrigin) {
+            try {
+              const CapacitorBrowser = (window as any).Capacitor?.Plugins?.Browser;
+              await CapacitorBrowser?.close?.();
+            } catch (_) {}
           }
         }
       }).then((l: any) => { appUrlListener = l; });
@@ -236,8 +271,12 @@ export default function App() {
       if (typeof window === 'undefined') return;
       const hasParams =
         window.location.search.includes('code=') ||
+        window.location.search.includes('type=recovery') ||
+        window.location.search.includes('type=signup') ||
         window.location.hash.includes('access_token=') ||
-        window.location.hash.includes('refresh_token=');
+        window.location.hash.includes('refresh_token=') ||
+        window.location.hash.includes('type=recovery') ||
+        window.location.hash.includes('type=signup');
       if (!hasParams) return;
       if (window.location.protocol !== 'file:') {
         window.history.replaceState(null, '', window.location.pathname);
@@ -340,11 +379,15 @@ export default function App() {
         if (!session && typeof window !== 'undefined') {
           const fullUrl = window.location.href;
           if (fullUrl.includes('access_token=') || fullUrl.includes('code=')) {
-            authLog('Session not yet hydrated from URL; running handleOAuthDeepLink fallback...');
-            const ok = await handleOAuthDeepLink(fullUrl);
-            if (ok) {
-              const retry = await supabase.auth.getSession();
-              session = retry.data.session;
+            const code = extractOAuthCode(fullUrl);
+            if (!code || !consumedOAuthCodesRef.current.has(code)) {
+              if (code) consumedOAuthCodesRef.current.add(code);
+              authLog('Session not yet hydrated from URL; running handleOAuthDeepLink fallback...');
+              const ok = await handleOAuthDeepLink(fullUrl);
+              if (ok) {
+                const retry = await supabase.auth.getSession();
+                session = retry.data.session;
+              }
             }
           }
         }
@@ -717,6 +760,13 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('tm_user_session');
     localStorage.removeItem('tm_pending_oauth_role');
+    localStorage.removeItem('tm_session_reviews');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('tm_messages_')) {
+        localStorage.removeItem(key);
+      }
+    }
     sessionStorage.clear();
     setUser(null);
     setTutorProfile(null);
@@ -738,12 +788,12 @@ export default function App() {
     );
   }
 
-  if (appState === 'auth') {
-    return <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
-  }
+  let screen: ReactNode;
 
-  if (appState === 'tutor-register' && user) {
-    return (
+  if (appState === 'auth') {
+    screen = <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
+  } else if (appState === 'tutor-register' && user) {
+    screen = (
       <Suspense fallback={<RouteFallback language={language} />}>
         <TutorRegisterScreen
           user={user}
@@ -753,10 +803,8 @@ export default function App() {
         />
       </Suspense>
     );
-  }
-
-  if (appState === 'tutor-dashboard' && user) {
-    return (
+  } else if (appState === 'tutor-dashboard' && user) {
+    screen = (
       <Suspense fallback={<RouteFallback language={language} />}>
         <TutorDashboard
           user={user}
@@ -768,43 +816,28 @@ export default function App() {
         />
       </Suspense>
     );
-  }
-
-  if (appState === 'student-app' && user) {
-    return (
-      <>
-        <Suspense fallback={<RouteFallback language={language} />}>
-          <StudentApp
-            user={user}
-            onLogout={handleLogout}
-            language={language}
-            onChangeLanguage={setLanguage}
-            onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-            initialRoomId={pendingRoomId}
-            onConsumeInitialRoom={() => {
-              setPendingRoomId(null);
-              sessionStorage.removeItem('tm_pending_room_id');
-              if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
-                window.history.replaceState(null, '', window.location.pathname);
-              }
-            }}
-          />
-        </Suspense>
-        {isSetPasswordOpen ? (
-          <Suspense fallback={null}>
-            <SetPasswordModal
-              isOpen={isSetPasswordOpen}
-              onClose={() => setIsSetPasswordOpen(false)}
-              language={language}
-            />
-          </Suspense>
-        ) : null}
-      </>
+  } else if (appState === 'student-app' && user) {
+    screen = (
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <StudentApp
+          user={user}
+          onLogout={handleLogout}
+          language={language}
+          onChangeLanguage={setLanguage}
+          onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+          initialRoomId={pendingRoomId}
+          onConsumeInitialRoom={() => {
+            setPendingRoomId(null);
+            sessionStorage.removeItem('tm_pending_room_id');
+            if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+              window.history.replaceState(null, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
     );
-  }
- 
-  if (appState === 'admin-verify' && user && user.role === 'admin') {
-    return (
+  } else if (appState === 'admin-verify' && user && user.role === 'admin') {
+    screen = (
       <Suspense fallback={<RouteFallback language={language} />}>
         <AdminOtpGate
           user={user}
@@ -814,59 +847,34 @@ export default function App() {
         />
       </Suspense>
     );
-  }
-
-  if (appState === 'admin-dashboard' && user) {
-    if (user.role !== 'admin') {
-      return (
-        <>
-          <Suspense fallback={<RouteFallback language={language} />}>
-            <StudentApp
-              user={user}
-              onLogout={handleLogout}
-              language={language}
-              onChangeLanguage={setLanguage}
-              onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-            />
-          </Suspense>
-          {isSetPasswordOpen ? (
-            <Suspense fallback={null}>
-              <SetPasswordModal
-                isOpen={isSetPasswordOpen}
-                onClose={() => setIsSetPasswordOpen(false)}
-                language={language}
-              />
-            </Suspense>
-          ) : null}
-        </>
-      );
-    }
-    return (
-      <>
-        <Suspense fallback={<RouteFallback language={language} />}>
-          <AdminDashboard
-            user={user}
-            onLogout={handleLogout}
-            language={language}
-            onChangeLanguage={setLanguage}
-          />
-        </Suspense>
-        {isSetPasswordOpen ? (
-          <Suspense fallback={null}>
-            <SetPasswordModal
-              isOpen={isSetPasswordOpen}
-              onClose={() => setIsSetPasswordOpen(false)}
-              language={language}
-            />
-          </Suspense>
-        ) : null}
-      </>
+  } else if (appState === 'admin-dashboard' && user) {
+    screen = user.role !== 'admin' ? (
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <StudentApp
+          user={user}
+          onLogout={handleLogout}
+          language={language}
+          onChangeLanguage={setLanguage}
+          onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+        />
+      </Suspense>
+    ) : (
+      <Suspense fallback={<RouteFallback language={language} />}>
+        <AdminDashboard
+          user={user}
+          onLogout={handleLogout}
+          language={language}
+          onChangeLanguage={setLanguage}
+        />
+      </Suspense>
     );
+  } else {
+    screen = <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
   }
 
   return (
     <>
-      <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />
+      {screen}
       {isSetPasswordOpen ? (
         <Suspense fallback={null}>
           <SetPasswordModal

@@ -24,6 +24,8 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState('');
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langPickerRef = useRef<HTMLDivElement>(null);
@@ -57,15 +59,61 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       setMode('login');
       if (initialBanner.type === 'error' || initialBanner.type === 'warning') {
         setError(initialBanner.message);
+        if (initialBanner.type === 'warning') {
+          setShowResendVerification(true);
+        }
       } else {
         setSuccessInfo(initialBanner.message);
       }
     }
   }, [initialBanner]);
 
+  const handleResendVerification = async () => {
+    const trimmedEmail = form.email.trim();
+    if (!trimmedEmail) {
+      setError(
+        t(
+          'Please enter your email address first',
+          'يرجى إدخال بريدك الإلكتروني أولاً',
+          'Veuillez d\'abord saisir votre adresse e-mail'
+        )
+      );
+      return;
+    }
+    setResendingVerification(true);
+    setError('');
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: trimmedEmail,
+        options: { emailRedirectTo: getSafeRedirectUrl() }
+      });
+      if (resendErr) throw resendErr;
+      setSuccessInfo(
+        t(
+          'Verification email resent! Please check your inbox and spam folder.',
+          'تمت إعادة إرسال رابط التفعيل! يرجى التحقق من صندوق الوارد والبريد العشوائي.',
+          'E-mail de vérification renvoyé ! Vérifiez votre boîte de réception et vos spams.'
+        )
+      );
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          t(
+            'Could not resend verification email. Please try again shortly.',
+            'تعذرت إعادة إرسال رسالة التفعيل. يرجى المحاولة بعد قليل.',
+            'Impossible de renvoyer l\'e-mail de vérification. Réessayez plus tard.'
+          )
+      );
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setShowResendVerification(false);
     const trimmedEmail = form.email.trim();
     const inputPassword = form.password.trim();
 
@@ -200,6 +248,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               'Compte créé ! Un e-mail de confirmation a été envoyé. Veuillez cliquer sur le lien avant de vous connecter.'
             )
           );
+          setShowResendVerification(true);
           setForm((prev) => ({ ...prev, password: '' }));
           setMode('login');
           setLoading(false);
@@ -402,7 +451,8 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           'البريد الإلكتروني أو كلمة المرور غير صالحة. يرجى المحاولة مرة أخرى.',
           'E-mail ou mot de passe incorrect. Veuillez réessayer.'
         );
-      } else if (err.message?.includes('Email not confirmed')) {
+      } else if (err.message?.toLowerCase().includes('email not confirmed')) {
+        setShowResendVerification(true);
         msg = t(
           'Email not confirmed. Please check your inbox for the confirmation link.',
           'البريد الإلكتروني غير مؤكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
@@ -487,6 +537,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     setMode(next);
     setError('');
     setSuccessInfo('');
+    setShowResendVerification(false);
   };
 
   useBackHandler(() => {
@@ -812,6 +863,24 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               </div>
             )}
 
+            {showResendVerification && (successInfo || error) && (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resendingVerification || loading}
+                className="w-full h-11 px-4 rounded-full border border-[#2563EB]/30 bg-blue-50/80 hover:bg-blue-100/80 active:scale-[0.98] text-[#2563EB] text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60 select-none"
+              >
+                {resendingVerification ? (
+                  <>
+                    <CircleNotch size={16} weight="bold" className="animate-spin" />
+                    {t('Sending...', 'جاري الإرسال...', 'Envoi...')}
+                  </>
+                ) : (
+                  t('Resend verification email', 'إعادة إرسال رابط التفعيل', 'Renvoyer l\'e-mail de vérification')
+                )}
+              </button>
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -825,7 +894,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </button>
           </form>
 
-          {mode === 'login' && (
+          {(mode === 'login' || mode === 'register') && (
             <div className="mt-4">
               <button
                 type="button"
