@@ -248,10 +248,20 @@ body.theme-dark {
   box-sizing: border-box;
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
 html, body, #root {
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
+}
+
+button, a, [role="button"] {
+  touch-action: manipulation;
 }
 
 body {
@@ -1049,6 +1059,25 @@ body.theme-dark .glass-nav-bar {
 .tm-stagger > *:nth-child(6) { animation-delay: 175ms; }
 .tm-stagger > *:nth-child(7) { animation-delay: 210ms; }
 .tm-stagger > *:nth-child(n + 8) { animation-delay: 240ms; }
+
+@keyframes tmReactionFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(1);
+  }
+}
+.tm-reaction-float {
+  animation: tmReactionFloat 1.5s var(--tm-ease-out) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -1056,7 +1085,8 @@ body.theme-dark .glass-nav-bar {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .tm-stagger > * {
+  .tm-stagger > *,
+  .tm-reaction-float {
     animation: none !important;
   }
   .tm-soft-card,

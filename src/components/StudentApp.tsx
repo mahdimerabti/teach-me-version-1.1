@@ -2931,7 +2931,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Welcome Free First Lesson Banner */}
         <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
           <div
-            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[156px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
+            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[138px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
             style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
           >
             <img
@@ -2942,7 +2942,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               decoding="async"
               width={960}
               height={451}
-              className={`absolute top-0 bottom-0 end-0 h-full w-auto max-w-none object-contain select-none pointer-events-none ${
+              className={`absolute end-0 top-1/2 -translate-y-1/2 h-[82%] min-[400px]:h-[88%] sm:top-0 sm:bottom-0 sm:translate-y-0 sm:h-full w-auto max-w-none object-contain select-none pointer-events-none ${
                 language === 'ar' ? '-scale-x-100' : ''
               }`}
             />
@@ -2956,11 +2956,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     : 'linear-gradient(90deg, rgba(22, 53, 196, 0.96) 0%, rgba(23, 50, 193, 0.82) 38%, rgba(23, 50, 193, 0.12) 60%, transparent 74%)',
               }}
             />
-            <div className="relative z-10 w-[64%] sm:w-[58%] md:w-[55%] px-5 py-5 sm:px-7 sm:py-6 text-start">
-              <h2 className={`font-black text-white text-[20px] sm:text-[26px] !leading-[1.22] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
+            <div className="relative z-10 w-[60%] min-[400px]:w-[62%] sm:w-[58%] md:w-[55%] px-4 py-3.5 sm:px-7 sm:py-6 text-start">
+              <h2 className={`font-black text-white text-[16px] min-[380px]:text-[17.5px] min-[420px]:text-[19px] sm:text-[26px] !leading-[1.18] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
                 {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
               </h2>
-              <p className="text-[12.5px] sm:text-[14px] font-medium text-blue-100/95 !leading-[1.5] mt-2 max-w-[34ch]">
+              <p className="text-[11.5px] min-[400px]:text-[12.5px] sm:text-[14px] font-medium text-blue-100/95 !leading-[1.42] mt-1.5 max-w-[30ch]">
                 {t(
                   'Choose your tutor and start learning at no cost',
                   'ابدأ رحلتك التعليمية واختر أستاذك المفضل دون أي تكلفة',
@@ -2970,7 +2970,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <button
                 type="button"
                 onClick={() => nav('tutors')}
-                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[12.5px] sm:text-[13px] font-extrabold shadow-[0_6px_16px_rgba(9,23,71,0.20)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
+                className="mt-3 sm:mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[11.5px] sm:text-[13px] font-extrabold whitespace-nowrap shadow-[0_6px_16px_rgba(9,23,71,0.20)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
               >
                 <span>{t('Book your free lesson', 'احجز حصتك المجانية', 'Réserver votre cours gratuit')}</span>
                 <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
