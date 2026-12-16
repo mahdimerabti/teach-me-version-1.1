@@ -119,6 +119,8 @@ function VideoStreamTile({
   isLocal = false,
   isPinned = false,
   isFullscreen = false,
+  compact = false,
+  className = '',
   onTogglePin,
   onToggleFullscreen,
   language
@@ -130,6 +132,8 @@ function VideoStreamTile({
   isLocal?: boolean;
   isPinned?: boolean;
   isFullscreen?: boolean;
+  compact?: boolean;
+  className?: string;
   onTogglePin?: () => void;
   onToggleFullscreen?: () => void;
   language: 'en' | 'ar' | 'fr';
@@ -166,8 +170,10 @@ function VideoStreamTile({
       className={`relative w-full h-full ${
         isFullscreen
           ? 'bg-slate-950 rounded-none border-0'
-          : 'min-h-[160px] bg-slate-900 rounded-2xl border border-slate-200 shadow-sm'
-      } overflow-hidden group flex items-center justify-center`}
+          : compact
+          ? 'min-h-0 bg-slate-900 rounded-xl border border-white/10 shadow-sm'
+          : 'min-h-[160px] bg-slate-900 rounded-2xl border border-white/10 shadow-sm'
+      } overflow-hidden group flex items-center justify-center ${className}`}
     >
       <video
         ref={videoRef}
@@ -184,34 +190,51 @@ function VideoStreamTile({
       />
 
       {!hasLiveVideo && (
-        <div className="relative z-10 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+        <div
+          className={`relative z-10 flex flex-col items-center justify-center text-center ${
+            compact ? 'gap-1 p-1.5' : 'gap-2.5 p-4'
+          }`}
+        >
           {(() => {
             const safeAvatarUrl = sanitizeExternalUrl(participant.avatarUrl);
+            const avatarSize = compact
+              ? 'w-9 h-9 sm:w-11 sm:h-11 text-xs sm:text-sm'
+              : 'w-16 h-16 sm:w-20 sm:h-20 text-xl sm:text-2xl';
             return safeAvatarUrl ? (
               <img
                 src={safeAvatarUrl}
                 alt={participant.displayName}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
+                className={`${avatarSize} rounded-full object-cover border-2 border-white/25 shadow-md`}
               />
             ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
+              <div
+                className={`${avatarSize} rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white shadow-md border-2 border-white/20`}
+              >
                 {initials}
               </div>
             );
           })()}
-          <span className="text-xs text-slate-300 font-medium">
-            {participant.isCameraOff
-              ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
-              : t('Audio connected', 'متصل صوتياً', 'Audio connecté')}
-          </span>
+          {!compact && (
+            <span className="text-xs text-slate-300 font-medium">
+              {participant.isCameraOff
+                ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
+                : t('Audio connected', 'متصل صوتياً', 'Audio connecté')}
+            </span>
+          )}
         </div>
       )}
 
       {/* Top Badges & Stage Actions */}
-      <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div
+        className={`absolute flex items-center justify-between gap-1.5 pointer-events-none ${
+          compact ? 'top-1.5 inset-x-1.5' : 'top-2.5 inset-x-2.5'
+        }`}
+      >
+        <div className="flex items-center gap-1 flex-wrap">
           <span
-            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md border ${
+            className={`rounded-full font-bold uppercase tracking-wider backdrop-blur-md border ${
+              compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'
+            } ${
               participant.role === 'host'
                 ? 'bg-blue-600/90 text-white border-blue-400/40'
                 : 'bg-slate-900/75 text-slate-100 border-white/15'
@@ -222,15 +245,20 @@ function VideoStreamTile({
               : t('Student', 'طالب', 'Étudiant')}
           </span>
 
-          {participant.isSharingScreen && (
+          {participant.isSharingScreen && !compact && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-600/90 text-white flex items-center gap-1 shadow">
               <Monitor className="w-3 h-3" /> {t('Sharing', 'مشاركة الشاشة', 'Partage')}
             </span>
           )}
 
           {participant.isHandRaised && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 flex items-center gap-1 shadow">
-              <Hand className="w-3 h-3" /> {t('Hand Raised', 'يرفع يده', 'Main levée')}
+            <span
+              className={`rounded-full font-bold bg-amber-400 text-slate-950 flex items-center gap-1 shadow ${
+                compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
+              }`}
+            >
+              <Hand className={compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
+              {!compact && t('Hand Raised', 'يرفع يده', 'Main levée')}
             </span>
           )}
         </div>
@@ -241,7 +269,11 @@ function VideoStreamTile({
               <button
                 type="button"
                 onClick={onToggleFullscreen}
-                className={`min-h-[32px] px-2.5 py-1.5 rounded-xl text-white border transition-all active:scale-95 flex items-center gap-1.5 text-[11px] font-bold shadow-md ${
+                className={`${
+                  compact
+                    ? 'min-h-[24px] min-w-[24px] p-1 rounded-lg text-[10px]'
+                    : 'min-h-[32px] px-2.5 py-1.5 rounded-xl text-[11px]'
+                } text-white border transition-[transform,background-color,opacity] duration-150 active:scale-95 flex items-center justify-center gap-1.5 font-bold shadow-md ${
                   participant.isSharingScreen
                     ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-blue-300/40 opacity-100'
                     : 'bg-slate-900/75 hover:bg-[#2563EB] border-white/15 opacity-95 group-hover:opacity-100'
@@ -249,8 +281,8 @@ function VideoStreamTile({
                 title={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
                 aria-label={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
               >
-                <CornersOut weight="bold" className="w-3.5 h-3.5 shrink-0" />
-                {(participant.isSharingScreen || isPinned) && (
+                <CornersOut weight="bold" className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0`} />
+                {!compact && (participant.isSharingScreen || isPinned) && (
                   <span className="hidden sm:inline whitespace-nowrap">
                     {t('Fullscreen', 'تكبير', 'Plein écran')}
                   </span>
@@ -262,7 +294,7 @@ function VideoStreamTile({
               <button
                 type="button"
                 onClick={onTogglePin}
-                className="min-h-[32px] min-w-[32px] p-1.5 rounded-xl bg-slate-900/75 hover:bg-blue-600 text-white border border-white/15 transition-all opacity-90 group-hover:opacity-100 flex items-center justify-center"
+                className="min-h-[32px] min-w-[32px] p-1.5 rounded-xl bg-slate-900/75 hover:bg-blue-600 text-white border border-white/15 transition-[transform,background-color,opacity] duration-150 active:scale-95 opacity-90 group-hover:opacity-100 flex items-center justify-center"
                 title={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
                 aria-label={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
               >
@@ -274,14 +306,22 @@ function VideoStreamTile({
       </div>
 
       {/* Bottom Name & Mic Bar */}
-      <div className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between pointer-events-none">
-        <div className="flex items-center gap-2 bg-slate-950/75 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-xl max-w-[85%]">
+      <div
+        className={`absolute flex items-center justify-between pointer-events-none ${
+          compact ? 'bottom-1.5 inset-x-1.5' : 'bottom-2.5 inset-x-2.5'
+        }`}
+      >
+        <div
+          className={`flex items-center bg-slate-950/75 backdrop-blur-md border border-white/10 max-w-[90%] ${
+            compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-2 px-2.5 py-1 rounded-xl'
+          }`}
+        >
           {participant.isMuted ? (
-            <MicOff className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+            <MicOff className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-rose-400 flex-shrink-0`} />
           ) : (
-            <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+            <Mic className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-emerald-400 flex-shrink-0`} />
           )}
-          <span className="text-xs font-semibold text-white truncate">
+          <span className={`${compact ? 'text-[10px]' : 'text-xs'} font-semibold text-white truncate`}>
             {participant.displayName} {isLocal ? `(${t('You', 'أنت', 'Vous')})` : ''}
           </span>
         </div>
@@ -1640,7 +1680,7 @@ export default function LiveMeetingRoom({
           {floatingReactions.map((rx) => (
             <div
               key={rx.id}
-              className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg animate-bounce"
+              className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg tm-reaction-float"
             >
               {renderReactionIcon(rx.emoji)}
               <span className="text-xs font-bold tm-ink">{rx.senderName}</span>
@@ -1649,11 +1689,21 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Live Permission Toast Notification */}
-      {permissionToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[75] tm-surface border border-[#2563EB]/30 tm-ink px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold whitespace-nowrap max-w-[92vw]">
-          <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
-          <span className="truncate">{permissionToast}</span>
+      {/* Unified Non-Overlapping Stacked Toasts */}
+      {(permissionToast || recordingNotice) && (
+        <div className="fixed top-16 sm:top-20 inset-x-4 z-50 flex flex-col items-center gap-2 pointer-events-none">
+          {permissionToast && (
+            <div className="tm-glass-bar backdrop-blur-md border tm-border tm-ink px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-bold max-w-full animate-slide-down">
+              <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
+              <span className="truncate">{permissionToast}</span>
+            </div>
+          )}
+          {recordingNotice && (
+            <div className="tm-glass-bar backdrop-blur-md border tm-border tm-ink px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-bold max-w-full animate-slide-down">
+              <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+              <span className="truncate">{recordingNotice}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -1689,53 +1739,54 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Top Header Bar — Official Logo, Single-Row Mobile Header, Option B Tokens */}
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 flex flex-nowrap items-center justify-between gap-2 sm:gap-3 z-30">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <img
             src={isDarkTheme ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
             alt="Teach Me"
-            className="h-6 sm:h-7 w-auto block shrink-0"
+            className="h-5 sm:h-7 w-auto block shrink-0"
           />
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2.5 py-1 rounded-full shrink-0">
+          <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2 sm:px-2.5 py-1 rounded-full shrink-0">
             <span className={`w-2 h-2 rounded-full ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
             {formatDuration(elapsedSeconds)}
           </span>
           <button
             type="button"
             onClick={copyRoomCode}
-            className="hidden sm:flex items-center gap-1.5 text-[11px] tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full font-semibold transition-opacity hover:opacity-85"
+            aria-label={t('Copy Invite Link', 'نسخ رابط القاعة', 'Copier le lien')}
+            className="flex items-center justify-center gap-1.5 text-[11px] tm-surface-subtle tm-ink border tm-border w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1 rounded-full font-semibold transition-[transform,opacity] duration-150 hover:opacity-85 active:scale-95 shrink-0"
             title={t('Copy Invite Link', 'نسخ رابط القاعة', 'Copier le lien')}
           >
             {copiedRoomId ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{t('Copied', 'تم النسخ', 'Copié')}</span>
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span className="hidden sm:inline text-emerald-600 dark:text-emerald-400 font-bold">{t('Copied', 'تم النسخ', 'Copié')}</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 tm-ink-muted" />
-                <span className="font-mono tm-ink-muted">{roomId.slice(0, 10)}</span>
+                <Copy className="w-3.5 h-3.5 tm-ink-muted shrink-0" />
+                <span className="hidden sm:inline font-mono tm-ink-muted">{roomId.slice(0, 10)}</span>
               </>
             )}
           </button>
         </div>
 
         {/* Clean Segmented Workspace Switcher (Video | Whiteboard) */}
-        <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
+        <div className="flex items-center gap-0.5 sm:gap-1 tm-surface-subtle border tm-border p-0.5 sm:p-1 rounded-full shrink-0">
           <button
             type="button"
             onClick={() => {
               setActiveTab('video');
               if (isTutor) controllerRef.current?.broadcastActiveMode('video');
             }}
-            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`h-7 sm:h-8 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap ${
               activeTab === 'video'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
             }`}
           >
-            <Video className="w-3.5 h-3.5" />
+            <Video className="w-3.5 h-3.5 shrink-0" />
             <span>{t('Video', 'الفيديو', 'Vidéo')}</span>
           </button>
           <button
@@ -1744,19 +1795,19 @@ export default function LiveMeetingRoom({
               setActiveTab('zoom-tool');
               if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
             }}
-            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`h-7 sm:h-8 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap ${
               activeTab === 'zoom-tool'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
             }`}
           >
-            <PenTool className="w-3.5 h-3.5" />
+            <PenTool className="w-3.5 h-3.5 shrink-0" />
             <span>{t('Whiteboard', 'السبورة', 'Tableau blanc')}</span>
           </button>
         </div>
 
         {/* Role & Participant Count */}
-        <div className="hidden md:flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full tabular-nums">
             <Users className="w-3.5 h-3.5 tm-brand-text" />
             {allParticipants.length}
@@ -1769,12 +1820,12 @@ export default function LiveMeetingRoom({
 
       {/* Optional Media Permission Notice Banner */}
       {mediaNotice && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 flex items-center justify-between text-amber-800 text-xs font-medium z-20">
+        <div className="bg-amber-500/12 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-amber-700 dark:text-amber-300 text-xs font-medium z-20">
           <span>{mediaNotice}</span>
           <button
             type="button"
             onClick={() => setMediaNotice(null)}
-            className="text-amber-600 hover:text-amber-900 p-0.5 rounded"
+            className="text-amber-700 dark:text-amber-300 hover:opacity-75 p-0.5 rounded-full transition-opacity"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1849,6 +1900,7 @@ export default function LiveMeetingRoom({
                     mirror={facingMode === 'user' && !screenStream}
                     participant={localParticipant}
                     isLocal={true}
+                    className="lg:h-auto lg:aspect-video lg:self-center"
                     onTogglePin={() => setPinnedUserId(localUserId)}
                     onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                     language={language}
@@ -1863,25 +1915,26 @@ export default function LiveMeetingRoom({
                       mirror={false}
                       participant={remote}
                       isLocal={false}
+                      className="lg:h-auto lg:aspect-video lg:self-center"
                       onTogglePin={() => setPinnedUserId(remote.userId)}
                       onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                       language={language}
                     />
                   ))}
 
-                  {/* Clean White Waiting Card when Alone */}
+                  {/* Theme-Aware Waiting Card when Alone */}
                   {remoteParticipants.length === 0 && (
-                    <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
-                        <Users className="w-7 h-7 text-blue-600" />
+                    <div className="tm-surface rounded-[24px] border tm-border p-6 flex flex-col items-center justify-center text-center gap-4 lg:aspect-video lg:self-center">
+                      <div className="w-14 h-14 rounded-2xl tm-icon-well flex items-center justify-center">
+                        <Users className="w-7 h-7" />
                       </div>
                       <div className="space-y-1.5 max-w-sm">
-                        <h3 className="text-base font-bold text-slate-900">
+                        <h3 className="text-base font-bold tm-ink">
                           {isTutor
                             ? t('Waiting for students to join...', 'بانتظار انضمام الطلاب إلى الحصة...', 'En attente des étudiants...')
                             : t('Waiting for teacher to join...', 'بانتظار انضمام الأستاذ إلى الحصة...', 'En attente du professeur...')}
                         </h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">
+                        <p className="text-xs tm-ink-muted leading-relaxed">
                           {t(
                             'Your camera, microphone, and interactive whiteboard are ready. Audio and video connect automatically once another participant enters.',
                             'الكاميرا والميكروفون والسبورة التفاعلية جاهزة. سيتم الربط الصوتي والمرئي تلقائياً بمجرد دخول الطرف الآخر.'
@@ -1895,7 +1948,7 @@ export default function LiveMeetingRoom({
                             setActiveTab('zoom-tool');
                             if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
                           }}
-                          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+                          className="px-4 py-2.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-[transform,background-color] duration-150 active:scale-95"
                         >
                           <PenTool className="w-4 h-4" />
                           <span>{t('Open Whiteboard', 'فتح السبورة التفاعلية', 'Ouvrir le tableau')}</span>
@@ -1903,9 +1956,9 @@ export default function LiveMeetingRoom({
                         <button
                           type="button"
                           onClick={copyRoomCode}
-                          className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 transition-all"
+                          className="px-3.5 py-2.5 rounded-full tm-surface-subtle tm-ink text-xs font-semibold flex items-center gap-1.5 border tm-border transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-95"
                         >
-                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          <Copy className="w-3.5 h-3.5 tm-ink-muted" />
                           <span>{t('Copy Invite Link', 'نسخ رابط الغرفة', 'Copier le lien')}</span>
                         </button>
                       </div>
@@ -2007,6 +2060,7 @@ export default function LiveMeetingRoom({
                       mirror={facingMode === 'user'}
                       participant={localParticipant}
                       isLocal={true}
+                      compact={true}
                       onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                       language={language}
                     />
@@ -2018,6 +2072,7 @@ export default function LiveMeetingRoom({
                         muted={false}
                         participant={remote}
                         isLocal={false}
+                        compact={true}
                         onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                         language={language}
                       />
@@ -2031,7 +2086,13 @@ export default function LiveMeetingRoom({
 
         {/* Collapsible Side Drawer: Participants & Full Teacher Permissions OR Live Chat */}
         {sidePanel !== 'none' && (
-          <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl">
+          <>
+            <div
+              onClick={() => setSidePanel('none')}
+              aria-hidden="true"
+              className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px] z-20 sm:hidden animate-fade-in"
+            />
+            <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-slide-up sm:animate-fade-in">
             <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
@@ -2340,280 +2401,286 @@ export default function LiveMeetingRoom({
                 </form>
               </div>
             )}
-          </aside>
+            </aside>
+          </>
         )}
       </div>
 
-      {/* Session Recording Toast Notice */}
-      {recordingNotice && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-[#091747]/95 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 whitespace-nowrap">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{recordingNotice}</span>
-        </div>
-      )}
-
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
-      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30 select-none">
-        {/* Left: Audio & Video Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={
-              !isTutor && isMicLockedByHost
-                ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
-                : isMuted
-                ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
-                : t('Mute', 'كتم الصوت', 'Couper le micro')
-            }
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isMuted
-                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                : 'tm-surface-subtle tm-ink tm-border'
-            }`}
-          >
-            {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-500" />}
-            {!isTutor && isMicLockedByHost && (
-              <Lock className="w-3 h-3 text-rose-500" />
-            )}
-            <span className="hidden md:inline">
-              {!isTutor && isMicLockedByHost
-                ? t('Locked', 'مقفل', 'Verrouillé')
-                : isMuted
-                ? t('Unmute', 'إلغاء الكتم', 'Activer')
-                : t('Mute', 'كتم الصوت', 'Muet')}
-            </span>
-          </button>
+      <footer className="relative shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border z-30 select-none">
+        {/* Reactions Popover rendered outside scrollable inner row so overflow-x-auto never clips it */}
+        {showReactionsMenu && (
+          <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 tm-glass-bar backdrop-blur-md border tm-border rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 z-50 animate-scale-in">
+            {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={label}
+                onClick={() => {
+                  controllerRef.current?.sendReaction(id);
+                  setShowReactionsMenu(false);
+                }}
+                className="w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-[transform,background-color] duration-150 active:scale-95 flex items-center justify-center"
+              >
+                <Icon className={`w-4 h-4 ${color}`} />
+              </button>
+            ))}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={toggleCamera}
-            aria-label={
-              !isTutor && isCameraLockedByHost
-                ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
-                : isCameraOff
-                ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
-                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
-            }
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isCameraOff
-                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                : 'tm-surface-subtle tm-ink tm-border'
-            }`}
-          >
-            {isCameraOff ? (
-              <CameraOff className="w-4 h-4" />
-            ) : (
-              <Camera className="w-4 h-4 tm-brand-text" />
-            )}
-            {!isTutor && isCameraLockedByHost && (
-              <Lock className="w-3 h-3 text-rose-500" />
-            )}
-            <span className="hidden md:inline">
-              {!isTutor && isCameraLockedByHost
-                ? t('Locked', 'مقفلة', 'Verrouillée')
-                : isCameraOff
-                ? t('Start Video', 'تشغيل الكاميرا', 'Activer vidéo')
-                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter vidéo')}
-            </span>
-          </button>
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-x-auto">
+          {/* Left: Audio & Video Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={
+                !isTutor && isMicLockedByHost
+                  ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
+                  : isMuted
+                  ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
+                  : t('Mute', 'كتم الصوت', 'Couper le micro')
+              }
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isMuted
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-500" />}
+              {!isTutor && isMicLockedByHost && (
+                <Lock className="w-3 h-3 text-rose-500" />
+              )}
+              <span className="hidden md:inline">
+                {!isTutor && isMicLockedByHost
+                  ? t('Locked', 'مقفل', 'Verrouillé')
+                  : isMuted
+                  ? t('Unmute', 'إلغاء الكتم', 'Activer')
+                  : t('Mute', 'كتم الصوت', 'Muet')}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={flipCamera}
-            aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
-            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
-            title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={toggleCamera}
+              aria-label={
+                !isTutor && isCameraLockedByHost
+                  ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
+                  : isCameraOff
+                  ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
+                  : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
+              }
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isCameraOff
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isCameraOff ? (
+                <CameraOff className="w-4 h-4" />
+              ) : (
+                <Camera className="w-4 h-4 tm-brand-text" />
+              )}
+              {!isTutor && isCameraLockedByHost && (
+                <Lock className="w-3 h-3 text-rose-500" />
+              )}
+              <span className="hidden md:inline">
+                {!isTutor && isCameraLockedByHost
+                  ? t('Locked', 'مقفلة', 'Verrouillée')
+                  : isCameraOff
+                  ? t('Start Video', 'تشغيل الكاميرا', 'Activer vidéo')
+                  : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter vidéo')}
+              </span>
+            </button>
 
-        {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
-        <div className="flex items-center gap-1.5 sm:gap-2 relative flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => void toggleSessionRecording()}
-            disabled={isSavingRecording}
-            aria-label={
-              isRecordingSession
-                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
-                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
-            }
-            title={
-              isRecordingSession
-                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
-                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
-            }
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isRecordingSession
-                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                : 'tm-surface-subtle tm-ink tm-border hover:bg-rose-50 hover:text-rose-600'
-            }`}
-          >
-            {isSavingRecording ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isRecordingSession ? (
-              <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
-            ) : (
-              <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-            )}
-            <span className="tabular-nums">
-              {isSavingRecording
-                ? t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')
-                : isRecordingSession
-                ? `${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
+            <button
+              type="button"
+              onClick={flipCamera}
+              aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
+              className="min-h-[44px] min-w-[44px] p-2 rounded-full tm-surface-subtle tm-ink border tm-border hover:opacity-90 transition-[transform,background-color,color] duration-150 active:scale-95 flex items-center justify-center"
+              title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => void toggleSessionRecording()}
+              disabled={isSavingRecording}
+              aria-label={
+                isRecordingSession
+                  ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                  : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+              }
+              title={
+                isRecordingSession
+                  ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                  : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+              }
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isRecordingSession
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isSavingRecording ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isRecordingSession ? (
+                <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
+              ) : (
+                <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+              )}
+              {isSavingRecording ? (
+                <span className="tabular-nums hidden sm:inline">
+                  {t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')}
+                </span>
+              ) : isRecordingSession ? (
+                <span className="tabular-nums">
+                  {`${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
                     recordingSeconds % 60
-                  ).padStart(2, '0')}`
-                : t('Record', 'تسجيل', 'Enreg.')}
-            </span>
-          </button>
+                  ).padStart(2, '0')}`}
+                </span>
+              ) : (
+                <span className="hidden sm:inline">
+                  {t('Record', 'تسجيل', 'Enreg.')}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleScreenShare}
-            aria-label={
-              isSharingScreen
-                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
-                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
-            }
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              isSharingScreen
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                : !isTutor && !canShareScreen
-                ? 'bg-slate-100 text-slate-500 border-slate-200 opacity-50 cursor-not-allowed'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-            title={
-              !isTutor && !canShareScreen
-                ? t(
-                    'Screen sharing requires teacher permission.',
-                    'مشاركة الشاشة تتطلب إذن الأستاذ أولاً.',
-                    "Le partage d'écran nécessite l'autorisation du professeur."
-                  )
-                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة')
-            }
-          >
-            {isSharingScreen ? (
-              <MonitorOff className="w-4 h-4" />
-            ) : (
-              <Monitor className={`w-4 h-4 ${!isTutor && !canShareScreen ? 'text-slate-400' : 'text-blue-600'}`} />
-            )}
-            {!isTutor && !canShareScreen && (
-              <Lock className="w-3 h-3 text-slate-400" />
-            )}
-            <span className="hidden sm:inline">
-              {isSharingScreen
-                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter')
-                : t('Share', 'مشاركة', 'Partager')}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleScreenShare}
+              aria-label={
+                isSharingScreen
+                  ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
+                  : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
+              }
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isSharingScreen
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : !isTutor && !canShareScreen
+                  ? 'tm-surface-subtle tm-ink-muted tm-border opacity-50 cursor-not-allowed'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+              title={
+                !isTutor && !canShareScreen
+                  ? t(
+                      'Screen sharing requires teacher permission.',
+                      'مشاركة الشاشة تتطلب إذن الأستاذ أولاً.',
+                      "Le partage d'écran nécessite l'autorisation du professeur."
+                    )
+                  : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة')
+              }
+            >
+              {isSharingScreen ? (
+                <MonitorOff className="w-4 h-4" />
+              ) : (
+                <Monitor className={`w-4 h-4 ${!isTutor && !canShareScreen ? 'tm-ink-muted' : 'tm-brand-text'}`} />
+              )}
+              {!isTutor && !canShareScreen && (
+                <Lock className="w-3 h-3 tm-ink-muted" />
+              )}
+              <span className="hidden sm:inline">
+                {isSharingScreen
+                  ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter')
+                  : t('Share', 'مشاركة', 'Partager')}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleRaiseHand}
-            aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              isHandRaised
-                ? 'bg-amber-100 text-amber-800 border-amber-300'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-            title={t('Raise Hand', 'رفع اليد', 'Lever la main')}
-          >
-            <Hand className="w-4 h-4" />
-            <span className="hidden lg:inline">
-              {isHandRaised ? t('Lower Hand', 'إنزال اليد') : t('Raise Hand', 'رفع اليد')}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleRaiseHand}
+              aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isHandRaised
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+              title={t('Raise Hand', 'رفع اليد', 'Lever la main')}
+            >
+              <Hand className="w-4 h-4" />
+              <span className="hidden lg:inline">
+                {isHandRaised ? t('Lower Hand', 'إنزال اليد') : t('Raise Hand', 'رفع اليد')}
+              </span>
+            </button>
 
-          {/* Vector Reactions Picker */}
-          <div className="relative">
+            {/* Vector Reactions Trigger */}
             <button
               type="button"
               onClick={() => setShowReactionsMenu((prev) => !prev)}
               aria-label={t('Reactions', 'تفاعلات', 'Réactions')}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
+              aria-expanded={showReactionsMenu}
+              className={`min-h-[44px] min-w-[44px] p-2 rounded-full border transition-[transform,background-color,color] duration-150 active:scale-95 flex items-center justify-center ${
+                showReactionsMenu
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
               title={t('Reactions', 'تفاعلات', 'Réactions')}
             >
-              <Smile className="w-4 h-4 text-blue-600" />
+              <Smile className={`w-4 h-4 ${showReactionsMenu ? 'text-white' : 'tm-brand-text'}`} />
             </button>
-            {showReactionsMenu && (
-              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-2xl px-2.5 py-2 flex items-center gap-1 shadow-xl z-50">
-                {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={label}
-                    onClick={() => {
-                      controllerRef.current?.sendReaction(id);
-                      setShowReactionsMenu(false);
-                    }}
-                    className="w-10 h-10 rounded-xl hover:bg-slate-100 transition-colors flex items-center justify-center"
-                  >
-                    <Icon className={`w-4 h-4 ${color}`} />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
-            }
-            aria-label={t('Participants', 'المشاركون', 'Participants')}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              sidePanel === 'participants'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span className="text-[11px]">{allParticipants.length}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
-            aria-label={t('Chat', 'الدردشة', 'Chat')}
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              sidePanel === 'chat'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span className="hidden md:inline">{t('Chat', 'الدردشة', 'Chat')}</span>
-            {unreadCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-blue-600 text-white text-[10px] font-bold rounded-full">
-                {unreadCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Right: Leave / End Meeting */}
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          {isTutor && (
             <button
               type="button"
-              onClick={handleEndRoomForAll}
-              className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold rounded-xl text-xs transition-all"
-              title={t('End session for all participants', 'إنهاء الحصة للجميع')}
+              onClick={() =>
+                setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
+              }
+              aria-label={t('Participants', 'المشاركون', 'Participants')}
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                sidePanel === 'participants'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
             >
-              <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
+              <Users className="w-4 h-4" />
+              <span className="text-[11px] tabular-nums">{allParticipants.length}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={handleLeaveRoom}
-            aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
-            className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
-          >
-            <PhoneOff className="w-4 h-4" />
-            <span className="hidden sm:inline">{t('Leave', 'مغادرة', 'Quitter')}</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
+              aria-label={t('Chat', 'الدردشة', 'Chat')}
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                sidePanel === 'chat'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span className="hidden md:inline">{t('Chat', 'الدردشة', 'Chat')}</span>
+              {unreadCount > 0 && (
+                <span className="px-1.5 py-0.5 bg-[#2563EB] text-white text-[10px] font-bold rounded-full leading-none">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Right: Leave / End Meeting */}
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {isTutor && (
+              <button
+                type="button"
+                onClick={handleEndRoomForAll}
+                className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95"
+                title={t('End session for all participants', 'إنهاء الحصة للجميع')}
+              >
+                <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95 shadow-sm"
+            >
+              <PhoneOff className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('Leave', 'مغادرة', 'Quitter')}</span>
+            </button>
+          </div>
         </div>
       </footer>
     </div>
