@@ -665,7 +665,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
             {profile.schedule.length === 0 && (
               <div className="text-center py-8 tm-ink-muted">
                 <Clock className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                <p className="text-sm font-semibold">{t('No schedule added yet', 'لم يتم إضافة جدول عمل بعد', 'Aucun planning ajouté')}</p>
+                <p className="text-sm font-semibold">{t('No schedule added yet', 'لم تتم إضافة جدول عمل بعد', 'Aucun planning ajouté')}</p>
                 <p className="text-xs mt-1">{t('Add at least one available time slot', 'أضف فترة عمل واحدة متاحة على الأقل', 'Ajoutez au moins un créneau disponible')}</p>
               </div>
             )}
@@ -679,7 +679,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <p className="text-sm text-indigo-700">
                 {t(
                   'Add a short introduction video (60–120 seconds) to help students connect with you. Tutors with videos get 3x more bookings!',
-                  'أضف فيديو تعريفي قصير (60-120 ثانية) لمساعدة الطلاب في التعرف عليك. المعلمون الذين لديهم فيديو يحصلون على حجوزات أكثر بثلاثة أضعاف!',
+                  'أضف فيديو تعريفياً قصيراً (60-120 ثانية) لمساعدة الطلاب على التعرف عليك. المعلمون الذين لديهم فيديو يحصلون على حجوزات أكثر بثلاثة أضعاف!',
                   'Ajoutez une courte vidéo de présentation (60-120s) pour vous faire connaître. Les tuteurs avec vidéos reçoivent 3x plus de réservations!'
                 )}
               </p>
@@ -711,13 +711,13 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 </div>
                 <div className="p-3 bg-green-50 flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 text-green-500" />
-                  <p className="text-xs text-green-700 font-medium">{t('Video URL added successfully', 'تم إضافة رابط الفيديو بنجاح', 'URL de la vidéo ajoutée avec succès')}</p>
+                  <p className="text-xs text-green-700 font-medium">{t('Video URL added successfully', 'تمت إضافة رابط الفيديو بنجاح', 'URL de la vidéo ajoutée avec succès')}</p>
                 </div>
               </div>
             ) : (
               <div className="bg-white rounded-2xl p-8 shadow-sm text-center border-2 border-dashed border-gray-200">
                 <Video className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p className="text-sm font-medium text-gray-500">{t('No video added', 'لم يتم إضافة فيديو بعد', 'Aucune vidéo ajoutée')}</p>
+                <p className="text-sm font-medium text-gray-500">{t('No video added', 'لم تتم إضافة فيديو بعد', 'Aucune vidéo ajoutée')}</p>
                 <p className="text-xs tm-ink-muted mt-1">{t('Optional but highly recommended', 'اختياري ولكن موصى به للغاية', 'Optionnel mais fortement recommandé')}</p>
               </div>
             )}
@@ -742,7 +742,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <p className="text-sm text-blue-700">
                 {t(
                   'Configure meeting preferences for Jitsi Meet classrooms.',
-                  'تكوين تفضيلات الاجتماع للفصول الدراسية Jitsi Meet.',
+                  'ضبط تفضيلات الاجتماع للفصول الدراسية عبر Jitsi Meet.',
                   'Configurez vos préférences de réunion pour la classe Jitsi Meet.'
                 )}
               </p>

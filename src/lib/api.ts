@@ -116,3 +116,37 @@ export function ensureLiveRoomRemote(
 export function fetchCreditBalance() {
   return supabase.rpc('credit_balance');
 }
+
+export type AdminUserWallet = {
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  balance: number;
+  updated_at: string | null;
+};
+
+export type AdminAdjustCreditsResult = {
+  user_id: string;
+  previous_balance: number;
+  balance: number;
+  delta: number;
+};
+
+export function adminListUserWallets(search = '') {
+  return supabase.rpc('admin_list_user_wallets', {
+    p_search: search.trim(),
+  }) as PromiseLike<{ data: AdminUserWallet[] | null; error: { message: string } | null }>;
+}
+
+export function adminAdjustUserCredits(
+  targetUserId: string,
+  amount: number,
+  reason?: string
+) {
+  return supabase.rpc('admin_adjust_user_credits', {
+    p_target_user_id: targetUserId,
+    p_amount: amount,
+    p_reason: reason?.trim() || 'Admin credit grant',
+  }) as PromiseLike<{ data: AdminAdjustCreditsResult | null; error: { message: string } | null }>;
+}

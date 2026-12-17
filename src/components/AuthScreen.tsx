@@ -654,7 +654,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         <div className="tm-auth-glass-sheet relative z-[3] -mt-8 rounded-t-[36px] px-7 pt-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] flex flex-col">
           <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-6" />
           <h1 className="text-[26px] font-extrabold leading-[1.3] text-[#091747] text-center mb-7">
-            {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
+            {t('Welcome to Teach Me', 'مرحباً بك في علمني', 'Bienvenue sur Teach Me')}
           </h1>
           <button
             type="button"

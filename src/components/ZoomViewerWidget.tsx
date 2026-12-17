@@ -4520,10 +4520,10 @@ export default function ZoomViewerWidget({
               type="button"
               onClick={handleBringEveryoneToMe}
               className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
-              title={t('Bring everyone to me', 'جذب الجميع لعرضي', 'Amener tout le monde ici')}
+              title={t('Bring everyone to me', 'مزامنة عرض الجميع معي', 'Amener tout le monde ici')}
               aria-label={t(
                 'Bring everyone to me',
-                'جذب الجميع لعرضي',
+                'مزامنة عرض الجميع معي',
                 'Amener tout le monde ici'
               )}
             >

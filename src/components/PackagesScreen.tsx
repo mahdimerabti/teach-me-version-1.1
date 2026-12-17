@@ -207,7 +207,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             <CreditCard size={20} weight="regular" className="tm-brand-text shrink-0" />
             <p className="text-xs tm-ink-muted leading-snug">
               <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:', 'Paiement en ligne sécurisé :')}</strong>{' '}
-              {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو الكارت البنكي CIB.', 'Payez en toute sécurité par carte EDAHABIA ou CIB.')}
+              {t('Pay securely with EDAHABIA or CIB cards.', 'ادفع بأمان عبر بطاقة الذهبية أو البطاقة البنكية CIB.', 'Payez en toute sécurité par carte EDAHABIA ou CIB.')}
             </p>
           </div>
         )}
