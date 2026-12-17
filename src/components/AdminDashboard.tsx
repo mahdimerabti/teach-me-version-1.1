@@ -82,6 +82,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const selectedRawIdDocUrl = String(
     selectedTutor?.id_document_url || selectedTutor?.identity_document_url || ''
   ).trim();
+  const selectedTutorUserId = String(selectedTutor?.user_id || '').trim();
 
   useEffect(() => {
     let cancelled = false;
@@ -90,14 +91,43 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       setLoadingIdDoc(false);
       return;
     }
-    if (/^https?:\/\//i.test(selectedRawIdDocUrl)) {
-      setSignedIdDocUrl(selectedRawIdDocUrl);
-      setLoadingIdDoc(false);
-      return;
-    }
+
+    const isValidIdDocPath = (path: string) => {
+      if (!path) return false;
+      let decoded = path;
+      try {
+        decoded = decodeURIComponent(path);
+      } catch {
+        return false;
+      }
+      if (path.includes('..') || decoded.includes('..')) return false;
+      if (selectedTutorUserId && !decoded.startsWith(`${selectedTutorUserId}/`)) return false;
+      return true;
+    };
+
+    let storagePath: string | null = null;
     if (selectedRawIdDocUrl.startsWith('id-documents:')) {
-      const storagePath = selectedRawIdDocUrl.slice('id-documents:'.length);
-      if (!storagePath) {
+      storagePath = selectedRawIdDocUrl.slice('id-documents:'.length);
+    } else if (/^https:\/\//i.test(selectedRawIdDocUrl)) {
+      try {
+        const parsed = new URL(selectedRawIdDocUrl);
+        const marker = '/id-documents/';
+        if (parsed.protocol === 'https:' && parsed.pathname.includes('/storage/v1/object/') && parsed.pathname.includes(marker)) {
+          storagePath = parsed.pathname.slice(parsed.pathname.indexOf(marker) + marker.length);
+        } else if (parsed.protocol === 'https:') {
+          setSignedIdDocUrl(selectedRawIdDocUrl);
+          setLoadingIdDoc(false);
+          return;
+        }
+      } catch {
+        setSignedIdDocUrl('');
+        setLoadingIdDoc(false);
+        return;
+      }
+    }
+
+    if (storagePath !== null) {
+      if (!isValidIdDocPath(storagePath)) {
         setSignedIdDocUrl('');
         setLoadingIdDoc(false);
         return;
@@ -126,10 +156,11 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         cancelled = true;
       };
     }
+
     setSignedIdDocUrl('');
     setLoadingIdDoc(false);
     return undefined;
-  }, [selectedRawIdDocUrl]);
+  }, [selectedRawIdDocUrl, selectedTutorUserId]);
 
   useBackHandler(() => {
     if (showLogoutConfirm) {
@@ -254,6 +285,12 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const handlePerformLogout = async () => {
     try {
       localStorage.removeItem('tm_user_session');
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('tm_messages_')) {
+          localStorage.removeItem(key);
+        }
+      }
       sessionStorage.clear();
       await supabase.auth.signOut().catch(() => {});
     } catch (e) {
@@ -1134,7 +1171,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       const parts = c.split('|');
                       const title = parts[0];
                       const rawUrl = (parts[1] || '').trim();
-                      const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+                      const safeUrl = /^https:\/\//i.test(rawUrl) ? rawUrl : '';
                       return safeUrl ? (
                         <a
                           key={idx}

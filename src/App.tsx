@@ -176,9 +176,15 @@ export default function App() {
           window.history.replaceState(null, '', window.location.pathname);
         }
       } else if (oauthErrorDesc) {
+        let safeMsg = oauthErrorDesc.replace(/\+/g, ' ');
+        try {
+          safeMsg = decodeURIComponent(safeMsg);
+        } catch {
+          // already decoded by URLSearchParams or contains literal '%'
+        }
         setInitialAuthBanner({
           type: 'error',
-          message: decodeURIComponent(oauthErrorDesc.replace(/\+/g, ' '))
+          message: safeMsg
         });
         if (!hasAuthParams && window.location.protocol !== 'file:') {
           window.history.replaceState(null, '', window.location.pathname);
@@ -235,7 +241,20 @@ export default function App() {
         CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
           authLog(`Global appUrlOpen received deep link: ${event.url}`);
           if (!event.url) return;
-          const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin));
+          const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => {
+            if (origin.includes('://') && !origin.startsWith('http')) {
+              return event.url.startsWith(origin);
+            }
+            try {
+              return new URL(event.url).origin === new URL(origin).origin;
+            } catch {
+              return false;
+            }
+          });
+          if (!isOAuthOrigin) {
+            authLog('Ignoring deep link from unrecognized origin');
+            return;
+          }
           const code = extractOAuthCode(event.url);
           if (code) {
             if (consumedOAuthCodesRef.current.has(code)) {
@@ -324,6 +343,12 @@ export default function App() {
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('tm_messages_')) {
+            localStorage.removeItem(key);
+          }
+        }
         sessionStorage.removeItem(ADMIN_OTP_SESSION_KEY);
         inFlightUserId = null;
         if (isMounted) {

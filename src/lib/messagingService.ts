@@ -208,19 +208,30 @@ export async function fetchMessages(conversationId: string): Promise<DBMessage[]
 
     if (error) {
       console.warn('Notice fetching messages from DB:', error.message);
-      // Retrieve cached local messages if DB fetch fails
-      const cached = localStorage.getItem(`tm_messages_${conversationId}`);
-      return cached ? JSON.parse(cached) : [];
+      // Never serve cached transcripts on RLS / auth permission errors
+      if (error.code === '42501' || error.code === 'PGRST301') return [];
+      try {
+        const cached = localStorage.getItem(`tm_messages_${conversationId}`);
+        return cached ? JSON.parse(cached) : [];
+      } catch {
+        return [];
+      }
     }
     const ordered = data ? [...data].reverse() : [];
     if (data) {
-      localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(ordered));
+      try {
+        localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(ordered));
+      } catch {}
     }
     return ordered;
   } catch (err) {
     console.warn('Exception in fetchMessages:', err);
-    const cached = localStorage.getItem(`tm_messages_${conversationId}`);
-    return cached ? JSON.parse(cached) : [];
+    try {
+      const cached = localStorage.getItem(`tm_messages_${conversationId}`);
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
   }
 }
 

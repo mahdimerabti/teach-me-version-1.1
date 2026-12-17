@@ -683,6 +683,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [selectedSlots, setSelectedSlots] = useState<SelectedSlot[]>([]);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<BookedSession[]>([]);
+  const [isBooking, setIsBooking] = useState(false);
+  const bookingInFlightRef = useRef(false);
   const storeBookedSessions = useBookedSessions();
   const [realtimeBookedSessions, setRealtimeBookedSessions] = useState<BookedSession[] | null>(null);
   const bookedSessions = realtimeBookedSessions ?? storeBookedSessions;
@@ -1481,25 +1483,33 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const nav = (s: Screen) => setScreen(s);
 
   const confirmBooking = async () => {
+    if (bookingInFlightRef.current) return;
     if (!selectedTutor || selectedSlots.length === 0) return;
-    const subjectName = selectedLevel
-      ? (trL(language, selectedLevel.name, selectedLevel.nameAr))
-      : (selectedTutor.subjects[0] || t('Private lesson', 'حصة خصوصية'));
-    
-    const result = await addSessionsRemote(selectedTutor.id, subjectName, selectedSlots);
-    if (!result.ok) {
-      setBookingError(t(
-        `Schedule conflict or insufficient credits. Please review your balance and booking slots.`,
-        `تعارض في المواعيد أو رصيد غير كافٍ. يرجى مراجعة رصيدك والمواعيد المحددة.`
-      ));
-      nav('booking');
-      return;
+    bookingInFlightRef.current = true;
+    setIsBooking(true);
+    try {
+      const subjectName = selectedLevel
+        ? (trL(language, selectedLevel.name, selectedLevel.nameAr))
+        : (selectedTutor.subjects[0] || t('Private lesson', 'حصة خصوصية'));
+      
+      const result = await addSessionsRemote(selectedTutor.id, subjectName, selectedSlots);
+      if (!result.ok) {
+        setBookingError(t(
+          `Schedule conflict or insufficient credits. Please review your balance and booking slots.`,
+          `تعارض في المواعيد أو رصيد غير كافٍ. يرجى مراجعة رصيدك والمواعيد المحددة.`
+        ));
+        nav('booking');
+        return;
+      }
+      setLastBooking(result.sessions);
+      setSelectedSlots([]);
+      setBookingError(null);
+      void refreshStudentBookings();
+      nav('success');
+    } finally {
+      bookingInFlightRef.current = false;
+      setIsBooking(false);
     }
-    setLastBooking(result.sessions);
-    setSelectedSlots([]);
-    setBookingError(null);
-    void refreshStudentBookings();
-    nav('success');
   };
 
   const openReview = (session: { id: string; tutor: string; subject: string; date: string; time?: string }) => {
@@ -4143,7 +4153,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <button
           type="button"
           onClick={() => (!PAID_PLANS_ENABLED ? confirmBooking() : nav('payment'))}
-          disabled={selectedSlots.length === 0}
+          disabled={selectedSlots.length === 0 || isBooking}
           className={`w-full h-12 text-white rounded-full font-bold text-sm transition-transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed ${
             !PAID_PLANS_ENABLED
               ? 'bg-emerald-600 hover:bg-emerald-700'
@@ -4233,7 +4243,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <button
           type="button"
           onClick={confirmBooking}
-          className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm transition-transform active:scale-[0.98]"
+          disabled={isBooking}
+          className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm transition-transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('Pay', 'ادفع', 'Payer')} {formatCurrency(selectedSlots.length * selectedTutor.hourlyRate * 1.05)}
         </button>

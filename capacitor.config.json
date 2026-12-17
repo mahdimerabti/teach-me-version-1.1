@@ -13,6 +13,7 @@
       "*.jit.si",
       "teachmelearn.netlify.app",
       "teach-me-app-one.vercel.app",
+      "teach-me-web.vercel.app",
       "accounts.google.com",
       "*.googleapis.com"
     ]

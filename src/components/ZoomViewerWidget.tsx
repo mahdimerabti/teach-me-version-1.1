@@ -399,6 +399,13 @@ export default function ZoomViewerWidget({
     worldH?: number;
   } | null>(null);
   const viewportNoticeTimerRef = useRef<number | null>(null);
+  const activeHandleCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      activeHandleCleanupRef.current?.();
+    },
+    []
+  );
 
   // Board content state
   const [strokes, setStrokes] = useState<WhiteboardStrokePayload[]>(() => initialStrokes ?? []);
@@ -1144,9 +1151,9 @@ export default function ZoomViewerWidget({
   }, [registerSyncHandler, applySyncEvent]);
 
   useEffect(() => {
-    if (!incomingSyncEvent) return;
+    if (registerSyncHandler || !incomingSyncEvent) return;
     applySyncEvent(incomingSyncEvent);
-  }, [incomingSyncEvent, applySyncEvent]);
+  }, [registerSyncHandler, incomingSyncEvent, applySyncEvent]);
 
   useEffect(() => {
     if (!incomingEvent) return;
@@ -2868,6 +2875,7 @@ export default function ZoomViewerWidget({
     if (!canDraw || isObjectLocked(obj)) return;
     e.stopPropagation();
     e.preventDefault();
+    activeHandleCleanupRef.current?.();
     const startPt = screenToWorld(e.clientX, e.clientY);
     const cx = obj.x + obj.width / 2;
     const cy = obj.y + obj.height / 2;
@@ -2927,14 +2935,24 @@ export default function ZoomViewerWidget({
     };
 
     const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      cleanup();
       const finalObj = objectsRef.current.find((o) => o.id === obj.id);
       if (finalObj) commitObjectUpdate(finalObj, false);
     };
 
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (activeHandleCleanupRef.current === cleanup) {
+        activeHandleCleanupRef.current = null;
+      }
+    }
+
+    activeHandleCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const startStrokeResizeDrag = (
@@ -2946,6 +2964,7 @@ export default function ZoomViewerWidget({
     if (!canDraw || isStrokeLocked(stroke)) return;
     e.stopPropagation();
     e.preventDefault();
+    activeHandleCleanupRef.current?.();
     const startPt = screenToWorld(e.clientX, e.clientY);
     const origPoints = stroke.points.map((p) => ({ x: p.x, y: p.y }));
     const origW = Math.max(20, bounds.width);
@@ -2992,14 +3011,24 @@ export default function ZoomViewerWidget({
     };
 
     const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      cleanup();
       const finalStroke = strokesRef.current.find((s) => s.id === stroke.id);
       if (finalStroke) commitStrokeUpdate(finalStroke, false);
     };
 
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (activeHandleCleanupRef.current === cleanup) {
+        activeHandleCleanupRef.current = null;
+      }
+    }
+
+    activeHandleCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const measureTextBox = useCallback(

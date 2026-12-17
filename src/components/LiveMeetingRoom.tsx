@@ -424,6 +424,14 @@ export default function LiveMeetingRoom({
   // Student-side host locks (enforced when teacher locks mic/camera)
   const [isMicLockedByHost, setIsMicLockedByHost] = useState(false);
   const [isCameraLockedByHost, setIsCameraLockedByHost] = useState(false);
+  const isMicLockedByHostRef = useRef(false);
+  const isCameraLockedByHostRef = useRef(false);
+  useEffect(() => {
+    isMicLockedByHostRef.current = isMicLockedByHost;
+  }, [isMicLockedByHost]);
+  useEffect(() => {
+    isCameraLockedByHostRef.current = isCameraLockedByHost;
+  }, [isCameraLockedByHost]);
   const [canShareScreen, setCanShareScreen] = useState<boolean>(isTutor);
 
   // Teacher-side moderation tracking
@@ -459,8 +467,6 @@ export default function LiveMeetingRoom({
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
-  const [incomingWhiteboardEvent, setIncomingWhiteboardEvent] =
-    useState<WhiteboardSyncEvent | null>(null);
   const [whiteboardStrokes, setWhiteboardStrokes] = useState<WhiteboardStrokePayload[]>([]);
   const [whiteboardObjects, setWhiteboardObjects] = useState<WhiteboardObjectPayload[]>([]);
   const whiteboardRedoRef = useRef<WhiteboardStrokePayload[]>([]);
@@ -519,7 +525,9 @@ export default function LiveMeetingRoom({
         return prev.filter((s) => s.id !== event.strokeId);
       });
     } else if (event.type === 'redo') {
-      const restored = whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
+      const restored =
+        (event as { stroke?: WhiteboardStrokePayload }).stroke ||
+        whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
       if (restored) {
         whiteboardRedoRef.current = whiteboardRedoRef.current.filter(
           (s) => s.id !== event.strokeId
@@ -983,7 +991,6 @@ export default function LiveMeetingRoom({
         onWhiteboardSync: (event) => {
           if (!mounted) return;
           applyWhiteboardEventToState(event);
-          setIncomingWhiteboardEvent(event);
           whiteboardListenersRef.current.forEach((fn) => {
             try {
               fn(event);
@@ -1046,6 +1053,7 @@ export default function LiveMeetingRoom({
             setIsMuted(true);
             controller.updateLocalState({ isMuted: true });
             if (cmd.type === 'lock-mic-all' || cmd.type === 'lock-mic-user') {
+              isMicLockedByHostRef.current = true;
               setIsMicLockedByHost(true);
               showToast(t('Teacher locked your microphone.', 'أقفل الأستاذ الميكروفون مؤقتاً.', 'Le professeur a verrouillé votre micro.'));
             } else {
@@ -1055,6 +1063,7 @@ export default function LiveMeetingRoom({
             cmd.type === 'unlock-mic-all' ||
             (cmd.type === 'unlock-mic-user' && cmd.targetUserId === localUserId)
           ) {
+            isMicLockedByHostRef.current = false;
             setIsMicLockedByHost(false);
             showToast(t('Teacher unlocked your microphone.', 'سمح الأستاذ بفتح الميكروفون.', 'Micro déverrouillé par le professeur.'));
           } else if (
@@ -1071,6 +1080,7 @@ export default function LiveMeetingRoom({
             setIsCameraOff(true);
             controller.updateLocalState({ isCameraOff: true });
             if (cmd.type === 'lock-camera-all' || cmd.type === 'lock-camera-user') {
+              isCameraLockedByHostRef.current = true;
               setIsCameraLockedByHost(true);
               showToast(t('Teacher disabled and locked your camera.', 'أقفل الأستاذ الكاميرا مؤقتاً.', 'Le professeur a verrouillé votre caméra.'));
             } else {
@@ -1080,6 +1090,7 @@ export default function LiveMeetingRoom({
             cmd.type === 'unlock-camera-all' ||
             (cmd.type === 'unlock-camera-user' && cmd.targetUserId === localUserId)
           ) {
+            isCameraLockedByHostRef.current = false;
             setIsCameraLockedByHost(false);
             showToast(t('Teacher unlocked your camera.', 'سمح الأستاذ بفتح الكاميرا.', 'Caméra déverrouillée par le professeur.'));
           } else if (cmd.type === 'allow-screenshare-user' && cmd.targetUserId === localUserId) {
@@ -1136,10 +1147,24 @@ export default function LiveMeetingRoom({
         stream?.getTracks().forEach((tr) => tr.stop());
         return;
       }
+      if (isMicLockedByHostRef.current) {
+        stream?.getAudioTracks().forEach((tr) => {
+          tr.enabled = false;
+        });
+      }
+      if (isCameraLockedByHostRef.current) {
+        stream?.getVideoTracks().forEach((tr) => {
+          tr.enabled = false;
+        });
+      }
       localStreamRef.current = stream;
       setLocalStream(stream);
-      const hasAudio = Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
-      const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
+      const hasAudio =
+        !isMicLockedByHostRef.current &&
+        Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
+      const hasVideo =
+        !isCameraLockedByHostRef.current &&
+        Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
       setIsMuted(!hasAudio);
       setIsCameraOff(!hasVideo);
       (controller as any).setLocalStream?.(stream);
@@ -2320,7 +2345,6 @@ export default function LiveMeetingRoom({
                     canDraw={localCanDraw}
                     isTutor={isTutor}
                     onBroadcastEvent={handleBroadcastWhiteboardEvent}
-                    incomingSyncEvent={incomingWhiteboardEvent}
                     initialStrokes={whiteboardStrokes}
                     initialObjects={whiteboardObjects}
                     registerSyncHandler={registerWhiteboardSyncHandler}
