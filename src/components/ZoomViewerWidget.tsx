@@ -47,7 +47,8 @@ import {
   Italic,
   AlignLeft,
   AlignCenter,
-  AlignRight
+  AlignRight,
+  Copy
 } from 'lucide-react';
 import {
   compressAndUploadWhiteboardImage,
@@ -376,6 +377,21 @@ export default function ZoomViewerWidget({
   const [objects, setObjects] = useState<WhiteboardObjectPayload[]>(() => initialObjects ?? []);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [multiSelection, setMultiSelection] = useState<{
+    objectIds: string[];
+    strokeIds: string[];
+  }>({ objectIds: [], strokeIds: [] });
+  const [marqueeRect, setMarqueeRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const clipboardRef = useRef<{
+    objects: WhiteboardObjectPayload[];
+    strokes: WhiteboardStrokePayload[];
+    pasteCount: number;
+  } | null>(null);
   const [editingText, setEditingText] = useState<EditingOverlayState | null>(null);
   const textEditorRef = useRef<HTMLTextAreaElement | null>(null);
   const editingTextRef = useRef<EditingOverlayState | null>(null);
@@ -465,6 +481,18 @@ export default function ZoomViewerWidget({
         centerY: number;
         startAngle: number;
         origRot: number;
+      }
+    | {
+        kind: 'marquee';
+        startWorldX: number;
+        startWorldY: number;
+      }
+    | {
+        kind: 'move-group';
+        startWorldX: number;
+        startWorldY: number;
+        origObjects: Array<{ id: string; x: number; y: number }>;
+        origStrokes: Array<{ id: string; points: WhiteboardStrokePoint[] }>;
       }
   >(null);
 
@@ -1144,6 +1172,157 @@ export default function ZoomViewerWidget({
     [canDraw, currentUserId, onBroadcastEvent]
   );
 
+  const showBoardNotice = useCallback((msg: string) => {
+    setViewportSyncNotice(msg);
+    if (viewportNoticeTimerRef.current) window.clearTimeout(viewportNoticeTimerRef.current);
+    viewportNoticeTimerRef.current = window.setTimeout(() => setViewportSyncNotice(null), 1600);
+  }, []);
+
+  const cloneAndInsertItems = useCallback(
+    (
+      srcObjects: WhiteboardObjectPayload[],
+      srcStrokes: WhiteboardStrokePayload[],
+      offset: number
+    ) => {
+      if (!canDraw || (srcObjects.length === 0 && srcStrokes.length === 0)) return;
+      const newObjects: WhiteboardObjectPayload[] = srcObjects.map((o) => ({
+        ...o,
+        id: genId('obj'),
+        x: Math.round(o.x + offset),
+        y: Math.round(o.y + offset),
+        zIndex: (o.zIndex ?? 1) + 1,
+        senderId: currentUserId
+      }));
+      const newStrokes: WhiteboardStrokePayload[] = srcStrokes.map((s) => ({
+        ...s,
+        id: genId('st'),
+        points: transformStrokePoints(s.points, offset, offset),
+        senderId: currentUserId
+      }));
+
+      if (newObjects.length > 0) {
+        const nextObjects = [...objectsRef.current, ...newObjects];
+        objectsRef.current = nextObjects;
+        setObjects(nextObjects);
+        newObjects.forEach((obj) => {
+          onBroadcastEvent?.({ type: 'object-upsert', object: obj, ephemeral: false });
+        });
+      }
+      if (newStrokes.length > 0) {
+        const nextStrokes = [...strokesRef.current, ...newStrokes];
+        strokesRef.current = nextStrokes;
+        redoStackRef.current = [];
+        setStrokes(nextStrokes);
+        setRedoStack([]);
+        newStrokes.forEach((st) => {
+          void onBroadcastEvent?.({ type: 'stroke', stroke: st });
+        });
+      }
+
+      if (newObjects.length === 1 && newStrokes.length === 0) {
+        setSelectedObjectId(newObjects[0].id);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+      } else if (newStrokes.length === 1 && newObjects.length === 0) {
+        setSelectedStrokeId(newStrokes[0].id);
+        setSelectedObjectId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+      } else {
+        setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({
+          objectIds: newObjects.map((o) => o.id),
+          strokeIds: newStrokes.map((s) => s.id)
+        });
+      }
+    },
+    [canDraw, currentUserId, onBroadcastEvent]
+  );
+
+  const getCurrentSelectedItems = useCallback(() => {
+    const selObjs: WhiteboardObjectPayload[] = [];
+    const selSts: WhiteboardStrokePayload[] = [];
+    if (selectedObjectId) {
+      const o = objectsRef.current.find((x) => x.id === selectedObjectId);
+      if (o) selObjs.push(o);
+    }
+    if (selectedStrokeId) {
+      const s = strokesRef.current.find((x) => x.id === selectedStrokeId);
+      if (s) selSts.push(s);
+    }
+    if (multiSelection.objectIds.length > 0) {
+      const ids = new Set(multiSelection.objectIds);
+      objectsRef.current.forEach((o) => {
+        if (ids.has(o.id) && !selObjs.some((x) => x.id === o.id)) selObjs.push(o);
+      });
+    }
+    if (multiSelection.strokeIds.length > 0) {
+      const ids = new Set(multiSelection.strokeIds);
+      strokesRef.current.forEach((s) => {
+        if (ids.has(s.id) && !selSts.some((x) => x.id === s.id)) selSts.push(s);
+      });
+    }
+    return { selObjs, selSts };
+  }, [selectedObjectId, selectedStrokeId, multiSelection]);
+
+  const handleCopySelection = useCallback(() => {
+    if (!canDraw) return false;
+    const { selObjs, selSts } = getCurrentSelectedItems();
+    if (selObjs.length === 0 && selSts.length === 0) return false;
+    clipboardRef.current = {
+      objects: selObjs.map((o) => ({ ...o })),
+      strokes: selSts.map((s) => ({ ...s, points: s.points.map((p) => ({ x: p.x, y: p.y })) })),
+      pasteCount: 0
+    };
+    showBoardNotice(t('Copied', 'تم النسخ', 'Copié'));
+    return true;
+  }, [canDraw, getCurrentSelectedItems, showBoardNotice, t]);
+
+  const handlePasteSelection = useCallback(() => {
+    if (!canDraw || !clipboardRef.current) return false;
+    clipboardRef.current.pasteCount += 1;
+    const offset = 28 * clipboardRef.current.pasteCount;
+    cloneAndInsertItems(clipboardRef.current.objects, clipboardRef.current.strokes, offset);
+    return true;
+  }, [canDraw, cloneAndInsertItems]);
+
+  const handleDuplicateSelection = useCallback(() => {
+    if (!canDraw) return;
+    const { selObjs, selSts } = getCurrentSelectedItems();
+    if (selObjs.length === 0 && selSts.length === 0) return;
+    cloneAndInsertItems(selObjs, selSts, 28);
+  }, [canDraw, getCurrentSelectedItems, cloneAndInsertItems]);
+
+  const handleDeleteMultiSelection = useCallback(() => {
+    if (!canDraw) return;
+    const objIds = multiSelection.objectIds;
+    const strokeIds = multiSelection.strokeIds;
+    if (objIds.length === 0 && strokeIds.length === 0) return;
+    if (objIds.length > 0) {
+      const idSet = new Set(objIds);
+      setObjects((prev) => {
+        const next = prev.filter((o) => !idSet.has(o.id));
+        objectsRef.current = next;
+        return next;
+      });
+      objIds.forEach((id) =>
+        onBroadcastEvent?.({ type: 'object-delete', objectId: id, senderId: currentUserId })
+      );
+    }
+    if (strokeIds.length > 0) {
+      const idSet = new Set(strokeIds);
+      setStrokes((prev) => {
+        const next = prev.filter((s) => !idSet.has(s.id));
+        strokesRef.current = next;
+        return next;
+      });
+      strokeIds.forEach((id) =>
+        onBroadcastEvent?.({ type: 'stroke-delete', strokeId: id, senderId: currentUserId })
+      );
+    }
+    setMultiSelection({ objectIds: [], strokeIds: [] });
+  }, [canDraw, multiSelection, currentUserId, onBroadcastEvent]);
+
   const openEditorForObject = useCallback((obj: WhiteboardObjectPayload) => {
     if (obj.kind !== 'text' && obj.kind !== 'sticky') return;
     setSelectedObjectId(obj.id);
@@ -1232,6 +1411,9 @@ export default function ZoomViewerWidget({
         spacePressedRef.current = true;
       } else if (e.key === 'Escape') {
         setOpenPopover('none');
+        setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
       } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -1239,6 +1421,18 @@ export default function ZoomViewerWidget({
       } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'c') {
+        if (handleCopySelection()) e.preventDefault();
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'd') {
+        e.preventDefault();
+        handleDuplicateSelection();
+      } else if (
+        canDraw &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        (multiSelection.objectIds.length > 0 || multiSelection.strokeIds.length > 0)
+      ) {
+        e.preventDefault();
+        handleDeleteMultiSelection();
       } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedObjectId) {
         e.preventDefault();
         handleDeleteObject(selectedObjectId);
@@ -1284,16 +1478,21 @@ export default function ZoomViewerWidget({
     const onPaste = (e: ClipboardEvent) => {
       if (!canDraw) return;
       const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            void insertImageFile(file);
-            break;
+      if (items) {
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              void insertImageFile(file);
+              return;
+            }
           }
         }
+      }
+      if (clipboardRef.current) {
+        e.preventDefault();
+        handlePasteSelection();
       }
     };
 
@@ -1309,6 +1508,11 @@ export default function ZoomViewerWidget({
     canDraw,
     handleUndo,
     handleRedo,
+    handleCopySelection,
+    handlePasteSelection,
+    handleDuplicateSelection,
+    handleDeleteMultiSelection,
+    multiSelection,
     selectedObjectId,
     selectedStrokeId,
     handleDeleteObject,
@@ -1772,15 +1976,64 @@ export default function ZoomViewerWidget({
     }
 
     if (tool === 'select') {
+      // 0. If dragging inside an active multi-selection box, move the entire group together
+      if (multiSelection.objectIds.length > 0 || multiSelection.strokeIds.length > 0) {
+        const objIdSet = new Set(multiSelection.objectIds);
+        const stIdSet = new Set(multiSelection.strokeIds);
+        const selObjs = objectsRef.current.filter((o) => objIdSet.has(o.id));
+        const selSts = strokesRef.current.filter((s) => stIdSet.has(s.id));
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        selObjs.forEach((o) => {
+          minX = Math.min(minX, o.x);
+          minY = Math.min(minY, o.y);
+          maxX = Math.max(maxX, o.x + o.width);
+          maxY = Math.max(maxY, o.y + o.height);
+        });
+        selSts.forEach((s) => {
+          const b = getStrokeBounds(s.points, s.width);
+          if (b) {
+            minX = Math.min(minX, b.x);
+            minY = Math.min(minY, b.y);
+            maxX = Math.max(maxX, b.x + b.width);
+            maxY = Math.max(maxY, b.y + b.height);
+          }
+        });
+        if (
+          Number.isFinite(minX) &&
+          worldPt.x >= minX &&
+          worldPt.x <= maxX &&
+          worldPt.y >= minY &&
+          worldPt.y <= maxY
+        ) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-group',
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origObjects: selObjs.map((o) => ({ id: o.id, x: o.x, y: o.y })),
+            origStrokes: selSts.map((s) => ({
+              id: s.id,
+              points: s.points.map((p) => ({ x: p.x, y: p.y }))
+            }))
+          };
+          return;
+        }
+      }
+
       const hitObj = hitTestObject(worldPt.x, worldPt.y);
       const hitStroke = hitTestTopStroke(worldPt.x, worldPt.y);
       const objZ = hitObj ? (hitObj.zIndex ?? 1) : -Infinity;
+      const hitStrokeIsHighlighter = Boolean(hitStroke && isHighlighterColor(hitStroke.color));
       const strokeZ = hitStroke ? getStrokeZIndex(hitStroke) : -Infinity;
 
-      // 1. If both overlap, pick whichever is visually on top by unified zIndex
-      if (hitObj && objZ >= strokeZ) {
+      // 1. If both overlap, pick whichever is visually on top — but let text/images stay easy to click under highlighter
+      if (hitObj && (hitStrokeIsHighlighter || objZ >= strokeZ)) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
         activePointerIdRef.current = e.pointerId;
         dragActionRef.current = {
           kind: 'move-obj',
@@ -1821,6 +2074,7 @@ export default function ZoomViewerWidget({
       if (hitStroke) {
         setSelectedStrokeId(hitStroke.id);
         setSelectedObjectId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
         activePointerIdRef.current = e.pointerId;
         dragActionRef.current = {
           kind: 'move-stroke',
@@ -1836,6 +2090,7 @@ export default function ZoomViewerWidget({
       if (hitObj) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
         activePointerIdRef.current = e.pointerId;
         dragActionRef.current = {
           kind: 'move-obj',
@@ -1848,14 +2103,24 @@ export default function ZoomViewerWidget({
         return;
       }
 
+      // 5. Drag on empty canvas starts marquee box selection
       setSelectedObjectId(null);
       setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+      activePointerIdRef.current = e.pointerId;
+      dragActionRef.current = {
+        kind: 'marquee',
+        startWorldX: worldPt.x,
+        startWorldY: worldPt.y
+      };
+      setMarqueeRect({ x: worldPt.x, y: worldPt.y, width: 0, height: 0 });
       return;
     }
 
     // Pen, Highlighter, or Eraser stroke
     setSelectedObjectId(null);
     setSelectedStrokeId(null);
+    setMultiSelection({ objectIds: [], strokeIds: [] });
     activePointerIdRef.current = e.pointerId;
     const isHighlight = tool === 'highlight';
     const isErase = tool === 'erase';
@@ -1939,6 +2204,40 @@ export default function ZoomViewerWidget({
           strokesRef.current = nextStrokes;
           setStrokes(nextStrokes);
           commitStrokeUpdate(moved, true);
+        }
+      } else if (drag.kind === 'marquee') {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const rx = Math.min(drag.startWorldX, pt.x);
+        const ry = Math.min(drag.startWorldY, pt.y);
+        setMarqueeRect({
+          x: rx,
+          y: ry,
+          width: Math.abs(pt.x - drag.startWorldX),
+          height: Math.abs(pt.y - drag.startWorldY)
+        });
+      } else if (drag.kind === 'move-group') {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const dx = pt.x - drag.startWorldX;
+        const dy = pt.y - drag.startWorldY;
+        if (drag.origObjects.length > 0) {
+          const origObjMap = new Map(drag.origObjects.map((o) => [o.id, o]));
+          const nextObjects = objectsRef.current.map((o) => {
+            const orig = origObjMap.get(o.id);
+            if (!orig) return o;
+            return { ...o, x: Math.round(orig.x + dx), y: Math.round(orig.y + dy) };
+          });
+          objectsRef.current = nextObjects;
+          setObjects(nextObjects);
+        }
+        if (drag.origStrokes.length > 0) {
+          const origStMap = new Map(drag.origStrokes.map((s) => [s.id, s]));
+          const nextStrokes = strokesRef.current.map((s) => {
+            const orig = origStMap.get(s.id);
+            if (!orig) return s;
+            return { ...s, points: transformStrokePoints(orig.points, dx, dy) };
+          });
+          strokesRef.current = nextStrokes;
+          setStrokes(nextStrokes);
         }
       }
       return;
@@ -2027,6 +2326,50 @@ export default function ZoomViewerWidget({
     if (drag && drag.kind === 'move-stroke') {
       const finalStroke = strokesRef.current.find((s) => s.id === drag.strokeId);
       if (finalStroke) commitStrokeUpdate(finalStroke, false);
+      return;
+    }
+    if (drag && drag.kind === 'marquee') {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const rx1 = Math.min(drag.startWorldX, pt.x);
+      const ry1 = Math.min(drag.startWorldY, pt.y);
+      const rx2 = Math.max(drag.startWorldX, pt.x);
+      const ry2 = Math.max(drag.startWorldY, pt.y);
+      setMarqueeRect(null);
+      if (rx2 - rx1 >= 6 || ry2 - ry1 >= 6) {
+        const matchedObjIds = objectsRef.current
+          .filter(
+            (o) =>
+              o.x <= rx2 && o.x + o.width >= rx1 && o.y <= ry2 && o.y + o.height >= ry1
+          )
+          .map((o) => o.id);
+        const matchedStrokeIds = strokesRef.current
+          .filter((s) => {
+            if (s.mode === 'erase') return false;
+            const b = getStrokeBounds(s.points, s.width);
+            return Boolean(
+              b && b.x <= rx2 && b.x + b.width >= rx1 && b.y <= ry2 && b.y + b.height >= ry1
+            );
+          })
+          .map((s) => s.id);
+        if (matchedObjIds.length === 1 && matchedStrokeIds.length === 0) {
+          setSelectedObjectId(matchedObjIds[0]);
+        } else if (matchedStrokeIds.length === 1 && matchedObjIds.length === 0) {
+          setSelectedStrokeId(matchedStrokeIds[0]);
+        } else if (matchedObjIds.length + matchedStrokeIds.length > 0) {
+          setMultiSelection({ objectIds: matchedObjIds, strokeIds: matchedStrokeIds });
+        }
+      }
+      return;
+    }
+    if (drag && drag.kind === 'move-group') {
+      drag.origObjects.forEach((orig) => {
+        const finalObj = objectsRef.current.find((o) => o.id === orig.id);
+        if (finalObj) commitObjectUpdate(finalObj, false);
+      });
+      drag.origStrokes.forEach((orig) => {
+        const finalSt = strokesRef.current.find((s) => s.id === orig.id);
+        if (finalSt) commitStrokeUpdate(finalSt, false);
+      });
       return;
     }
 
@@ -2603,6 +2946,40 @@ export default function ZoomViewerWidget({
   const selectedStrokeBounds = selectedStroke
     ? getStrokeBounds(selectedStroke.points, selectedStroke.width)
     : null;
+  const multiSelectionBounds = (() => {
+    if (multiSelection.objectIds.length === 0 && multiSelection.strokeIds.length === 0) {
+      return null;
+    }
+    const objSet = new Set(multiSelection.objectIds);
+    const stSet = new Set(multiSelection.strokeIds);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    objects.forEach((o) => {
+      if (!objSet.has(o.id)) return;
+      minX = Math.min(minX, o.x);
+      minY = Math.min(minY, o.y);
+      maxX = Math.max(maxX, o.x + o.width);
+      maxY = Math.max(maxY, o.y + o.height);
+    });
+    strokes.forEach((s) => {
+      if (!stSet.has(s.id)) return;
+      const b = getStrokeBounds(s.points, s.width);
+      if (!b) return;
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    });
+    if (!Number.isFinite(minX)) return null;
+    return {
+      x: minX - 6,
+      y: minY - 6,
+      width: Math.max(24, maxX - minX + 12),
+      height: Math.max(24, maxY - minY + 12)
+    };
+  })();
 
   const activeSize =
     tool === 'erase' ? eraserWidth : tool === 'highlight' ? highlighterWidth : penWidth;
@@ -3002,6 +3379,15 @@ export default function ZoomViewerWidget({
               </button>
               <button
                 type="button"
+                onClick={handleDuplicateSelection}
+                className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Duplicate (Ctrl+D)', 'نسخ (Ctrl+D)', 'Dupliquer (Ctrl+D)')}
+                aria-label={t('Duplicate', 'نسخ', 'Dupliquer')}
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDeleteObject(selectedObject.id)}
                 className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Delete', 'حذف', 'Supprimer')}
@@ -3058,6 +3444,15 @@ export default function ZoomViewerWidget({
               <div className="w-px h-4 bg-slate-200 mx-0.5" />
               <button
                 type="button"
+                onClick={handleDuplicateSelection}
+                className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Duplicate (Ctrl+D)', 'نسخ (Ctrl+D)', 'Dupliquer (Ctrl+D)')}
+                aria-label={t('Duplicate', 'نسخ', 'Dupliquer')}
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDeleteStroke(selectedStroke.id)}
                 className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Delete', 'حذف', 'Supprimer')}
@@ -3090,6 +3485,61 @@ export default function ZoomViewerWidget({
                 aria-label={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
               />
             ))}
+          </div>
+        )}
+
+        {/* Marquee Box Selection Overlay */}
+        {canDraw && marqueeRect && (marqueeRect.width > 2 || marqueeRect.height > 2) && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${marqueeRect.x * camera.zoom + camera.x}px`,
+              top: `${marqueeRect.y * camera.zoom + camera.y}px`,
+              width: `${marqueeRect.width * camera.zoom}px`,
+              height: `${marqueeRect.height * camera.zoom}px`
+            }}
+            className="pointer-events-none border-2 border-[#2563EB] bg-[#2563EB]/10 rounded-lg z-20"
+          />
+        )}
+
+        {/* Multi-Selection Group Box (Move, Duplicate, Delete) */}
+        {canDraw && multiSelectionBounds && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${multiSelectionBounds.x * camera.zoom + camera.x}px`,
+              top: `${multiSelectionBounds.y * camera.zoom + camera.y}px`,
+              width: `${multiSelectionBounds.width * camera.zoom}px`,
+              height: `${multiSelectionBounds.height * camera.zoom}px`
+            }}
+            className="pointer-events-none border-2 border-dashed border-[#2563EB] bg-[#2563EB]/[0.03] rounded-xl z-20"
+          >
+            <div
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-2 py-1 flex items-center gap-1 whitespace-nowrap`}
+            >
+              <span className="text-[11px] font-bold text-[#2563EB] px-1.5 tabular-nums">
+                {multiSelection.objectIds.length + multiSelection.strokeIds.length}
+              </span>
+              <div className="w-px h-4 bg-slate-200" />
+              <button
+                type="button"
+                onClick={handleDuplicateSelection}
+                className={`h-8 px-2.5 rounded-xl hover:bg-blue-50 text-[#2563EB] text-[11px] font-bold flex items-center gap-1 ${BTN_PRESS}`}
+                title={t('Duplicate selection (Ctrl+D)', 'نسخ المحدد (Ctrl+D)', 'Dupliquer la sélection')}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{t('Copy', 'نسخ', 'Copier')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteMultiSelection}
+                className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Delete selection', 'حذف المحدد', 'Supprimer la sélection')}
+                aria-label={t('Delete selection', 'حذف المحدد', 'Supprimer la sélection')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
