@@ -875,14 +875,18 @@ export default function ZoomViewerWidget({
   const applySyncEvent = useCallback(
     (ev: WhiteboardSyncEvent) => {
       if (ev.type === 'sync-history') {
-        strokesRef.current = ev.strokes;
+        const incomingIds = new Set(ev.strokes.map((s) => s.id));
+        const localOnly = strokesRef.current.filter((s) => !incomingIds.has(s.id));
+        const merged = localOnly.length > 0 ? [...ev.strokes, ...localOnly] : ev.strokes;
+        strokesRef.current = merged;
         redoStackRef.current = [];
-        setStrokes(ev.strokes);
+        setStrokes(merged);
         setRedoStack([]);
       } else if (ev.type === 'sync-objects') {
         setObjects((prev) => {
           const prevById = new Map(prev.map((o) => [o.id, o]));
-          const next = ev.objects.map((inc) => {
+          const incIds = new Set(ev.objects.map((o) => o.id));
+          const mergedRemote = ev.objects.map((inc) => {
             const existing = prevById.get(inc.id);
             if (
               existing &&
@@ -894,6 +898,8 @@ export default function ZoomViewerWidget({
             }
             return inc;
           });
+          const localOnly = prev.filter((o) => !incIds.has(o.id));
+          const next = localOnly.length > 0 ? [...mergedRemote, ...localOnly] : mergedRemote;
           objectsRef.current = next;
           return next;
         });
@@ -2049,15 +2055,7 @@ export default function ZoomViewerWidget({
       redoStackRef.current = [];
       setStrokes(nextStrokes);
       setRedoStack([]);
-      Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finishedShape })).then((ok) => {
-        if (ok === false) {
-          setStrokes((prev) => {
-            const rolled = prev.filter((s) => s.id !== finishedShape.id);
-            strokesRef.current = rolled;
-            return rolled;
-          });
-        }
-      });
+      void onBroadcastEvent?.({ type: 'stroke', stroke: finishedShape });
       return;
     }
 
@@ -2086,15 +2084,7 @@ export default function ZoomViewerWidget({
     redoStackRef.current = [];
     setStrokes(nextStrokes);
     setRedoStack([]);
-    Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finalStroke })).then((ok) => {
-      if (ok === false) {
-        setStrokes((prev) => {
-          const rolled = prev.filter((s) => s.id !== finalStroke.id);
-          strokesRef.current = rolled;
-          return rolled;
-        });
-      }
-    });
+    void onBroadcastEvent?.({ type: 'stroke', stroke: finalStroke });
   };
 
   // Resize / Rotate overlay handle pointer handlers (for selected image/text/sticky)
