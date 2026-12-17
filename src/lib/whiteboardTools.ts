@@ -94,8 +94,11 @@ export function decodeStrokeColor(raw: string): {
 
 export function getStrokeZIndex(stroke: { color?: string; mode?: string }): number {
   const decoded = decodeStrokeColor(stroke.color || '');
+  // Highlighter strokes always render on the top layer above text, images, stickies, and pen strokes
+  if (stroke.mode === 'draw' && isHighlighterColor(stroke.color || '')) {
+    return 1_000_000 + (decoded.zIndex ?? 0);
+  }
   if (decoded.zIndex !== undefined) return decoded.zIndex;
-  if (stroke.mode === 'draw' && isHighlighterColor(stroke.color || '')) return 50;
   return 100;
 }
 
