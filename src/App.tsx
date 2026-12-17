@@ -231,35 +231,37 @@ export default function App() {
     const CapacitorApp = (window as any).Capacitor?.Plugins?.App;
     if (CapacitorApp?.addListener) {
       authLog('Registering global Capacitor appUrlOpen deep-link listener...');
-      CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
-        authLog(`Global appUrlOpen received deep link: ${event.url}`);
-        if (!event.url) return;
-        const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin));
-        const code = extractOAuthCode(event.url);
-        if (code) {
-          if (consumedOAuthCodesRef.current.has(code)) {
-            authLog('Skipping duplicate PKCE code exchange in appUrlOpen');
-            return;
+      Promise.resolve(
+        CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
+          authLog(`Global appUrlOpen received deep link: ${event.url}`);
+          if (!event.url) return;
+          const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin));
+          const code = extractOAuthCode(event.url);
+          if (code) {
+            if (consumedOAuthCodesRef.current.has(code)) {
+              authLog('Skipping duplicate PKCE code exchange in appUrlOpen');
+              return;
+            }
+            consumedOAuthCodesRef.current.add(code);
           }
-          consumedOAuthCodesRef.current.add(code);
-        }
-        try {
-          const ok = await handleOAuthDeepLink(event.url);
-          if (ok) {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
-              await handleSessionUser(session.user);
+          try {
+            const ok = await handleOAuthDeepLink(event.url);
+            if (ok) {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session?.user) {
+                await handleSessionUser(session.user);
+              }
+            }
+          } finally {
+            if (isOAuthOrigin) {
+              try {
+                const CapacitorBrowser = (window as any).Capacitor?.Plugins?.Browser;
+                await CapacitorBrowser?.close?.();
+              } catch (_) {}
             }
           }
-        } finally {
-          if (isOAuthOrigin) {
-            try {
-              const CapacitorBrowser = (window as any).Capacitor?.Plugins?.Browser;
-              await CapacitorBrowser?.close?.();
-            } catch (_) {}
-          }
-        }
-      }).then((l: any) => { appUrlListener = l; });
+        })
+      ).then((l: any) => { appUrlListener = l; }).catch(() => {});
     }
 
     // Safety ceiling timer so splash can never hang indefinitely on offline networks

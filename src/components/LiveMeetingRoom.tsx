@@ -478,10 +478,22 @@ export default function LiveMeetingRoom({
 
   const applyWhiteboardEventToState = useCallback((event: WhiteboardSyncEvent) => {
     if (event.type === 'sync-history') {
-      setWhiteboardStrokes(event.strokes || []);
+      setWhiteboardStrokes((prev) => {
+        const incoming = event.strokes || [];
+        if (prev.length === 0) return incoming;
+        const incIds = new Set(incoming.map((s) => s.id));
+        const localOnly = prev.filter((s) => !incIds.has(s.id));
+        return localOnly.length > 0 ? [...incoming, ...localOnly] : incoming;
+      });
       whiteboardRedoRef.current = [];
     } else if (event.type === 'sync-objects') {
-      setWhiteboardObjects(event.objects || []);
+      setWhiteboardObjects((prev) => {
+        const incoming = event.objects || [];
+        if (prev.length === 0) return incoming;
+        const incIds = new Set(incoming.map((o) => o.id));
+        const localOnly = prev.filter((o) => !incIds.has(o.id));
+        return localOnly.length > 0 ? [...incoming, ...localOnly] : incoming;
+      });
     } else if (event.type === 'stroke') {
       setWhiteboardStrokes((prev) =>
         prev.some((s) => s.id === event.stroke.id) ? prev : [...prev, event.stroke]

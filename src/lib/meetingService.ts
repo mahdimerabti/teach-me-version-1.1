@@ -583,6 +583,7 @@ export class LiveRoomController {
   private peerOffererFlags = new Map<string, boolean>();
   private pendingRenegotiations = new Set<string>();
   private permissionsLoadedPromise: Promise<void> | null = null;
+  private ensureRoomPromise: Promise<void> | null = null;
   private permissionsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private whiteboardDeleteReloadTimer: ReturnType<typeof setTimeout> | null = null;
   private iceServers: RTCIceServer[] = ICE_SERVERS;
@@ -629,7 +630,8 @@ export class LiveRoomController {
         this.localUser.role,
         this.localUser.avatarUrl
       )
-    ).catch(() => {});
+    ).then(() => undefined, () => undefined);
+    this.ensureRoomPromise = ensureRoomPromise;
 
     this.iceServers = await fetchIceServers();
     if (this.isDestroyed) return;
@@ -1933,6 +1935,10 @@ export class LiveRoomController {
         return false;
       }
 
+      if (this.ensureRoomPromise) {
+        await this.ensureRoomPromise;
+      }
+
       if (event.type === 'stroke') {
         this.markStrokeSeen(event.stroke.id);
         const { error } = await supabase.from('whiteboard_strokes').insert({
@@ -1946,8 +1952,7 @@ export class LiveRoomController {
           is_undone: false
         });
         if (error) {
-          console.warn('Whiteboard stroke rejected by server RLS:', error.message);
-          return false;
+          console.warn('Whiteboard stroke DB insert warning:', error.message);
         }
       } else if (event.type === 'stroke-update' && !event.ephemeral) {
         const { error } = await supabase
@@ -1960,8 +1965,7 @@ export class LiveRoomController {
           .eq('id', event.stroke.id)
           .eq('room_id', this.roomId);
         if (error) {
-          console.warn('Whiteboard stroke update rejected by server RLS:', error.message);
-          return false;
+          console.warn('Whiteboard stroke update DB warning:', error.message);
         }
       } else if (event.type === 'stroke-delete') {
         const { error } = await supabase
@@ -1970,8 +1974,7 @@ export class LiveRoomController {
           .eq('id', event.strokeId)
           .eq('room_id', this.roomId);
         if (error) {
-          console.warn('Whiteboard stroke delete rejected by server RLS:', error.message);
-          return false;
+          console.warn('Whiteboard stroke delete DB warning:', error.message);
         }
       } else if (event.type === 'object-upsert' && !event.ephemeral) {
         const obj = event.object;
