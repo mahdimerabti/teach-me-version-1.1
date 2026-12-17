@@ -85,20 +85,25 @@ Deno.serve(async (req) => {
       );
     }
 
-    // 2. Authorize: caller must own this tutor record (or be an admin)
+    // 2. Authorize: caller must own an APPROVED tutor record (or be an admin)
     const [{ data: tutorRow }, { data: profileRow }] = await Promise.all([
-      adminClient.from('tutors').select('id, user_id, name').eq('id', tutorId).maybeSingle(),
+      adminClient.from('tutors').select('id, user_id, name, status').eq('id', tutorId).maybeSingle(),
       adminClient.from('profiles').select('role').eq('user_id', callerId).maybeSingle(),
     ]);
 
     const isAdmin = profileRow?.role === 'admin';
-    const isTutorOwner = Boolean(tutorRow && tutorRow.user_id === callerId);
-    if (!isAdmin && !isTutorOwner) {
+    const isApprovedTutorOwner = Boolean(
+      tutorRow && tutorRow.user_id === callerId && String(tutorRow.status || '').toLowerCase() === 'approved'
+    );
+    if (!isAdmin && !isApprovedTutorOwner) {
       return new Response(
-        JSON.stringify({ error: 'Forbidden: caller does not own tutorId' }),
+        JSON.stringify({ error: 'Forbidden: caller must be an approved tutor owner' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
+
+    // Escape LIKE wildcards so a caller cannot pass "%" to spam all subject followers
+    const safeSubject = subject.replace(/[%_\\]/g, '').trim();
 
     // 3. Safe parameterized queries (no string interpolation into .or())
     //    Include students following the tutor/subject AND students with confirmed/live sessions
@@ -112,11 +117,11 @@ Deno.serve(async (req) => {
         .select('student_id')
         .eq('tutor_id', tutorId)
         .in('status', ['confirmed', 'live']),
-      subject
+      safeSubject.length >= 2
         ? adminClient
             .from('student_follows')
             .select('student_id')
-            .ilike('subject', subject)
+            .ilike('subject', safeSubject)
             .then(({ data }) => data || [])
         : Promise.resolve([] as { student_id: string }[]),
     ]);

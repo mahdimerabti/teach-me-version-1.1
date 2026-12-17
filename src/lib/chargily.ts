@@ -16,9 +16,6 @@ export interface ChargilyCheckoutResponse {
   isSandboxMode: boolean;
 }
 
-const CHARGILY_TEST_API_URL = 'https://pay.chargily.net/test/api/v2';
-const CHARGILY_LIVE_API_URL = 'https://pay.chargily.net/api/v2';
-
 export async function createChargilyCheckout(
   params: ChargilyCheckoutParams
 ): Promise<ChargilyCheckoutResponse> {

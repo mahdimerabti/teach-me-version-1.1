@@ -29,7 +29,7 @@ const DEFAULT_STUN_SERVERS: IceServer[] = [
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
-const TURN_TTL_SECONDS = 86400;
+const TURN_TTL_SECONDS = 3600;
 
 function isAllowedOrigin(origin: string): boolean {
   if (!origin) return false;
@@ -179,9 +179,9 @@ Deno.serve(async (req: Request) => {
       200,
       corsHeaders
     );
-  } catch (err: any) {
+  } catch {
     return jsonResponse(
-      { error: err?.message || 'Unexpected error' },
+      { error: 'Unable to fetch TURN credentials' },
       500,
       corsHeaders
     );

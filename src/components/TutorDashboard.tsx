@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { makeT, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate } from '../i18n';
 import {
   House as PhHouse,
@@ -99,6 +99,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
   // Profile & Schedule Edit Modals (real fields saved to public.tutors)
   const [isEditingProfileModal, setIsEditingProfileModal] = useState(false);
+  const isEditingProfileModalRef = useRef(false);
+  useEffect(() => {
+    isEditingProfileModalRef.current = isEditingProfileModal;
+  }, [isEditingProfileModal]);
   const [editBio, setEditBio] = useState(profile?.bio || '');
   const [savedBio, setSavedBio] = useState(profile?.bio || '');
   const [editHourlyRate, setEditHourlyRate] = useState<number>(profile?.hourlyRate || 0);
@@ -167,25 +171,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       console.warn('Notice completing live sessions:', e);
     }
   }, [tutorId, user?.id]);
-
-  useEffect(() => {
-    if (!activeMeetingRoomId) return;
-    const handlePageExit = () => {
-      void supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
-      if (tutorId) {
-        void supabase
-          .from('sessions')
-          .update({ status: 'completed' })
-          .eq('tutor_id', tutorId)
-          .eq('status', 'live')
-          .then(() => {}, () => {});
-      }
-    };
-    window.addEventListener('beforeunload', handlePageExit);
-    return () => {
-      window.removeEventListener('beforeunload', handlePageExit);
-    };
-  }, [activeMeetingRoomId, tutorId]);
 
   useBackHandler(() => {
     if (activeMeetingRoomId) {
@@ -575,7 +560,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     });
 
     if (sent) {
-      setActiveMessages(prev => prev.map(m => m.id === tempId ? sent : m));
+      setActiveMessages(prev => {
+        if (prev.some(m => m.id === sent.id)) return prev.filter(m => m.id !== tempId);
+        return prev.map(m => m.id === tempId ? sent : m);
+      });
+    } else {
+      setActiveMessages(prev => prev.filter(m => m.id !== tempId));
+      setReplyInput(text);
     }
   };
 
@@ -599,15 +590,17 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       const revCount = Number(data.review_count || 0);
       setDbReviewCount(revCount);
       setDbRating(revCount > 0 && data.rating != null ? Number(data.rating) : null);
-      setEditBio(data.bio || '');
       setSavedBio(data.bio || '');
-      setEditHourlyRate(Number(data.hourly_rate || 0));
-      setEditCategory(data.category || '');
       setSavedCategory(data.category || '');
-      setEditSubjects(Array.isArray(data.subjects) ? data.subjects : []);
-      setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
-      setEditExperienceYears(Number(data.experience_years || 0));
-      setEditAvatarUrl(data.avatar_url || '');
+      if (!isEditingProfileModalRef.current) {
+        setEditBio(data.bio || '');
+        setEditHourlyRate(Number(data.hourly_rate || 0));
+        setEditCategory(data.category || '');
+        setEditSubjects(Array.isArray(data.subjects) ? data.subjects : []);
+        setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
+        setEditExperienceYears(Number(data.experience_years || 0));
+        setEditAvatarUrl(data.avatar_url || '');
+      }
       setTutorVideoUrl(data.video_url || '');
 
       const [{ data: scheds }, { data: sessData }, { data: qData }] = await Promise.all([
