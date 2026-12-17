@@ -41,25 +41,63 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/**
- * Generates a valid single-page PDF 1.4 Blob containing a JPEG image scaled to fit A4 (landscape or portrait).
- * Pure JavaScript, zero external dependencies, works offline on Android WebView & all browsers.
- */
-export function jpegBytesToPdfBlob(jpegBytes: Uint8Array, imgWidth: number, imgHeight: number): Blob {
-  const w = Math.max(1, Math.round(imgWidth));
-  const h = Math.max(1, Math.round(imgHeight));
-  const isLandscape = w >= h;
-  // A4 in PDF points (72 dpi): 595.28 x 841.89
-  const pageW = isLandscape ? 842 : 595;
-  const pageH = isLandscape ? 595 : 842;
-  const margin = 24;
-  const availW = pageW - margin * 2;
-  const availH = pageH - margin * 2;
-  const scale = Math.min(availW / w, availH / h);
-  const drawW = Number((w * scale).toFixed(2));
-  const drawH = Number((h * scale).toFixed(2));
-  const drawX = Number(((pageW - drawW) / 2).toFixed(2));
-  const drawY = Number(((pageH - drawH) / 2).toFixed(2));
+interface PdfJpegPage {
+  jpegBytes: Uint8Array;
+  imgWidth: number;
+  imgHeight: number;
+}
+
+function base64DataUrlToBytes(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(',');
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function readJpegDimensions(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return null;
+  }
+  let offset = 2;
+  while (offset + 1 < bytes.length) {
+    while (offset < bytes.length && bytes[offset] === 0xff) {
+      offset++;
+    }
+    if (offset >= bytes.length) break;
+    const marker = bytes[offset++];
+    if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue; // standalone marker
+
+    if (offset + 1 >= bytes.length) break;
+    const segmentLen = (bytes[offset] << 8) | bytes[offset + 1];
+    if (segmentLen < 2 || offset + segmentLen > bytes.length) break;
+
+    const isSof =
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc;
+    if (isSof && segmentLen >= 7) {
+      const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+      const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+      if (width > 0 && height > 0) {
+        return { width, height };
+      }
+    }
+    offset += segmentLen;
+  }
+  return null;
+}
+
+function jpegPagesToPdfBlob(pages: PdfJpegPage[]): Blob {
+  if (pages.length === 0) {
+    throw new Error('At least one JPEG page is required to build a PDF.');
+  }
 
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
@@ -87,39 +125,90 @@ export function jpegBytesToPdfBlob(jpegBytes: Uint8Array, imgWidth: number, imgH
   pushStr('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
 
   // 2: Pages
+  const kidsRefs = pages.map((_, idx) => `${3 + idx * 3} 0 R`).join(' ');
   beginObj(2);
-  pushStr('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  pushStr(`<< /Type /Pages /Kids [${kidsRefs}] /Count ${pages.length} >>\nendobj\n`);
 
-  // 3: Page
-  beginObj(3);
-  pushStr(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
-      `/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
-  );
+  for (let idx = 0; idx < pages.length; idx++) {
+    const { jpegBytes, imgWidth, imgHeight } = pages[idx];
+    const w = Math.max(1, Math.round(imgWidth));
+    const h = Math.max(1, Math.round(imgHeight));
+    const isLandscape = w >= h;
+    // A4 in PDF points (72 dpi): 595.28 x 841.89
+    const pageW = isLandscape ? 842 : 595;
+    const pageH = isLandscape ? 595 : 842;
+    const margin = 24;
+    const availW = pageW - margin * 2;
+    const availH = pageH - margin * 2;
+    const scale = Math.min(availW / w, availH / h);
+    const drawW = Number((w * scale).toFixed(2));
+    const drawH = Number((h * scale).toFixed(2));
+    const drawX = Number(((pageW - drawW) / 2).toFixed(2));
+    const drawY = Number(((pageH - drawH) / 2).toFixed(2));
 
-  // 4: Image XObject (raw JPEG via /DCTDecode)
-  beginObj(4);
-  pushStr(
-    `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} ` +
-      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  pushBytes(jpegBytes);
-  pushStr('\nendstream\nendobj\n');
+    const pageObjId = 3 + idx * 3;
+    const imgObjId = 4 + idx * 3;
+    const contentObjId = 5 + idx * 3;
 
-  // 5: Page Content Stream
-  const contentStream = `q\n${drawW} 0 0 ${drawH} ${drawX} ${drawY} cm\n/Im0 Do\nQ\n`;
-  beginObj(5);
-  pushStr(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+    // Page
+    beginObj(pageObjId);
+    pushStr(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] ` +
+        `/Resources << /XObject << /Im${idx} ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+
+    // Image XObject (raw JPEG via /DCTDecode)
+    beginObj(imgObjId);
+    pushStr(
+      `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} ` +
+        `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+    );
+    pushBytes(jpegBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    // Page Content Stream
+    const contentStream = `q\n${drawW} 0 0 ${drawH} ${drawX} ${drawY} cm\n/Im${idx} Do\nQ\n`;
+    beginObj(contentObjId);
+    pushStr(`<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+  }
 
   // Cross-reference table
+  const totalObjects = 3 + pages.length * 3;
   const xrefPos = byteLen;
-  pushStr(`xref\n0 6\n0000000000 65535 f \n`);
-  for (let i = 1; i <= 5; i++) {
+  pushStr(`xref\n0 ${totalObjects}\n0000000000 65535 f \n`);
+  for (let i = 1; i < totalObjects; i++) {
     pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
   }
-  pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
+  pushStr(`trailer\n<< /Size ${totalObjects} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`);
 
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
+}
+
+/**
+ * Generates a valid single-page PDF 1.4 Blob containing a JPEG image scaled to fit A4 (landscape or portrait).
+ * Pure JavaScript, zero external dependencies, works offline on Android WebView & all browsers.
+ */
+export function jpegBytesToPdfBlob(jpegBytes: Uint8Array, imgWidth: number, imgHeight: number): Blob {
+  return jpegPagesToPdfBlob([{ jpegBytes, imgWidth, imgHeight }]);
+}
+
+/**
+ * Generates a valid multi-page PDF 1.4 Blob from an ordered list of JPEG Data URLs.
+ * Each JPEG becomes one A4 page (auto-oriented landscape/portrait to match its dimensions).
+ */
+export function imageDataUrlsToMultiPagePdfBlob(jpegDataUrls: string[]): Blob {
+  if (jpegDataUrls.length === 0) {
+    throw new Error('At least one JPEG page is required to build a PDF.');
+  }
+  const pages: PdfJpegPage[] = jpegDataUrls.map((dataUrl, idx) => {
+    const jpegBytes = base64DataUrlToBytes(dataUrl);
+    const dims = readJpegDimensions(jpegBytes);
+    if (!dims) {
+      throw new Error(`Invalid JPEG data URL at page ${idx + 1}.`);
+    }
+    return { jpegBytes, imgWidth: dims.width, imgHeight: dims.height };
+  });
+  return jpegPagesToPdfBlob(pages);
 }
 
 /**
@@ -144,14 +233,7 @@ export async function imageDataUrlToPdfBlob(dataUrl: string): Promise<Blob | nul
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
         const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
-        const commaIdx = jpegDataUrl.indexOf(',');
-        const b64 = commaIdx >= 0 ? jpegDataUrl.slice(commaIdx + 1) : jpegDataUrl;
-        const bin = atob(b64);
-        const jpegBytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          jpegBytes[i] = bin.charCodeAt(i);
-        }
-        resolve(jpegBytesToPdfBlob(jpegBytes, w, h));
+        resolve(imageDataUrlsToMultiPagePdfBlob([jpegDataUrl]));
       } catch {
         resolve(null);
       }
