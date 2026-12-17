@@ -38,6 +38,7 @@ import {
   Users as PhUsers,
   SignOut as PhSignOut,
   ArrowLeft as PhArrowLeft,
+  ArrowRight as PhArrowRight,
   Heart as PhHeart,
   Globe as PhGlobe,
   UserPlus as PhUserPlus,
@@ -165,6 +166,16 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [studentAvatarUrl, setStudentAvatarUrl] = useState<string>(user.avatarUrl || '');
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [studentBannerUrl, setStudentBannerUrl] = useState<string>(() => {
+    try {
+      return user?.id ? (localStorage.getItem(`tm_banner_${user.id}`) || '') : '';
+    } catch {
+      return '';
+    }
+  });
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedTutorBannerUrl, setSelectedTutorBannerUrl] = useState<string | null>(null);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
@@ -188,6 +199,57 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       });
     return () => { active = false; };
   }, [user.id, user.avatarUrl]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    try {
+      const cached = localStorage.getItem(`tm_banner_${user.id}`);
+      if (cached) setStudentBannerUrl(cached);
+    } catch (_) {}
+    supabase.auth.getUser().then(({ data }) => {
+      const metaUrl = data?.user?.user_metadata?.banner_url;
+      if (active && typeof metaUrl === 'string' && metaUrl) {
+        setStudentBannerUrl(metaUrl);
+        try { localStorage.setItem(`tm_banner_${user.id}`, metaUrl); } catch (_) {}
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [user.id]);
+
+  const handleStudentBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user?.id) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert(trL(language, 'File size exceeds 5MB', 'حجم الصورة يتجاوز 5 ميغابايت', 'La taille dépasse 5 Mo'));
+      return;
+    }
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!file.type.startsWith('image/') || !allowedMimes.includes(file.type)) {
+      alert(trL(language, 'Only JPG, PNG, WEBP, or GIF images are allowed', 'يسمح بصور JPG و PNG و WEBP و GIF فقط', 'Seules les images JPG, PNG, WEBP ou GIF sont autorisées'));
+      return;
+    }
+    setUploadingBanner(true);
+    try {
+      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
+      const filePath = `${user.id}/banner-${Date.now()}.${fileExt}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+      if (uploadErr) throw uploadErr;
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      await supabase.auth.updateUser({ data: { banner_url: publicUrl } });
+      setStudentBannerUrl(publicUrl);
+      try {
+        localStorage.setItem(`tm_banner_${user.id}`, publicUrl);
+      } catch (_) {}
+    } catch (err: any) {
+      alert(trL(language, 'Cover upload failed: ', 'فشل رفع صورة الغلاف: ', 'Échec du téléversement : ') + (err?.message || err));
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
 
   const handleStudentAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -518,12 +580,29 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   useEffect(() => {
     if (!selectedTutor) return;
+    let active = true;
     setTutorSchedule([]);
     setTutorBookedSessions([]);
     setTutorReviews([]);
     setCanReviewSelectedTutor(false);
+    setSelectedTutorBannerUrl((selectedTutor as Tutor & { bannerUrl?: string }).bannerUrl || null);
 
     loadSelectedTutorReviews(selectedTutor.id);
+
+    if (isValidUuid(selectedTutor.id)) {
+      supabase
+        .from('tutors')
+        .select('meeting_settings')
+        .eq('id', selectedTutor.id)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (!active || error || !data) return;
+          const ms = (data as { meeting_settings?: { bannerUrl?: string } }).meeting_settings;
+          if (typeof ms?.bannerUrl === 'string' && ms.bannerUrl) {
+            setSelectedTutorBannerUrl(ms.bannerUrl);
+          }
+        });
+    }
 
     supabase
       .from('schedules')
@@ -561,6 +640,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           setTutorBookedSessions(mapped);
         }
       });
+    return () => { active = false; };
   }, [selectedTutor?.id]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [studentConversations, setStudentConversations] = useState<ConversationSummary[]>([]);
@@ -2438,15 +2518,22 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   if (activeNav === 'profile') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
         <h1 className="text-[20px] font-extrabold tm-ink leading-tight text-start">
           {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
         </h1>
       </header>
 
-      <div key="profile" className="flex-1 overflow-y-auto pb-24 px-4 pt-5 tm-stagger">
-        {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
-        <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
+      <div key="profile" className="flex-1 overflow-y-auto pb-28 px-5 pt-5 space-y-5 tm-stagger">
+        {/* Clean Profile Card with Inset Banner */}
+        <section className="tm-soft-card rounded-[28px] p-3 pb-5 overflow-hidden text-start">
+          <input
+            ref={bannerInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleStudentBannerUpload}
+            className="hidden"
+          />
           <input
             ref={avatarInputRef}
             type="file"
@@ -2454,55 +2541,132 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             onChange={handleStudentAvatarUpload}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => avatarInputRef.current?.click()}
-            disabled={avatarUploading}
-            aria-label={t('Change profile photo', 'تغيير صورة الملف الشخصي', 'Changer la photo de profil')}
-            className="relative shrink-0 group cursor-pointer active:scale-95 transition-transform duration-150 disabled:opacity-70"
-          >
-            <div className="w-16 h-16 rounded-2xl bg-[#2563EB] overflow-hidden flex items-center justify-center text-white text-2xl font-extrabold select-none">
-              {studentAvatarUrl ? (
-                <img
-                  src={studentAvatarUrl}
-                  alt={studentName}
-                  onError={() => setStudentAvatarUrl('')}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                studentName.charAt(0).toUpperCase()
-              )}
-            </div>
-            {avatarUploading && (
-              <div className="absolute inset-0 rounded-2xl bg-slate-900/55 flex items-center justify-center">
-                <Loader2 className="w-5 h-5 text-white animate-spin" />
-              </div>
+
+          {/* Inset Banner */}
+          <div className="relative h-[124px] sm:h-[136px] w-full rounded-[20px] overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+            {studentBannerUrl && (
+              <img
+                src={studentBannerUrl}
+                alt=""
+                onError={() => setStudentBannerUrl('')}
+                className="w-full h-full object-cover"
+              />
             )}
-            <span className="absolute -bottom-1 -end-1 w-6 h-6 bg-[#2563EB] text-white border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center shadow-sm">
-              <Camera className="w-3.5 h-3.5" />
-            </span>
-          </button>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">{studentName}</h2>
-              <PhSealCheck size={16} weight="fill" className="text-emerald-500 shrink-0" />
-            </div>
-            <p className="tm-ink-muted text-xs truncate mt-0.5"><span dir="ltr">{user.email}</span></p>
+            <button
+              type="button"
+              onClick={() => bannerInputRef.current?.click()}
+              disabled={uploadingBanner}
+              aria-label={t('Change cover image', 'تغيير صورة الغلاف', 'Changer la couverture')}
+              className="absolute top-2.5 end-2.5 bg-black/35 backdrop-blur-md text-white rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform disabled:opacity-70"
+            >
+              {uploadingBanner ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Camera className="w-3.5 h-3.5" />
+              )}
+              <span>{uploadingBanner ? t('Uploading...', 'جاري الرفع...', 'Envoi...') : t('Cover', 'الغلاف', 'Couverture')}</span>
+            </button>
+          </div>
+
+          {/* Overlapping Circular Avatar */}
+          <div className="relative -mt-10 ms-3.5 w-[76px] h-[76px]">
             <button
               type="button"
               onClick={() => avatarInputRef.current?.click()}
               disabled={avatarUploading}
-              className="text-xs font-bold tm-brand-text mt-1.5 inline-flex items-center gap-1 active:opacity-75 cursor-pointer disabled:opacity-60"
+              aria-label={t('Change profile photo', 'تغيير صورة الملف الشخصي', 'Changer la photo de profil')}
+              className="relative w-full h-full group cursor-pointer active:scale-95 transition-transform duration-150 disabled:opacity-70"
+            >
+              <div className="w-[76px] h-[76px] rounded-full ring-4 ring-[var(--tm-surface)] overflow-hidden shadow-md bg-[#EFF6FF] flex items-center justify-center text-[#2563EB] text-2xl font-extrabold select-none">
+                {studentAvatarUrl ? (
+                  <img
+                    src={studentAvatarUrl}
+                    alt={studentName}
+                    onError={() => setStudentAvatarUrl('')}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  studentName.charAt(0).toUpperCase()
+                )}
+              </div>
+              {avatarUploading && (
+                <div className="absolute inset-0 rounded-full bg-slate-900/55 flex items-center justify-center">
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
+                </div>
+              )}
+              <span className="absolute -bottom-0.5 -end-0.5 w-6 h-6 bg-[#2563EB] text-white border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center shadow-sm">
+                <Camera className="w-3.5 h-3.5" />
+              </span>
+            </button>
+          </div>
+
+          {/* Name + Action Row */}
+          <div className="flex items-start justify-between gap-3 px-3.5 mt-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[18px] font-extrabold tm-ink leading-tight truncate">{studentName}</h2>
+                <PhSealCheck size={16} weight="fill" className="text-emerald-500 shrink-0" />
+              </div>
+              <p className="text-xs tm-ink-muted mt-1 truncate"><span dir="ltr">{user.email}</span></p>
+            </div>
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarUploading}
+              className="h-9 px-3.5 rounded-full tm-surface-subtle border tm-border tm-ink text-xs font-bold shrink-0 active:scale-95 transition-transform cursor-pointer disabled:opacity-60"
             >
               {avatarUploading
-                ? t('Uploading photo...', 'جاري رفع الصورة...', 'Téléversement...')
-                : t('Change photo', 'تغيير الصورة', 'Changer la photo')}
+                ? t('Uploading...', 'جاري الرفع...', 'Envoi...')
+                : t('Change photo', 'تغيير الصورة', 'Photo')}
+            </button>
+          </div>
+
+          {/* Subtle Divider */}
+          <div className="border-t tm-border mx-3.5 my-4" />
+
+          {/* 3-Column Stats Row */}
+          <div className="grid grid-cols-3 gap-2 px-3.5 text-center">
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhWallet size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink">{creditBalance}</span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Credits', 'الرصيد', 'Crédits')}</p>
+            </div>
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhCalendarBlank size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink">{bookedSessions.length}</span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Lessons', 'الحصص', 'Cours')}</p>
+            </div>
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhHeart size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink">{favorites.length}</span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Saved', 'المفضلة', 'Favoris')}</p>
+            </div>
+          </div>
+
+          {/* Full-Width Pill Primary CTA */}
+          <div className="mx-3.5 mt-5">
+            <button
+              type="button"
+              onClick={() => { setActiveNav('home'); nav('packages'); }}
+              className="w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm px-2 flex items-center justify-between active:scale-[0.98] transition-transform"
+            >
+              <span className="w-8 h-8 rounded-full bg-white text-[#2563EB] flex items-center justify-center shrink-0">
+                {language === 'ar' ? <PhArrowLeft size={16} weight="bold" /> : <PhArrowRight size={16} weight="bold" />}
+              </span>
+              <span className="truncate px-2">{t('Credits & Packages', 'الرصيد والباقات', 'Crédits et forfaits')}</span>
+              <span className="w-8 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </section>
 
         {/* Account Information — Clean Grouped Native Settings List */}
-        <section className="mt-6">
+        <section>
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-extrabold tm-ink text-[17px]">
               {t('Account', 'الحساب', 'Compte')}
@@ -2513,14 +2677,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   type="button"
                   onClick={saveProfileName}
                   disabled={savingName}
-                  className="h-8 px-3.5 rounded-full bg-[#2563EB] text-white text-xs font-bold active:scale-95 transition-transform duration-150 disabled:opacity-60"
+                  className="h-9 px-3.5 rounded-full bg-[#2563EB] text-white text-xs font-bold active:scale-95 transition-transform duration-150 disabled:opacity-60"
                 >
                   {savingName ? '...' : t('Save', 'حفظ', 'Enregistrer')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setIsEditingName(false); setEditedName(studentName); }}
-                  className="h-8 px-3 rounded-full tm-surface-subtle tm-ink-muted text-xs font-bold active:scale-95 transition-transform duration-150"
+                  className="h-9 px-3.5 rounded-full tm-surface-subtle tm-ink-muted text-xs font-bold active:scale-95 transition-transform duration-150"
                 >
                   {t('Cancel', 'إلغاء', 'Annuler')}
                 </button>
@@ -2551,7 +2715,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     className="w-full h-11 px-4 mt-1.5 text-[16px] tm-surface-subtle border rounded-full tm-ink focus:border-[#2563EB] focus:outline-none"
                   />
                 ) : (
-                  <p className="text-sm font-bold tm-ink truncate mt-0.5">{studentName}</p>
+                  <p className="text-sm font-bold tm-ink truncate mt-1">{studentName}</p>
                 )}
               </div>
             </div>
@@ -2562,7 +2726,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <p className="text-xs tm-ink-muted font-medium">
                   {t('Email Address', 'البريد الإلكتروني', 'Adresse e-mail')}
                 </p>
-                <p className="text-sm font-bold tm-ink truncate mt-0.5"><span dir="ltr">{user.email}</span></p>
+                <p className="text-sm font-bold tm-ink truncate mt-1"><span dir="ltr">{user.email}</span></p>
               </div>
             </div>
 
@@ -2572,7 +2736,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <p className="text-xs tm-ink-muted font-medium">
                   {t('Account Status', 'حالة الحساب', 'Statut du compte')}
                 </p>
-                <p className="text-sm font-bold tm-ink truncate mt-0.5">
+                <p className="text-sm font-bold tm-ink truncate mt-1">
                   {t('Active Student Account', 'حساب طالب نشط', 'Compte élève actif')}
                 </p>
               </div>
@@ -2582,14 +2746,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <button
                 type="button"
                 onClick={onOpenSetPassword}
-                className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                className="w-full min-h-[52px] flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
               >
                 <PhKey size={20} weight="regular" className="tm-brand-text shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold tm-ink">
                     {t('Security & Password', 'الأمان وكلمة المرور', 'Sécurité et mot de passe')}
                   </p>
-                  <p className="text-xs tm-ink-muted mt-0.5">
+                  <p className="text-xs tm-ink-muted mt-1">
                     {t('Change or set your password', 'تغيير أو تعيين كلمة المرور', 'Modifier le mot de passe')}
                   </p>
                 </div>
@@ -2600,7 +2764,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Settings — Clean Grouped Native List */}
-        <section className="mt-6">
+        <section>
           <h3 className="font-extrabold tm-ink text-[17px] mb-3 text-start">
             {t('Settings', 'الإعدادات', 'Paramètres')}
           </h3>
@@ -2626,6 +2790,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 onClick: () => setThemeMode(prev => prev === 'light' ? 'dark' : 'light'),
               },
               {
+                Icon: PhCreditCard,
+                label: t('Credit History', 'سجل الرصيد', 'Historique des crédits'),
+                value: t('View activity', 'عرض السجل', 'Voir'),
+                onClick: () => { setActiveNav('home'); nav('credit-history'); },
+              },
+              {
                 Icon: PhUsers,
                 label: t('My Tutors', 'أساتذتي', 'Mes professeurs'),
                 value: t('Browse all', 'عرض الكل', 'Voir tout'),
@@ -2636,7 +2806,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 key={label}
                 type="button"
                 onClick={onClick}
-                className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                className="w-full min-h-[48px] flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
               >
                 <Icon size={20} weight="regular" className="tm-brand-text shrink-0" />
                 <span className="flex-1 text-sm font-bold tm-ink truncate">{label}</span>
@@ -2648,7 +2818,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Sign Out */}
-        <section className="mt-6 pb-4">
+        <section className="pb-4">
           <button
             type="button"
             onClick={() => onLogout()}
@@ -3791,99 +3961,159 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'tutor-profile' && selectedTutor) {
     const isFollowingTutor = followedTutorIds.includes(selectedTutor.id);
     const isFavTutor = favorites.includes(selectedTutor.id);
+    const tutorSubtitleParts = [
+      selectedTutor.category || (selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name ? selectedTutor.nameAr : ''),
+      selectedTutor.hourlyRate > 0 ? `${formatCurrency(selectedTutor.hourlyRate)} / ${t('hr', 'ساعة', 'h')}` : '',
+    ].filter(Boolean);
     return (
     <div className="h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-hidden">
       {/* Sticky Clean Glass Top Bar */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 z-20 flex items-center justify-between gap-2">
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3 z-20 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => nav(profileBackScreen)}
           aria-label={t('Back', 'رجوع', 'Retour')}
-          className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
+          className="w-11 h-11 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
         >
           <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
         </button>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => toggleFollowTutor(selectedTutor.id)}
-            disabled={followLoadingId === selectedTutor.id}
-            className={`h-9 px-3.5 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 active:scale-95 ${
-              isFollowingTutor
-                ? 'bg-[#2563EB] text-white'
-                : 'tm-surface-subtle border tm-border tm-ink'
-            }`}
-          >
-            {isFollowingTutor ? <PhUserCheck size={15} weight="regular" /> : <PhUserPlus size={15} weight="regular" />}
-            <span>{isFollowingTutor ? t('Following', 'تتابعه', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => toggleFav(selectedTutor.id)}
-            aria-label={t('Favorite', 'المفضلة', 'Favori')}
-            className={`w-9 h-9 rounded-full border tm-border flex items-center justify-center active:scale-95 transition-transform ${
-              isFavTutor ? 'bg-red-500/10 text-red-500 border-red-500/30' : 'tm-surface-subtle tm-ink-muted'
-            }`}
-          >
-            <PhHeart size={18} weight={isFavTutor ? 'fill' : 'regular'} />
-          </button>
-        </div>
+        <h1 className="text-[17px] font-extrabold tm-ink leading-tight truncate">
+          {t('Tutor Profile', 'ملف الأستاذ', 'Profil du professeur')}
+        </h1>
+        <span className="w-11 shrink-0" aria-hidden="true" />
       </header>
 
-      <div key={`tutor-${selectedTutor.id}`} className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-5 pb-6 tm-stagger">
-        {/* Clean Identity Card */}
-        <section className="tm-surface rounded-[20px] border p-4 text-start">
-          <div className="flex items-start gap-3.5">
-            <div className="relative flex-shrink-0">
+      <div key={`tutor-${selectedTutor.id}`} className="flex-1 overflow-y-auto overflow-x-hidden px-5 pt-5 space-y-5 pb-8 tm-stagger">
+        {/* Clean Profile Card with Inset Banner */}
+        <section className="tm-soft-card rounded-[28px] p-3 pb-5 overflow-hidden text-start">
+          {/* Inset Banner */}
+          <div className="relative h-[124px] sm:h-[136px] w-full rounded-[20px] overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+            {selectedTutorBannerUrl && (
+              <img
+                src={selectedTutorBannerUrl}
+                alt=""
+                onError={() => setSelectedTutorBannerUrl(null)}
+                className="w-full h-full object-cover"
+              />
+            )}
+            {selectedTutor.isLive && (
+              <span className="absolute top-2.5 end-2.5 bg-black/40 backdrop-blur-md text-white rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                {t('Live', 'مباشر', 'En direct')}
+              </span>
+            )}
+          </div>
+
+          {/* Overlapping Circular Avatar */}
+          <div className="relative -mt-10 ms-3.5 w-[76px] h-[76px]">
+            <div className="w-[76px] h-[76px] rounded-full ring-4 ring-[var(--tm-surface)] overflow-hidden shadow-md bg-[#EFF6FF]">
               <img
                 src={selectedTutor.avatarUrl}
                 alt={selectedTutor.name}
-                className="w-16 h-16 rounded-2xl object-cover border tm-border"
-                onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff&size=200`; }}
+                className="w-full h-full object-cover"
+                onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedTutor.name)}&background=2563EB&color=fff&size=200`; }}
               />
-              {selectedTutor.isLive && (
-                <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
-              )}
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h2 className="font-extrabold tm-ink text-[18px] leading-snug truncate">{selectedTutor.name}</h2>
+            {selectedTutor.isLive ? (
+              <span className="absolute bottom-0.5 end-0.5 w-4 h-4 bg-emerald-500 ring-2 ring-[var(--tm-surface)] rounded-full" />
+            ) : selectedTutor.isVerified ? (
+              <span className="absolute -bottom-0.5 -end-0.5 w-6 h-6 rounded-full bg-[var(--tm-surface)] flex items-center justify-center shadow-sm">
+                <PhSealCheck size={18} weight="fill" className="text-[#2563EB]" />
+              </span>
+            ) : null}
+          </div>
+
+          {/* Name + Action Row */}
+          <div className="flex items-start justify-between gap-3 px-3.5 mt-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[18px] font-extrabold tm-ink leading-tight truncate">{selectedTutor.name}</h2>
                 {selectedTutor.isVerified && <PhSealCheck size={16} weight="fill" className="tm-brand-text shrink-0" />}
               </div>
-              {selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name && (
-                <p className="tm-ink-muted text-xs truncate mt-0.5">{selectedTutor.nameAr}</p>
+              {tutorSubtitleParts.length > 0 && (
+                <p className="text-xs tm-ink-muted mt-1 truncate">{tutorSubtitleParts.join(' · ')}</p>
               )}
-              {selectedTutor.category && (
-                <p className="text-xs font-semibold tm-brand-text mt-1 truncate">{selectedTutor.category}</p>
-              )}
-              <div className="flex items-center gap-2 mt-1.5 text-xs tm-ink-muted flex-wrap">
-                {selectedTutor.reviewCount > 0 && selectedTutor.rating != null ? (
-                  <span className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
-                    <PhStar size={14} weight="fill" className="text-amber-400" />
-                    {selectedTutor.rating} ({selectedTutor.reviewCount})
-                  </span>
-                ) : (
-                  <span>{t('New tutor', 'أستاذ جديد', 'Nouveau prof')}</span>
-                )}
-                {selectedTutor.experienceYears > 0 && (
-                  <>
-                    <span>·</span>
-                    <span>{t(`${selectedTutor.experienceYears} yrs`, `${selectedTutor.experienceYears} سنوات خبرة`, `${selectedTutor.experienceYears} ans`)}</span>
-                  </>
-                )}
-              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => toggleFollowTutor(selectedTutor.id)}
+                disabled={followLoadingId === selectedTutor.id}
+                className={`h-9 px-3.5 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 active:scale-95 ${
+                  isFollowingTutor
+                    ? 'bg-[#2563EB] text-white'
+                    : 'tm-surface-subtle border tm-border tm-ink'
+                }`}
+              >
+                {isFollowingTutor ? <PhUserCheck size={15} weight="regular" /> : <PhUserPlus size={15} weight="regular" />}
+                <span>{isFollowingTutor ? t('Following', 'تتابعه', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleFav(selectedTutor.id)}
+                aria-label={t('Favorite', 'المفضلة', 'Favori')}
+                className={`w-9 h-9 rounded-full border tm-border flex items-center justify-center active:scale-95 transition-transform ${
+                  isFavTutor ? 'bg-red-500/10 text-red-500 border-red-500/30' : 'tm-surface-subtle tm-ink-muted'
+                }`}
+              >
+                <PhHeart size={18} weight={isFavTutor ? 'fill' : 'regular'} />
+              </button>
             </div>
           </div>
 
-          {selectedTutor.hourlyRate > 0 && (
-            <div className="flex items-center justify-between mt-4 pt-3.5 border-t tm-border">
-              <span className="text-xs font-medium tm-ink-muted">{t('Hourly rate', 'سعر الحصة', 'Tarif horaire')}</span>
-              <span className="font-extrabold tm-brand-text text-[17px] tabular-nums">
-                {formatCurrency(selectedTutor.hourlyRate)} <span className="text-xs font-medium tm-ink-muted">/ {t('hour', 'ساعة', 'heure')}</span>
-              </span>
+          {/* Subtle Divider */}
+          <div className="border-t tm-border mx-3.5 my-4" />
+
+          {/* 3-Column Stats Row */}
+          <div className="grid grid-cols-3 gap-2 px-3.5 text-center">
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhStar size={15} weight="fill" className="text-amber-400 shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink">
+                  {selectedTutor.reviewCount > 0 && selectedTutor.rating != null ? selectedTutor.rating : t('New', 'جديد', 'Nouveau')}
+                </span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Rating', 'التقييم', 'Note')}</p>
             </div>
-          )}
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhClock size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink truncate">
+                  {selectedTutor.experienceYears > 0
+                    ? t(`${selectedTutor.experienceYears} yrs`, `${selectedTutor.experienceYears} سنوات`, `${selectedTutor.experienceYears} ans`)
+                    : '—'}
+                </span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Experience', 'الخبرة', 'Expérience')}</p>
+            </div>
+            <div className="min-w-0">
+              <div className="inline-flex items-center justify-center gap-1.5">
+                <PhUsers size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                <span className="tabular-nums text-[15px] font-extrabold tm-ink">{selectedTutor.studentsCount ?? 0}</span>
+              </div>
+              <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Students', 'الطلاب', 'Élèves')}</p>
+            </div>
+          </div>
+
+          {/* Full-Width Pill Primary CTA */}
+          <div className="mx-3.5 mt-5">
+            <button
+              type="button"
+              onClick={() => nav('booking')}
+              className="w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm px-2 flex items-center justify-between active:scale-[0.98] transition-transform"
+            >
+              <span className="w-8 h-8 rounded-full bg-white text-[#2563EB] flex items-center justify-center shrink-0">
+                {language === 'ar' ? <PhArrowLeft size={16} weight="bold" /> : <PhArrowRight size={16} weight="bold" />}
+              </span>
+              <span className="truncate px-2">{t('Book Lesson', 'احجز حصة الآن', 'Réserver un cours')}</span>
+              <span className="w-8 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
         </section>
+
+        {selectedTutor.videoUrl && (
+          <TutorVideoIntro videoUrl={selectedTutor.videoUrl} tutorName={selectedTutor.name} language={language} />
+        )}
 
         {selectedTutor.isLive && selectedTutor.activeSessionUrl && (
           <LiveClassCard
@@ -3896,35 +4126,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           />
         )}
 
-        {/* Unified Stats Strip */}
-        {(() => {
-          const realStats = [
-            { label: t('Students', 'الطلاب', 'Élèves'), value: String(selectedTutor.studentsCount ?? 0), Icon: PhUsers },
-            ...(selectedTutor.experienceYears > 0
-              ? [{ label: t('Experience', 'الخبرة', 'Expérience'), value: t(`${selectedTutor.experienceYears} yrs`, `${selectedTutor.experienceYears} سنوات`, `${selectedTutor.experienceYears} ans`), Icon: PhCertificate }]
-              : []),
-            { label: t('Reviews', 'التقييمات', 'Avis'), value: String(selectedTutor.reviewCount), Icon: PhStar },
-          ];
-          return (
-            <section className="tm-surface rounded-[20px] border overflow-hidden">
-              <div className={`grid divide-x rtl:divide-x-reverse divide-[var(--tm-border)] ${realStats.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                {realStats.map(({ label, value, Icon }) => (
-                  <div key={label} className="p-3.5 text-center min-w-0">
-                    <Icon size={18} weight="regular" className="tm-brand-text mx-auto mb-1.5" />
-                    <p className="font-extrabold tm-ink text-sm truncate tabular-nums">{value}</p>
-                    <p className="text-[11px] tm-ink-muted truncate mt-0.5">{label}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          );
-        })()}
-
-        <TutorVideoIntro videoUrl={selectedTutor.videoUrl} tutorName={selectedTutor.name} language={language} />
-
         {/* About */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('About', 'نبذة عن الأستاذ', 'À propos')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('About', 'نبذة عن الأستاذ', 'À propos')}</h3>
           <div className="tm-surface rounded-[20px] border p-4">
             {selectedTutor.bio || selectedTutor.bioAr ? (
               <>
@@ -3934,14 +4138,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 )}
               </>
             ) : (
-              <p className="text-xs tm-ink-muted">{t('The teacher has not added a bio yet.', 'لم يضف الأستاذ نبذة تعريفية بعد.', 'L\'enseignant n\'a pas encore ajouté de biographie.')}</p>
+              <p className="text-xs tm-ink-muted">{t('The teacher has not added a bio yet', 'لم يضف الأستاذ نبذة تعريفية بعد', 'L\'enseignant n\'a pas encore ajouté de biographie')}</p>
             )}
           </div>
         </section>
 
         {/* Subjects */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Subjects', 'المواد', 'Matières')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Subjects', 'المواد', 'Matières')}</h3>
           {selectedTutor.subjects.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {selectedTutor.subjects.map(s => (
@@ -3949,14 +4153,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               ))}
             </div>
           ) : (
-            <p className="text-xs tm-ink-muted">{t('The teacher has not added subjects yet.', 'لم يضف الأستاذ مواد بعد.', 'L\'enseignant n\'a pas encore ajouté de matières.')}</p>
+            <p className="text-xs tm-ink-muted">{t('The teacher has not added subjects yet', 'لم يضف الأستاذ مواد بعد', 'L\'enseignant n\'a pas encore ajouté de matières')}</p>
           )}
         </section>
 
         {/* Languages */}
         {selectedTutor.languages.length > 0 && (
           <section className="text-start">
-            <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Languages', 'اللغات', 'Langues')}</h3>
+            <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Languages', 'اللغات', 'Langues')}</h3>
             <div className="flex flex-wrap gap-2">
               {selectedTutor.languages.map(l => (
                 <span key={l} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-ink border tm-border text-xs font-semibold px-3 py-1.5 rounded-full">
@@ -3969,7 +4173,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
         {/* Availability */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Availability', 'أوقات التوفر', 'Disponibilités')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Availability', 'أوقات التوفر', 'Disponibilités')}</h3>
           {tutorSchedule.length === 0 ? (
             <div className="tm-surface border tm-border rounded-[20px] p-5 text-center">
               <PhCalendarBlank size={24} weight="regular" className="tm-ink-muted opacity-60 mx-auto mb-1.5" />
@@ -4078,7 +4282,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       </div>
 
       {/* Sticky Bottom CTA Bar */}
-      <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-3">
+      <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-4">
         <button
           type="button"
           onClick={() => { setActiveConversationId(null); setRealMessages([]); setChatBackScreen('tutor-profile'); nav('chat'); }}
