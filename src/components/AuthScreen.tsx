@@ -756,7 +756,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               className="hidden dark:lg:block h-11 w-auto mx-auto mb-6 select-none"
             />
             <h1 className="text-[26px] lg:text-[28px] font-extrabold leading-[1.3] text-[#091747] lg:text-[var(--tm-ink)] text-center mb-7 lg:mb-2">
-              {t('Welcome to Teach Me', 'مرحبا بك في علمني', 'Bienvenue sur Teach Me')}
+              {t('Welcome to Teach Me', 'مرحباً بك في علمني', 'Bienvenue sur Teach Me')}
             </h1>
             <p className="hidden lg:block text-sm text-[var(--tm-ink-muted)] text-center leading-relaxed mb-7">
               {t(

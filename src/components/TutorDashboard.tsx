@@ -1024,7 +1024,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             <section className="lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
               <div className="text-start lg:min-w-0 lg:max-w-full lg:justify-self-start">
                 <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start flex items-baseline gap-1.5 flex-wrap">
-                  <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
+                  <span className="font-semibold tm-ink">{t('Hi,', 'مرحباً،', 'Bonjour,')}</span>
                   <span className="font-black tm-brand-text truncate max-w-full">{displayName.split(' ')[0]}</span>
                 </h1>
                 <p className="text-[13px] tm-ink-muted mt-1 font-medium">
@@ -1168,7 +1168,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       <>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
-                          <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصير (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
+                          <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصيراً (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
                         </div>
                         <button
                           type="button"
@@ -1370,7 +1370,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           startOfWeek.setDate(today.getDate() - today.getDay());
           const dayLabels =
             language === 'ar'
-              ? ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
+              ? ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
               : language === 'fr'
               ? ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']
               : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -2300,7 +2300,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     >
                       {[
                         { val: 'Sunday', ar: 'الأحد', fr: 'Dimanche' },
-                        { val: 'Monday', ar: 'الإثنين', fr: 'Lundi' },
+                        { val: 'Monday', ar: 'الاثنين', fr: 'Lundi' },
                         { val: 'Tuesday', ar: 'الثلاثاء', fr: 'Mardi' },
                         { val: 'Wednesday', ar: 'الأربعاء', fr: 'Mercredi' },
                         { val: 'Thursday', ar: 'الخميس', fr: 'Jeudi' },
@@ -2366,7 +2366,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   </div>
                 ))}
                 {editScheduleList.length === 0 && (
-                  <p className="text-xs tm-ink-muted text-center py-4">{t('No slots added yet', 'لم يتم إضافة مواعيد بعد', 'Aucun créneau ajouté')}</p>
+                  <p className="text-xs tm-ink-muted text-center py-4">{t('No slots added yet', 'لم تتم إضافة مواعيد بعد', 'Aucun créneau ajouté')}</p>
                 )}
               </div>
             </div>

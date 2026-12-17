@@ -49,7 +49,8 @@ import {
   Check as PhCheck,
   Checks as PhChecks,
   PaperPlaneRight as PhPaperPlaneRight,
-  Plus as PhPlus
+  Plus as PhPlus,
+  Sparkle as PhSparkle
 } from '@phosphor-icons/react';
 import { categories, subjects, tutors, getSubjectsByCategory, getLevelsBySubject, type Category, type Subject, type Level, type Tutor } from '../lib/db';
 import { getSubjectIcon, getSubject3DIcon, getLevelIcon, getLevel3DIcon } from '../lib/subjectIcons';
@@ -61,7 +62,7 @@ import JoinSessionButton from './JoinSessionButton';
 const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import LiveClassCard from './LiveClassCard';
 import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
-import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
+import { claimFreeTrialCredits, spendTrialCreditForLiveJoin, useCreditBalance } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
 import { sanitizeExternalUrl, isValidUuid, getSafeUploadExtension } from '../lib/security';
@@ -144,6 +145,7 @@ const CATEGORY_3D_ICON_MAP: Record<string, string> = {
 };
 
 export default function StudentApp({ user, onLogout, language, onChangeLanguage, onOpenSetPassword, initialRoomId, onConsumeInitialRoom }: StudentAppProps) {
+  const creditBalance = useCreditBalance();
   const [screen, setScreen] = useState<Screen>('home');
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -408,7 +410,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   title: trL(
                     lang,
                     `${tutorDisplayName} is LIVE now!`,
-                    `${tutorDisplayName} فاتح بث مباشر الآن!`,
+                    `${tutorDisplayName} في بث مباشر الآن!`,
                     `${tutorDisplayName} est EN DIRECT !`
                   ),
                   body: trL(
@@ -794,7 +796,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   title: trL(
                     lang,
                     `${tutorDisplayName} started your live class!`,
-                    `${tutorDisplayName} فتح بث حصتك الآن!`,
+                    `${tutorDisplayName} بدأ بث حصتك الآن!`,
                     `${tutorDisplayName} a lancé votre cours en direct !`
                   ),
                   body: trL(
@@ -1317,7 +1319,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       label: t('10 Sessions', '10 حصص', '10 Cours'),
       description: t(
         'Reach 10 attended or completed sessions to earn your first Teach Me certificate.',
-        'أتمّ 10 حصص تعليمية لتحصل على أول شهادة إنجاز من علمني.',
+        'أتم 10 حصص تعليمية لتحصل على أول شهادة إنجاز من علمني.',
         'Complétez 10 cours pour obtenir votre premier certificat.'
       ),
       current: Math.min(completedSessionsCount, 10),
@@ -1495,7 +1497,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       if (!result.ok) {
         setBookingError(t(
           `Schedule conflict or insufficient credits. Please review your balance and booking slots.`,
-          `تعارض في المواعيد أو رصيد غير كافٍ. يرجى مراجعة رصيدك والمواعيد المحددة.`
+          `تعارض في المواعيد أو رصيد غير كاف. يرجى مراجعة رصيدك والمواعيد المحددة.`
         ));
         nav('booking');
         return;
@@ -1585,6 +1587,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   const desktopNavEndSlot = (
     <>
+      <button
+        type="button"
+        onClick={() => nav('packages')}
+        aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
+        className="h-9 px-3 rounded-full bg-amber-500/12 dark:bg-amber-400/15 border border-amber-500/25 hover:bg-amber-500/18 active:scale-95 transition-all duration-150 inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+      >
+        <PhSparkle size={15} weight="fill" className="text-amber-500 shrink-0" />
+        <span className="text-[13px] font-extrabold tm-ink tabular-nums leading-none">{creditBalance}</span>
+        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-none">
+          {t('cr', 'رصيد', 'cr')}
+        </span>
+      </button>
       <button
         type="button"
         onClick={openNotifications}
@@ -1745,7 +1759,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       setChatInput(text);
       alert(t(
         'Failed to start conversation. Please try again.',
-        'تعذّر بدء المحادثة. يرجى المحاولة مرة أخرى.',
+        'تعذر بدء المحادثة. يرجى المحاولة مرة أخرى.',
         'Impossible de démarrer la conversation. Veuillez réessayer.'
       ));
       return;
@@ -1882,12 +1896,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <div className="py-4 text-center flex flex-col items-center">
                   <PhBookOpenText size={28} weight="regular" className="tm-brand-text mb-2.5" />
                   <p className="text-sm font-bold tm-ink">
-                    {t('No attended sessions yet', 'لا يوجد تقدم مسجّل بعد', 'Aucun progrès enregistré')}
+                    {t('No attended sessions yet', 'لا يوجد تقدم مسجل بعد', 'Aucun progrès enregistré')}
                   </p>
                   <p className="text-xs tm-ink-muted mt-1 max-w-[260px] leading-relaxed">
                     {t(
                       'Join or complete your first session to unlock subject progress and achievements automatically.',
-                      'ادخل أو أكمل حصتك الأولى لتتفعّل إحصائيات المواد والإنجازات تلقائياً.',
+                      'ادخل أو أكمل حصتك الأولى لتتفعل إحصائيات المواد والإنجازات تلقائيا.',
                       'Rejoignez votre premier cours pour débloquer votre progression.'
                     )}
                   </p>
@@ -2376,7 +2390,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                   className="mt-2.5 text-xs font-bold tm-brand-text inline-flex items-center gap-1"
                                 >
                                   <PhStar size={14} weight="fill" className="text-amber-400" />
-                                  {t('Rate this Tutor', 'قيّم هذا الأستاذ', 'Évaluer ce prof')}
+                                  {t('Rate this Tutor', 'قيم هذا الأستاذ', 'Évaluer ce prof')}
                                 </button>
                               )
                             ) : (
@@ -2423,13 +2437,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={t('Rate Your Tutor', 'قيّم أستاذك', 'Évaluer votre professeur')}
+            aria-label={t('Rate Your Tutor', 'قيم أستاذك', 'Évaluer votre professeur')}
             className="relative w-full max-w-lg tm-surface border-t tm-border rounded-t-[24px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up shadow-2xl lg:max-w-xl lg:rounded-[28px] lg:border lg:p-6 lg:pb-6"
           >
             <div className="w-10 h-1 bg-[var(--tm-border)] rounded-full mx-auto mb-4 lg:hidden" />
             <div className="text-center mb-4">
               <PhCertificate size={36} weight="regular" className="tm-brand-text mx-auto mb-2.5" />
-              <h3 className="text-lg font-extrabold tm-ink">{t('Rate Your Tutor', 'قيّم أستاذك', 'Évaluer votre professeur')}</h3>
+              <h3 className="text-lg font-extrabold tm-ink">{t('Rate Your Tutor', 'قيم أستاذك', 'Évaluer votre professeur')}</h3>
               <p className="text-xs tm-ink-muted mt-1">{reviewTarget.tutor} · {reviewTarget.subject}</p>
             </div>
             <div className="flex items-center justify-center gap-2 mb-4">
@@ -2819,9 +2833,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
 
-      {/* Clean Sticky Glass Header — Mobile/Tablet only (on lg+ desktop, Logo + Bell + Avatar live in the top navbar above the upcoming-session banner) */}
+      {/* Clean Sticky Glass Header — Mobile/Tablet only (on lg+ desktop, Logo + Credits + Bell + Avatar live in the top navbar above the upcoming-session banner) */}
       <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20 lg:hidden">
-        <div className="flex items-center justify-between gap-6 lg:justify-end">
+        <div className="flex items-center justify-between gap-3 lg:justify-end">
           <div className="flex items-center select-none shrink-0 lg:hidden">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
@@ -2829,7 +2843,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               className="h-7 w-auto block"
             />
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => nav('packages')}
+              aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
+              className="h-9 px-2.5 sm:px-3 rounded-full bg-amber-500/12 dark:bg-amber-400/15 border border-amber-500/25 hover:bg-amber-500/18 active:scale-95 transition-all duration-150 inline-flex items-center gap-1.5 select-none cursor-pointer"
+            >
+              <PhSparkle size={15} weight="fill" className="text-amber-500 shrink-0" />
+              <span className="text-[13px] font-extrabold tm-ink tabular-nums leading-none">{creditBalance}</span>
+              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-none">
+                {t('cr', 'رصيد', 'cr')}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setShowNotifications(true)}
@@ -2904,7 +2930,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               ) : (
                 <span className="h-8 px-3.5 bg-white/15 text-white/90 text-xs font-bold rounded-full shrink-0 inline-flex items-center gap-1.5 select-none">
                   <PhClock size={14} weight="bold" />
-                  {t('Waiting for tutor', 'تبدأ قريباً', 'Bientôt')}
+                  {t('Waiting for tutor', 'تبدأ قريبا', 'Bientôt')}
                 </span>
               )}
             </div>
@@ -2987,7 +3013,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </div>
                     <div className="text-end shrink-0">
                       <p className="text-sm font-bold text-[#2563EB]">{formatCurrency(subject.minPrice)}</p>
-                      <p className="text-[10px] tm-ink-muted">{t('from', 'ابتداءً من')}</p>
+                      <p className="text-[10px] tm-ink-muted">{t('from', 'ابتداء من')}</p>
                     </div>
                   </button>
                 );
@@ -3021,19 +3047,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
 
             {/* Compact Horizontal Quick Action Pills */}
-            <div className="grid grid-cols-3 gap-2.5 mt-3.5 lg:mt-0 lg:col-span-5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-2.5 mt-3.5 lg:mt-0 lg:col-span-5">
               {[
                 { label: t('Schedule', 'المواعيد', 'Planning'), img: '/images/icons/schedule.webp', badge: 0, onClick: () => { switchTab('schedule'); } },
                 { label: t('Progress', 'تقدمي', 'Progrès'), img: '/images/icons/progress.webp', badge: 0, onClick: () => switchTab('dashboard') },
-                { label: t('Messages', 'المحادثات', 'Messages'), img: '/images/icons/messages.webp', badge: totalUnreadMessages, onClick: () => { void loadStudentConversations(false); nav('messages'); } },
+                { label: t('Messages', 'الرسائل', 'Messages'), img: '/images/icons/messages.webp', badge: totalUnreadMessages, onClick: () => { void loadStudentConversations(false); nav('messages'); } },
               ].map(({ label, img, badge, onClick }) => (
                 <button
                   key={label}
                   onClick={onClick}
-                  className="relative h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer lg:h-12"
+                  className="relative h-11 px-2 sm:px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer lg:h-12"
                 >
-                  <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[21px] h-[21px] object-contain shrink-0" />
-                  <span className="text-[13px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
+                  <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0" />
+                  <span className="text-[12px] sm:text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
                   {badge > 0 && (
                     <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 bg-[#2563EB] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-canvas)] tabular-nums">
                       {badge > 9 ? '9+' : badge}
@@ -3048,7 +3074,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Welcome Free First Lesson Banner */}
         <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
           <div
-            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[138px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
+            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[144px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
             style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
           >
             <img
@@ -3059,7 +3085,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               decoding="async"
               width={960}
               height={451}
-              className={`absolute end-0 top-1/2 -translate-y-1/2 h-[82%] min-[400px]:h-[88%] sm:top-0 sm:bottom-0 sm:translate-y-0 sm:h-full w-auto max-w-none object-contain select-none pointer-events-none ${
+              className={`absolute inset-y-0 end-0 h-full w-auto max-w-none object-cover select-none pointer-events-none ${
                 language === 'ar' ? '-scale-x-100' : ''
               }`}
             />
@@ -3069,11 +3095,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               style={{
                 background:
                   language === 'ar'
-                    ? 'linear-gradient(270deg, rgba(22, 53, 196, 0.96) 0%, rgba(23, 50, 193, 0.82) 38%, rgba(23, 50, 193, 0.12) 60%, transparent 74%)'
-                    : 'linear-gradient(90deg, rgba(22, 53, 196, 0.96) 0%, rgba(23, 50, 193, 0.82) 38%, rgba(23, 50, 193, 0.12) 60%, transparent 74%)',
+                    ? 'linear-gradient(270deg, #1635C4 0%, rgba(22, 53, 196, 0.96) 36%, rgba(23, 50, 193, 0.52) 54%, transparent 72%)'
+                    : 'linear-gradient(90deg, #1635C4 0%, rgba(22, 53, 196, 0.96) 36%, rgba(23, 50, 193, 0.52) 54%, transparent 72%)',
               }}
             />
-            <div className="relative z-10 w-[60%] min-[400px]:w-[62%] sm:w-[58%] md:w-[55%] px-4 py-3.5 sm:px-7 sm:py-6 text-start">
+            <div className="relative z-10 w-[62%] sm:w-[58%] md:w-[55%] px-4 py-3.5 sm:px-7 sm:py-6 text-start">
               <h2 className={`font-black text-white text-[16px] min-[380px]:text-[17.5px] min-[420px]:text-[19px] sm:text-[26px] !leading-[1.18] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
                 {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
               </h2>
@@ -3188,7 +3214,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-3 xl:grid-cols-4 lg:gap-4">
             {tutorsList.length === 0 ? (
               <div className="tm-surface rounded-[20px] border p-6 text-center lg:col-span-full">
-                <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد مدرسون معتمدون حالياً.', 'Aucun tuteur approuvé disponible.')}</p>
+                <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد أساتذة معتمدون حاليا.', 'Aucun tuteur approuvé disponible.')}</p>
               </div>
             ) : (
               tutorsList.slice(0, 4).map((tutor) => {
@@ -3301,10 +3327,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <PhBell size={18} weight="regular" className="tm-brand-text shrink-0" />
                   <p className="text-xs tm-ink-muted truncate">
                     {pushStatus === 'subscribed'
-                      ? t('Browser push notifications active', 'إشعارات المتصفح مفعّلة', 'Notifications push actives')
+                      ? t('Browser push notifications active', 'إشعارات المتصفح مفعلة', 'Notifications push actives')
                       : pushStatus === 'unsupported'
-                      ? t('In-app live alerts active on this device', 'التنبيهات المباشرة داخل التطبيق مفعّلة', 'Alertes en direct actives dans l\'app')
-                      : t('Get notified when teachers go live', 'استقبل تنبيهاً عند بدء الحصة المباشرة', 'Recevez une alerte quand un cours démarre')}
+                      ? t('In-app live alerts active on this device', 'التنبيهات المباشرة داخل التطبيق مفعلة', 'Alertes en direct actives dans l\'app')
+                      : t('Get notified when teachers go live', 'استقبل تنبيها عند بدء الحصة المباشرة', 'Recevez une alerte quand un cours démarre')}
                   </p>
                 </div>
                 {pushStatus !== 'subscribed' && pushStatus !== 'unsupported' && (
@@ -3519,7 +3545,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <PhCaretRight size={18} weight="bold" className={`shrink-0 tm-ink-muted mt-1 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </div>
               <div className="flex items-center justify-between pt-3 border-t tm-border">
-                <span className="text-xs tm-ink-muted">{t('Starting from', 'ابتداءً من', 'À partir de')}</span>
+                <span className="text-xs tm-ink-muted">{t('Starting from', 'ابتداء من', 'À partir de')}</span>
                 <span className="font-extrabold text-sm tm-brand-text tabular-nums">
                   {formatCurrency(getSubjectMinPrice(sub))} <span className="text-xs font-medium tm-ink-muted">/ {t('hour', 'ساعة', 'heure')}</span>
                 </span>
@@ -3674,7 +3700,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Clean Single-Row Segmented Sort Control (Zero Cluttered Second Row or Scrollbar) */}
         <div className="grid grid-cols-3 p-1 rounded-full tm-surface-subtle border tm-border gap-1 lg:w-[340px] lg:shrink-0">
           {([
-            { id: 'Top Rated' as FilterType, label: t('Top Rated', 'الأعلى تقييماً', 'Mieux notés') },
+            { id: 'Top Rated' as FilterType, label: t('Top Rated', 'الأعلى تقييما', 'Mieux notés') },
             { id: 'Price' as FilterType, label: t('Price', 'السعر', 'Prix') },
             { id: 'Experience' as FilterType, label: t('Experience', 'الخبرة', 'Expérience') },
           ]).map(({ id: f, label }) => (
@@ -3700,13 +3726,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <PhUsers size={34} weight="regular" className="tm-brand-text mx-auto" />
             <div className="space-y-1.5">
               <h3 className="font-extrabold tm-ink text-base">
-                {t('No Tutors Available Yet', 'لا يوجد أساتذة متاحون حالياً', 'Aucun tuteur disponible')}
+                {t('No Tutors Available Yet', 'لا يوجد أساتذة متاحون حاليا', 'Aucun tuteur disponible')}
               </h3>
               <p className="text-xs tm-ink-muted max-w-[260px] mx-auto leading-relaxed">
                 {selectedLevel
                   ? t(
                       `No approved tutors are listed for ${selectedLevel.name} right now. You can browse all available tutors or choose another course.`,
-                      `لا يوجد أساتذة معتمدون لمادة «${selectedLevel.nameAr}» حالياً. يمكنك تصفح جميع الأساتذة المتاحين أو اختيار مادة أخرى.`,
+                      `لا يوجد أساتذة معتمدون لمادة «${selectedLevel.nameAr}» حاليا. يمكنك تصفح جميع الأساتذة المتاحين أو اختيار مادة أخرى.`,
                       `Aucun professeur n'est disponible pour ${selectedLevel.name} actuellement.`
                     )
                   : t(
@@ -3900,7 +3926,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             }`}
           >
             {isFollowingTutor ? <PhUserCheck size={15} weight="regular" /> : <PhUserPlus size={15} weight="regular" />}
-            <span>{isFollowingTutor ? t('Following', 'متابَع', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
+            <span>{isFollowingTutor ? t('Following', 'تتابعه', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
           </button>
           <button
             type="button"
