@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   EnvelopeSimpleOpen,
+  LockSimple,
+  Eye,
+  EyeSlash,
   CircleNotch,
   WarningCircle,
   SignOut,
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
-import { supabaseUrl, supabaseAnonKey } from '../lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 
 interface AdminOtpGateProps {
   user: { id: string; name: string; email: string };
@@ -30,7 +33,11 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   const t = makeT(language);
   const normalizedEmail = user.email.trim().toLowerCase();
 
+  const [mode, setMode] = useState<'otp' | 'password'>('otp');
   const [digits, setDigits] = useState<string[]>(() => Array(OTP_LENGTH).fill(''));
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [smtpUnavailable, setSmtpUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [cooldown, setCooldown] = useState(() => {
@@ -77,6 +84,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         throw new Error(body?.msg || body?.error_description || body?.message || `HTTP ${resp.status}`);
       }
       sessionStorage.setItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`, String(Date.now()));
+      setSmtpUnavailable(false);
       setSentOnce(true);
       setCooldown(60);
     } catch (err: any) {
@@ -89,14 +97,9 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         setCooldown(waitSec);
         return;
       }
-      setErrorMsg(
-        msg ||
-          t(
-            'Could not send verification email. Please try again.',
-            'تعذر إرسال رمز التحقق إلى بريدك الإلكتروني. حاول مجدداً.',
-            'Impossible d\'envoyer le code par e-mail.'
-          )
-      );
+      setSmtpUnavailable(true);
+      setMode('password');
+      setErrorMsg(null);
     } finally {
       setSending(false);
     }
@@ -245,6 +248,44 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     }
   };
 
+  const handlePasswordVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password) {
+      setErrorMsg(
+        t(
+          'Please enter your password.',
+          'يرجى إدخال كلمة المرور.',
+          'Veuillez saisir votre mot de passe.'
+        )
+      );
+      return;
+    }
+    setVerifying(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      if (error || !data.user || data.user.id !== user.id) {
+        setErrorMsg(t('Invalid password', 'كلمة المرور غير صحيحة', 'Mot de passe incorrect'));
+        return;
+      }
+      sessionStorage.setItem(ADMIN_OTP_SESSION_KEY, user.id);
+      sessionStorage.removeItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`);
+      onVerified();
+    } catch {
+      setErrorMsg(t('Invalid password', 'كلمة المرور غير صحيحة', 'Mot de passe incorrect'));
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const switchMode = (nextMode: 'otp' | 'password') => {
+    setMode(nextMode);
+    setErrorMsg(null);
+  };
+
   return (
     <div className="min-h-[100dvh] w-full tm-canvas flex justify-center">
       <div
@@ -271,13 +312,31 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
 
           {/* Clean Borderless Phosphor Regular Icon */}
           <div className="flex justify-center mb-4">
-            <EnvelopeSimpleOpen size={38} weight="regular" className="tm-brand-text" />
+            {mode === 'password' ? (
+              <LockSimple size={38} weight="regular" className="tm-brand-text" />
+            ) : (
+              <EnvelopeSimpleOpen size={38} weight="regular" className="tm-brand-text" />
+            )}
           </div>
 
           {/* Two-Tone Centered Title */}
           <div className="text-center space-y-2 mb-6">
             <h1 className="text-[23px] font-extrabold tm-ink leading-tight">
-              {language === 'ar' ? (
+              {mode === 'password' ? (
+                language === 'ar' ? (
+                  <>
+                    تأكيد <span className="tm-brand-text">كلمة المرور</span>
+                  </>
+                ) : language === 'fr' ? (
+                  <>
+                    Vérifier par <span className="tm-brand-text">mot de passe</span>
+                  </>
+                ) : (
+                  <>
+                    Verify with <span className="tm-brand-text">password</span>
+                  </>
+                )
+              ) : language === 'ar' ? (
                 <>
                   تحقق من <span className="tm-brand-text">بريدك الإلكتروني</span>
                 </>
@@ -292,7 +351,13 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
               )}
             </h1>
             <p className="text-[13px] tm-ink-muted leading-relaxed">
-              {sending && !sentOnce
+              {mode === 'password'
+                ? t(
+                    'Enter your admin password to continue as:',
+                    'أدخل كلمة مرور المشرف للمتابعة بحساب:',
+                    'Saisissez votre mot de passe admin pour continuer avec :'
+                  )
+                : sending && !sentOnce
                 ? t('Sending verification code to:', 'جاري إرسال رمز التحقق إلى:', 'Envoi du code à :')
                 : t(
                     'We sent an 8-digit code to:',
@@ -305,6 +370,19 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             </p>
           </div>
 
+          {smtpUnavailable && (
+            <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-start gap-2 text-start">
+              <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
+              <span className="leading-relaxed">
+                {t(
+                  'Email delivery is temporarily unavailable (SMTP limit reached). You can verify using your password instead.',
+                  'خدمة إرسال البريد غير متاحة مؤقتا بسبب حد الإرسال. يمكنك التأكيد باستخدام كلمة المرور بدلا من ذلك.',
+                  'L\'envoi d\'e-mails est temporairement indisponible (limite SMTP atteinte). Vous pouvez confirmer avec votre mot de passe.'
+                )}
+              </span>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
               <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
@@ -312,54 +390,107 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             </div>
           )}
 
-          {/* 8-Digit OTP Input + Primary Pill CTA */}
-          <form onSubmit={handleVerify} className="space-y-5">
-            <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5 lg:gap-2">
-              {digits.map((digit, idx) => (
+          {mode === 'otp' ? (
+            /* 8-Digit OTP Input + Primary Pill CTA */
+            <form onSubmit={handleVerify} className="space-y-5">
+              <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5 lg:gap-2">
+                {digits.map((digit, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => {
+                      inputRefs.current[idx] = el;
+                    }}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                    value={digit}
+                    onChange={(e) => handleDigitChange(idx, e.target.value)}
+                    onPaste={handlePaste}
+                    onKeyDown={(e) => handleKeyDown(idx, e)}
+                    aria-label={`Digit ${idx + 1}`}
+                    className="h-11 sm:h-12 w-full min-w-0 rounded-xl tm-surface-subtle border tm-border text-center text-[15px] sm:text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
+                  />
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={verifying || code.length !== OTP_LENGTH}
+                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2 lg:cursor-pointer"
+              >
+                {verifying ? (
+                  <CircleNotch size={20} className="animate-spin" />
+                ) : (
+                  <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
+                )}
+              </button>
+            </form>
+          ) : (
+            /* Password Verification Form */
+            <form onSubmit={handlePasswordVerify} className="space-y-5">
+              <div className="relative">
                 <input
-                  key={idx}
-                  ref={(el) => {
-                    inputRefs.current[idx] = el;
-                  }}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                  value={digit}
-                  onChange={(e) => handleDigitChange(idx, e.target.value)}
-                  onPaste={handlePaste}
-                  onKeyDown={(e) => handleKeyDown(idx, e)}
-                  aria-label={`Digit ${idx + 1}`}
-                  className="h-11 sm:h-12 w-full min-w-0 rounded-xl tm-surface-subtle border tm-border text-center text-[15px] sm:text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t('Admin password', 'كلمة مرور المشرف', 'Mot de passe admin')}
+                  aria-label={t('Admin password', 'كلمة مرور المشرف', 'Mot de passe admin')}
+                  className="h-12 w-full rounded-xl tm-surface-subtle border tm-border text-[15px] font-semibold tm-ink placeholder:tm-ink-muted focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all ps-4 pe-11"
                 />
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? t('Hide password', 'إخفاء كلمة المرور', 'Masquer le mot de passe')
+                      : t('Show password', 'إظهار كلمة المرور', 'Afficher le mot de passe')
+                  }
+                  className="absolute inset-y-0 end-0 px-3.5 flex items-center tm-ink-muted hover:tm-ink transition-colors"
+                >
+                  {showPassword ? <EyeSlash size={18} weight="regular" /> : <Eye size={18} weight="regular" />}
+                </button>
+              </div>
 
-            <button
-              type="submit"
-              disabled={verifying || code.length !== OTP_LENGTH}
-              className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2 lg:cursor-pointer"
-            >
-              {verifying ? (
-                <CircleNotch size={20} className="animate-spin" />
-              ) : (
-                <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
-              )}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={verifying || !password}
+                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2 lg:cursor-pointer"
+              >
+                {verifying ? (
+                  <CircleNotch size={20} className="animate-spin" />
+                ) : (
+                  <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
+                )}
+              </button>
+            </form>
+          )}
 
-          {/* Resend Email + Subtle Sign Out */}
+          {/* Mode Toggle + Resend Email + Subtle Sign Out */}
           <div className="mt-5 flex flex-col items-center gap-3">
+            {mode === 'otp' && (
+              <button
+                type="button"
+                disabled={sending || cooldown > 0}
+                onClick={sendEmailCode}
+                className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 transition-opacity py-1 lg:cursor-pointer"
+              >
+                {sending
+                  ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
+                  : cooldown > 0
+                  ? t(`Resend email (${cooldown}s)`, `إعادة إرسال الرمز (${cooldown}ث)`, `Renvoyer (${cooldown}s)`)
+                  : t('Resend email', 'إعادة إرسال الرمز', 'Renvoyer l\'e-mail')}
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={sending || cooldown > 0}
-              onClick={sendEmailCode}
-              className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 transition-opacity py-1 lg:cursor-pointer"
+              onClick={() => switchMode(mode === 'otp' ? 'password' : 'otp')}
+              className="text-[13px] font-semibold tm-brand-text hover:opacity-80 transition-opacity py-1 lg:cursor-pointer"
             >
-              {sending
-                ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
-                : cooldown > 0
-                ? t(`Resend email (${cooldown}s)`, `إعادة إرسال الرمز (${cooldown}ث)`, `Renvoyer (${cooldown}s)`)
-                : t('Resend email', 'إعادة إرسال الرمز', 'Renvoyer l\'e-mail')}
+              {mode === 'otp'
+                ? t('Verify with Password', 'تأكيد بكلمة المرور', 'Vérifier par mot de passe')
+                : t('Use Email Code Instead', 'التأكيد برمز البريد بدلا من ذلك', 'Utiliser le code par e-mail')}
             </button>
 
             <button

@@ -49,8 +49,7 @@ import {
   Check as PhCheck,
   Checks as PhChecks,
   PaperPlaneRight as PhPaperPlaneRight,
-  Plus as PhPlus,
-  Sparkle as PhSparkle
+  Plus as PhPlus
 } from '@phosphor-icons/react';
 import { categories, subjects, tutors, getSubjectsByCategory, getLevelsBySubject, type Category, type Subject, type Level, type Tutor } from '../lib/db';
 import { getSubjectIcon, getSubject3DIcon, getLevelIcon, getLevel3DIcon } from '../lib/subjectIcons';
@@ -1591,11 +1590,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         type="button"
         onClick={() => nav('packages')}
         aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-        className="h-9 px-3 rounded-full bg-amber-500/12 dark:bg-amber-400/15 border border-amber-500/25 hover:bg-amber-500/18 active:scale-95 transition-all duration-150 inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        className="h-9 px-3 rounded-full tm-soft-pill inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
-        <PhSparkle size={15} weight="fill" className="text-amber-500 shrink-0" />
-        <span className="text-[13px] font-extrabold tm-ink tabular-nums leading-none">{creditBalance}</span>
-        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-none">
+        <PhWallet size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+        <span className="tm-ink text-xs font-extrabold tabular-nums leading-none">{creditBalance}</span>
+        <span className="tm-ink-muted text-[11px] font-bold leading-none">
           {t('cr', 'رصيد', 'cr')}
         </span>
       </button>
@@ -2848,11 +2847,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               type="button"
               onClick={() => nav('packages')}
               aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-              className="h-9 px-2.5 sm:px-3 rounded-full bg-amber-500/12 dark:bg-amber-400/15 border border-amber-500/25 hover:bg-amber-500/18 active:scale-95 transition-all duration-150 inline-flex items-center gap-1.5 select-none cursor-pointer"
+              className="h-9 px-3 rounded-full tm-soft-pill flex items-center gap-1.5 select-none cursor-pointer"
             >
-              <PhSparkle size={15} weight="fill" className="text-amber-500 shrink-0" />
-              <span className="text-[13px] font-extrabold tm-ink tabular-nums leading-none">{creditBalance}</span>
-              <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 leading-none">
+              <PhWallet size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+              <span className="tm-ink text-xs font-extrabold tabular-nums leading-none">{creditBalance}</span>
+              <span className="tm-ink-muted text-[11px] font-bold leading-none">
                 {t('cr', 'رصيد', 'cr')}
               </span>
             </button>
@@ -4434,39 +4433,107 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     </div>
   );
 
-  if (screen === 'success') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col items-center justify-center p-6 overflow-x-hidden">
-      <div className="w-full max-w-sm text-center lg:max-w-md lg:bg-[var(--tm-surface)] lg:border lg:border-[var(--tm-border)] lg:rounded-[28px] lg:p-8 lg:shadow-sm">
-        <div className="w-20 h-20 bg-emerald-500/15 rounded-full flex items-center justify-center mx-auto mb-5">
-          <PhCheckCircle size={44} weight="regular" className="text-emerald-500" />
-        </div>
-        <h2 className="text-2xl font-extrabold tm-ink mb-2">{t('Booking Confirmed!', 'تم تأكيد الحجز!', 'Réservation confirmée !')}</h2>
-        <p className="text-sm tm-ink-muted mb-1">
-          {t('Your sessions with', 'تم تأكيد حصصك مع', 'Vos cours avec')} <strong className="tm-ink">{selectedTutor?.name}</strong>
-        </p>
-        <p className="tm-ink-muted text-xs tabular-nums">{lastBooking.length} {t('sessions booked', 'حصة محجوزة', 'cours réservés')}</p>
-        <div className="mt-6 tm-surface border tm-border rounded-[20px] p-4 text-start space-y-2 max-h-56 overflow-y-auto">
-          {lastBooking.map(s => (
-            <div key={s.id} className="flex justify-between text-xs tabular-nums">
-              <span className="tm-ink-muted">{s.date}</span>
-              <span className="font-bold tm-ink">{fmtClock(language, s.startTime)} – {fmtClock(language, s.endTime)}</span>
+  if (screen === 'success') {
+    const firstSlot = lastBooking[0];
+    const slotCount = lastBooking.length;
+    return (
+      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col items-center justify-center px-6 py-10 text-center overflow-x-hidden">
+        <h2 className="text-[22px] font-extrabold tm-ink tracking-tight">
+          {t('Booking Confirmed', 'تم تأكيد الحجز', 'Réservation confirmée')}
+        </h2>
+
+        <div className="relative my-8 flex items-center justify-center w-56 h-40">
+          <svg
+            viewBox="0 0 224 160"
+            fill="none"
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            {/* Minimal geometric confetti: blue, soft sky, and slate */}
+            <circle cx="38" cy="44" r="3.5" fill="#93C5FD" />
+            <circle cx="186" cy="40" r="3" fill="#2563EB" opacity="0.75" />
+            <circle cx="28" cy="108" r="2.5" fill="#CBD5E1" />
+            <circle cx="194" cy="112" r="3.5" fill="#93C5FD" opacity="0.85" />
+            <circle cx="64" cy="134" r="2.5" fill="#2563EB" opacity="0.6" />
+            <circle cx="162" cy="132" r="2.5" fill="#CBD5E1" />
+            <polygon points="56,22 62,31 50,31" fill="#2563EB" opacity="0.7" />
+            <polygon points="172,72 178,79 168,81" fill="#CBD5E1" />
+            <polygon points="44,82 50,87 42,91" fill="#93C5FD" />
+            <path
+              d="M32 62C38 56 44 64 50 58"
+              stroke="#2563EB"
+              strokeWidth="2"
+              strokeLinecap="round"
+              opacity="0.65"
+            />
+            <path
+              d="M170 24C175 30 183 26 188 32"
+              stroke="#93C5FD"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M168 118C174 114 179 120 185 116"
+              stroke="#CBD5E1"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          <div className="relative p-3 rounded-full bg-[#2563EB]/10">
+            <div className="w-20 h-20 rounded-full bg-[#2563EB] flex items-center justify-center shadow-[0_12px_28px_rgba(37,99,235,0.28)]">
+              <PhCheck size={36} weight="bold" className="text-white" />
             </div>
-          ))}
-          <div className="flex justify-between text-sm border-t tm-border pt-2.5 mt-2">
-            <span className="tm-ink-muted font-semibold">{t('Total Paid', 'إجمالي المدفوع', 'Total payé')}</span>
-            <span className="font-extrabold tm-brand-text tabular-nums">{formatCurrency(lastBooking.length * (selectedTutor?.hourlyRate || 0) * 1.05)}</span>
           </div>
         </div>
+
+        <p className="tm-ink-muted text-sm leading-relaxed max-w-[280px]">
+          {firstSlot ? (
+            slotCount === 1 ? (
+              <>
+                {t('Your session with', 'حصتك مع', 'Votre cours avec')}{' '}
+                <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>{' '}
+                {t('is scheduled for', 'محجوزة يوم', 'est prévu le')}{' '}
+                <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
+                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
+              </>
+            ) : (
+              <>
+                <span className="tabular-nums tm-ink font-semibold">{slotCount}</span>{' '}
+                {t('sessions booked with', 'حصص محجوزة مع', 'cours réservés avec')}{' '}
+                <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>
+                {', '}
+                {t('starting', 'ابتداء من', 'dès le')}{' '}
+                <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
+                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
+              </>
+            )
+          ) : (
+            <>
+              {t('Your booking with', 'تم تأكيد حجزك مع', 'Votre réservation avec')}{' '}
+              <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>
+            </>
+          )}
+        </p>
+
         <button
           type="button"
           onClick={() => { nav('home'); setActiveNav('home'); }}
-          className="mt-6 w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm active:scale-[0.98] transition-transform"
+          className="mt-8 w-full max-w-[300px] h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm active:scale-[0.98] transition-transform"
         >
           {t('Back to Home', 'العودة للرئيسية', 'Retour à l\'accueil')}
         </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab('schedule')}
+          className="mt-3 text-sm font-semibold tm-ink-muted hover:tm-ink px-4 py-2 rounded-full transition-colors"
+        >
+          {t('View Schedule', 'عرض المواعيد', 'Voir le planning')}
+        </button>
       </div>
-    </div>
-  );
+    );
+  }
 
   if (screen === 'messages') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
