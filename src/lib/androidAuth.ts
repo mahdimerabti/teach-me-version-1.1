@@ -201,7 +201,7 @@ export async function performAndroidGoogleSignIn(role: 'student' | 'tutor' | 'ad
       try {
         const listener = await Browser.addListener('browserFinished', () => {
           authLog('In-app OAuth Chrome Custom Tab closed');
-          listener.remove().catch(() => {});
+          Promise.resolve(listener?.remove?.()).catch(() => {});
           if (activeBrowserFinishedListener === listener) {
             activeBrowserFinishedListener = null;
           }
@@ -214,7 +214,7 @@ export async function performAndroidGoogleSignIn(role: 'student' | 'tutor' | 'ad
       return { success: true };
     } catch (pluginErr) {
       if (activeBrowserFinishedListener) {
-        activeBrowserFinishedListener.remove().catch(() => {});
+        Promise.resolve(activeBrowserFinishedListener.remove?.()).catch(() => {});
         activeBrowserFinishedListener = null;
       }
       // Never use _system external browser — stay inside the current WebView

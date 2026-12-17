@@ -115,8 +115,10 @@ export default function App() {
       const isDarkSurface =
         appState === 'admin-verify' || document.body.classList.contains('theme-dark');
       const style = isDarkSurface ? 'DARK' : 'LIGHT';
-      plugins.SystemBars?.setStyle?.({ style }).catch?.(() => {});
-      plugins.StatusBar?.setStyle?.({ style }).catch?.(() => {});
+      try {
+        Promise.resolve(plugins.SystemBars?.setStyle?.({ style })).catch(() => {});
+        Promise.resolve(plugins.StatusBar?.setStyle?.({ style })).catch(() => {});
+      } catch (_) {}
     };
 
     syncSystemBars();
@@ -131,14 +133,18 @@ export default function App() {
     const CapacitorApp = (window as any).Capacitor?.Plugins?.App;
 
     if (CapacitorApp?.addListener) {
-      CapacitorApp.addListener('backButton', () => {
-        const handled = runBackNavigation();
-        if (!handled) {
-          CapacitorApp.exitApp?.();
-        }
-      }).then((listener: { remove: () => Promise<void> }) => {
-        backListener = listener;
-      }).catch(() => { });
+      try {
+        Promise.resolve(
+          CapacitorApp.addListener('backButton', () => {
+            const handled = runBackNavigation();
+            if (!handled) {
+              CapacitorApp.exitApp?.();
+            }
+          })
+        ).then((listener: { remove?: () => Promise<void> | void }) => {
+          backListener = listener as { remove: () => Promise<void> };
+        }).catch(() => {});
+      } catch (_) {}
     }
 
     const onPopState = () => {
@@ -148,7 +154,9 @@ export default function App() {
 
     return () => {
       window.removeEventListener('popstate', onPopState);
-      backListener?.remove?.().catch(() => { });
+      try {
+        Promise.resolve(backListener?.remove?.()).catch(() => {});
+      } catch (_) {}
     };
   }, []);
 
@@ -455,7 +463,9 @@ export default function App() {
       isMounted = false;
       clearTimeout(loadingTimeout);
       subscription.unsubscribe();
-      if (appUrlListener?.remove) appUrlListener.remove();
+      try {
+        Promise.resolve(appUrlListener?.remove?.()).catch(() => {});
+      } catch (_) {}
     };
   }, []);
 
