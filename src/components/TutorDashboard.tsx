@@ -30,11 +30,11 @@ import {
   SealCheck as PhSealCheck,
   X as PhX,
   Camera as PhCamera,
-  ArrowRight as PhArrowRight,
 } from '@phosphor-icons/react';
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
 import VideoUploader from './VideoUploader';
+import { PetalLoader, CountUpText } from './motion';
 
 const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import TutorVideoIntro from './TutorVideoIntro';
@@ -1052,7 +1052,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       <Suspense
         fallback={
           <div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas">
-            <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
+            <PetalLoader size={44} />
           </div>
         }
       >
@@ -1672,40 +1672,39 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         })()}
 
         {tab === 'profile' && (
-          <div className="px-5 pt-6 pb-8 space-y-5 text-start">
-            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-              {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
-            </h1>
+          <div className="pb-8 text-start">
+            {/* Full-Bleed Edge-to-Edge Cover Banner */}
+            <div className="relative h-44 sm:h-52 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+              {editBannerUrl && (
+                <img
+                  src={editBannerUrl}
+                  alt=""
+                  onError={() => setEditBannerUrl('')}
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/40 via-black/15 to-transparent"
+              />
+              <label className="absolute top-3 end-3 bg-black/40 backdrop-blur-md text-white border border-white/15 rounded-full px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform select-none shadow-sm">
+                <PhCamera size={14} weight="bold" />
+                <span>{bannerUploading ? t('Uploading', 'جاري الرفع', 'Envoi') : t('Cover', 'الغلاف', 'Couverture')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBannerUpload}
+                  className="hidden"
+                  disabled={bannerUploading}
+                />
+              </label>
+            </div>
 
-            {/* Clean Profile Card with Inset Banner */}
-            <section className="tm-soft-card rounded-[28px] p-3 pb-5 overflow-hidden">
-              {/* Inset Banner */}
-              <div className="relative h-[124px] sm:h-[136px] w-full rounded-[20px] overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
-                {editBannerUrl && (
-                  <img
-                    src={editBannerUrl}
-                    alt=""
-                    onError={() => setEditBannerUrl('')}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-                <label className="absolute top-2.5 end-2.5 bg-black/35 backdrop-blur-md text-white rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform select-none">
-                  <PhCamera size={13} weight="bold" />
-                  <span>{bannerUploading ? t('Uploading', 'جاري الرفع', 'Envoi') : t('Cover', 'الغلاف', 'Couverture')}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleBannerUpload}
-                    className="hidden"
-                    disabled={bannerUploading}
-                  />
-                </label>
-              </div>
-
+            {/* Profile Identity & Summary Strip */}
+            <div className="px-5">
               {/* Overlapping Circular Avatar */}
-              <div className="relative -mt-10 ms-3.5 w-[76px] h-[76px]">
-                <div className="w-full h-full rounded-full ring-4 ring-[var(--tm-surface)] overflow-hidden shadow-md bg-[#EFF6FF] flex items-center justify-center">
+              <div className="relative -mt-12 w-24 h-24 shrink-0">
+                <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF] flex items-center justify-center">
                   {editAvatarUrl ? (
                     <img
                       src={editAvatarUrl}
@@ -1714,16 +1713,16 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span className="text-[#2563EB] text-2xl font-extrabold select-none">
+                    <span className="text-[#2563EB] text-3xl font-extrabold select-none">
                       {displayName.charAt(0).toUpperCase()}
                     </span>
                   )}
                 </div>
                 <label
                   aria-label={t('Upload Profile Photo', 'رفع الصورة الشخصية', 'Changer la photo')}
-                  className="absolute -bottom-0.5 -end-0.5 w-7 h-7 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white ring-2 ring-[var(--tm-surface)] flex items-center justify-center shadow-sm cursor-pointer active:scale-95 transition-transform"
+                  className="absolute bottom-0 end-0 w-8 h-8 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white ring-2 ring-[var(--tm-canvas)] flex items-center justify-center shadow-sm cursor-pointer active:scale-95 transition-transform"
                 >
-                  <PhCamera size={13} weight="bold" />
+                  <PhCamera size={14} weight="bold" />
                   <input
                     type="file"
                     accept="image/*"
@@ -1734,25 +1733,25 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </label>
               </div>
 
-              {/* Name + Action Row */}
-              <div className="flex items-start justify-between gap-3 px-3.5 mt-3">
+              {/* Clean Single Header Row */}
+              <div className="flex items-start justify-between gap-3 mt-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <h2 className="text-[18px] font-extrabold tm-ink leading-tight truncate">
+                    <h1 className="text-[21px] font-extrabold tm-ink leading-tight truncate">
                       {language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}
-                    </h2>
+                    </h1>
                     {status === 'approved' && (
-                      <PhSealCheck size={18} weight="fill" className="text-[#2563EB] shrink-0" />
+                      <PhSealCheck size={19} weight="fill" className="text-[#2563EB] shrink-0" />
                     )}
                   </div>
-                  <p className="text-xs tm-ink-muted mt-1 truncate">
+                  <p className="text-xs font-medium tm-ink-muted mt-1 truncate">
                     {savedCategory || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsEditingProfileModal(true)}
-                  className="h-9 px-3.5 rounded-full bg-[#091747] dark:bg-white text-white dark:text-[#091747] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform select-none"
+                  className="h-9 px-4 rounded-full bg-[#091747] dark:bg-white text-white dark:text-[#091747] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform select-none"
                 >
                   <PhPencilSimple size={14} weight="bold" />
                   <span>{t('Edit', 'تعديل', 'Modifier')}</span>
@@ -1760,158 +1759,186 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               </div>
 
               {savedBio && (
-                <p className="text-xs tm-ink-muted leading-relaxed px-3.5 mt-3">{savedBio}</p>
+                <p dir="auto" className="text-[13.5px] tm-ink-muted leading-relaxed mt-3">
+                  {savedBio}
+                </p>
               )}
 
-              {/* Subtle Divider */}
-              <div className="border-t tm-border mx-3.5 my-4" />
-
-              {/* 3-Column Stats Row */}
-              <div className="grid grid-cols-3 gap-2 px-3.5 text-center">
-                <div>
+              {/* Clean 3-Column Summary Stats Strip */}
+              <div className="mt-5 py-3.5 border-y tm-border grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
+                <div className="px-2">
                   <PhStar size={16} weight="fill" className="text-[#F59E0B] mx-auto mb-1" />
                   <p className="tabular-nums text-[15px] font-extrabold tm-ink">
                     {dbReviewCount > 0 && dbRating != null ? dbRating.toFixed(1) : '—'}
                   </p>
-                  <p className="text-[11px] tm-ink-muted mt-1">{t('Rating', 'التقييم', 'Note')}</p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Rating', 'التقييم', 'Note')}</p>
                 </div>
-                <div>
+                <div className="px-2">
                   <PhUsers size={16} weight="regular" className="tm-brand-text mx-auto mb-1" />
-                  <p className="tabular-nums text-[15px] font-extrabold tm-ink">{totalStudents}</p>
-                  <p className="text-[11px] tm-ink-muted mt-1">{t('Students', 'الطلاب', 'Élèves')}</p>
+                  <p className="tabular-nums text-[15px] font-extrabold tm-ink">
+                    <CountUpText value={totalStudents} />
+                  </p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Students', 'الطلاب', 'Élèves')}</p>
                 </div>
-                <div>
+                <div className="px-2">
                   <PhWallet size={16} weight="regular" className="tm-brand-text mx-auto mb-1" />
                   <p className="tabular-nums text-[15px] font-extrabold tm-ink truncate">
-                    {editHourlyRate > 0 ? `${editHourlyRate.toLocaleString()} ${CURRENCY_CODE}` : '—'}
+                    {editHourlyRate > 0 ? (
+                      <>
+                        <CountUpText value={editHourlyRate} />{' '}
+                        <span className="text-xs font-bold">{CURRENCY_CODE}</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </p>
-                  <p className="text-[11px] tm-ink-muted mt-1">{t('Rate', 'السعر', 'Tarif')}</p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Rate', 'السعر', 'Tarif')}</p>
                 </div>
               </div>
+            </div>
 
-              {/* Full-Width Pill Primary CTA */}
-              <div className="mx-3.5 mt-5">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingProfileModal(true)}
-                  className="w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm px-2 flex items-center justify-between active:scale-[0.98] transition-transform select-none"
-                >
-                  <span className="w-8 h-8 rounded-full bg-white text-[#2563EB] flex items-center justify-center shrink-0">
-                    <PhArrowRight size={16} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
-                  </span>
-                  <span className="truncate px-2">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</span>
-                  <span className="w-8 shrink-0" aria-hidden="true" />
-                </button>
-              </div>
-            </section>
-
-            {/* Intro Video Section */}
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="font-extrabold tm-ink text-[16px] inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                  {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setIsVideoModalOpen(true)}
-                  className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
-                >
-                  {tutorVideoUrl ? t('Manage', 'إدارة', 'Gérer') : t('Add Video', 'إضافة فيديو', 'Ajouter')}
-                </button>
-              </div>
-              {tutorVideoUrl ? (
-                <div className="tm-surface rounded-[22px] border tm-border p-4">
-                  <TutorVideoIntro
-                    videoUrl={tutorVideoUrl}
-                    tutorName={displayName}
-                    language={language}
-                    hideHeading
-                  />
+            {/* Cohesive Lower Profile Sections */}
+            <div className="px-5 mt-6 space-y-6">
+              {/* Intro Video Section */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-extrabold tm-ink text-[16px] inline-flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                    {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setIsVideoModalOpen(true)}
+                    className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                  >
+                    {tutorVideoUrl ? t('Manage', 'إدارة', 'Gérer') : t('Add Video', 'إضافة فيديو', 'Ajouter')}
+                  </button>
                 </div>
-              ) : (
-                <div className="tm-surface rounded-[22px] border tm-border p-5 flex items-center justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
-                    <p className="text-xs tm-ink-muted mt-1">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصيرا (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
+                {tutorVideoUrl ? (
+                  <div className="tm-surface rounded-[20px] border tm-border p-3.5">
+                    <TutorVideoIntro
+                      videoUrl={tutorVideoUrl}
+                      tutorName={displayName}
+                      language={language}
+                      hideHeading
+                    />
                   </div>
-                  <PhVideoCamera size={22} weight="regular" className="tm-brand-text shrink-0" />
-                </div>
-              )}
-            </section>
-
-            {/* My Stats — Clean Grouped Hairline List */}
-            <section>
-              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                {t('My Stats', 'إحصاءاتي', 'Mes stats')}
-              </h3>
-              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
-                {[
-                  { label: t('Total Students', 'إجمالي الطلاب', 'Total des élèves'), value: String(totalStudents), Icon: PhUsers },
-                  { label: t('Sessions Completed', 'الحصص المكتملة', 'Sessions terminées'), value: String(completedSessions), Icon: PhBookOpenText },
-                  { label: t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis'), Icon: PhStar, isAmber: true },
-                  { label: t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}`, Icon: PhWallet },
-                ].map(({ label, value, Icon, isAmber }) => (
-                  <div key={label} className="flex items-center justify-between gap-3 px-4 py-3.5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Icon size={19} weight="regular" className={isAmber ? 'text-[#F59E0B] shrink-0' : 'tm-brand-text shrink-0'} />
-                      <span className="text-sm tm-ink-muted font-medium truncate">{label}</span>
+                ) : (
+                  <div className="tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
+                      <p className="text-xs tm-ink-muted mt-1">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصيرا (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
                     </div>
-                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">{value}</span>
+                    <PhVideoCamera size={22} weight="regular" className="tm-brand-text shrink-0" />
                   </div>
-                ))}
-              </div>
-            </section>
+                )}
+              </section>
 
-            {/* Settings — Language & Dark Mode */}
-            <section>
-              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                {t('Settings', 'الإعدادات', 'Paramètres')}
-              </h3>
-              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
+              {/* My Stats — Clean Grouped Hairline List */}
+              <section>
+                <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  {t('My Stats', 'إحصاءاتي', 'Mes stats')}
+                </h3>
+                <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhUsers size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Total Students', 'إجمالي الطلاب', 'Total des élèves')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      <CountUpText value={totalStudents} />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhBookOpenText size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Sessions Completed', 'الحصص المكتملة', 'Sessions terminées')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      <CountUpText value={completedSessions} />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhStar size={19} weight="regular" className="text-[#F59E0B] shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      {dbReviewCount > 0 && dbRating != null
+                        ? `${dbRating.toFixed(1)} (${dbReviewCount})`
+                        : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhWallet size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      <CountUpText value={totalEarnings} suffix={` ${CURRENCY_CODE}`} />
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Settings — Language & Dark Mode */}
+              <section>
+                <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  {t('Settings', 'الإعدادات', 'Paramètres')}
+                </h3>
+                <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
+                    className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  >
+                    <PhTranslate size={20} weight="regular" className="tm-brand-text shrink-0" />
+                    <span className="flex-1 text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
+                    <span className="text-xs font-medium tm-ink-muted shrink-0">
+                      {language === 'en' ? 'English' : language === 'ar' ? 'العربية' : 'Français'}
+                    </span>
+                    <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
+                    className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  >
+                    {themeMode === 'light'
+                      ? <PhMoonStars size={20} weight="regular" className="tm-brand-text shrink-0" />
+                      : <PhSunDim size={20} weight="regular" className="text-amber-400 shrink-0" />}
+                    <span className="flex-1 text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
+                    <span className="text-xs font-medium tm-ink-muted shrink-0">
+                      {themeMode === 'light' ? t('Light', 'نهاري', 'Clair') : t('Dark', 'ليلي', 'Sombre')}
+                    </span>
+                    <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </section>
+
+              {/* Sign Out */}
+              <section className="pt-1 pb-2">
                 <button
                   type="button"
-                  onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
-                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  onClick={onLogout}
+                  className="w-full h-12 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
                 >
-                  <PhTranslate size={20} weight="regular" className="tm-brand-text shrink-0" />
-                  <span className="flex-1 text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
-                  <span className="text-xs font-medium tm-ink-muted shrink-0">
-                    {language === 'en' ? 'English' : language === 'ar' ? 'العربية' : 'Français'}
-                  </span>
-                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  <PhSignOut size={18} weight="regular" />
+                  <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
-                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
-                >
-                  {themeMode === 'light'
-                    ? <PhMoonStars size={20} weight="regular" className="tm-brand-text shrink-0" />
-                    : <PhSunDim size={20} weight="regular" className="text-amber-400 shrink-0" />}
-                  <span className="flex-1 text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
-                  <span className="text-xs font-medium tm-ink-muted shrink-0">
-                    {themeMode === 'light' ? t('Light', 'نهاري', 'Clair') : t('Dark', 'ليلي', 'Sombre')}
-                  </span>
-                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            </section>
-
-            {/* Sign Out */}
-            <section className="pt-1 pb-2">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="w-full h-12 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
-              >
-                <PhSignOut size={18} weight="regular" />
-                <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
-              </button>
-              <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
-            </section>
+                <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
+              </section>
+            </div>
           </div>
         )}
         {tab === 'messages' && (
@@ -2156,12 +2183,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {/* Profile Edit Modal */}
       {isEditingProfileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingProfileModal(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsEditingProfileModal(false)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}
-            className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start"
+            className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start tm-dialog-pop"
           >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</h3>
@@ -2169,14 +2196,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 type="button"
                 onClick={() => setIsEditingProfileModal(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {profileSuccessMsg && (
-              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2 animate-slide-down">
                 <PhCheckCircle size={16} weight="fill" />
                 <span>{profileSuccessMsg}</span>
               </div>
@@ -2251,7 +2278,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       setNewSubjectInput('');
                     }}
                     aria-label={t('Add', 'إضافة', 'Ajouter')}
-                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 tm-pressable"
                   >
                     <PhPlus size={18} weight="bold" />
                   </button>
@@ -2264,7 +2291,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                         type="button"
                         onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))}
                         aria-label={t(`Remove ${s}`, `حذف ${s}`, `Supprimer ${s}`)}
-                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500"
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500 tm-pressable"
                       >
                         <PhX size={12} weight="bold" />
                       </button>
@@ -2300,7 +2327,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       setNewLanguageInput('');
                     }}
                     aria-label={t('Add', 'إضافة', 'Ajouter')}
-                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 tm-pressable"
                   >
                     <PhPlus size={18} weight="bold" />
                   </button>
@@ -2313,7 +2340,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                         type="button"
                         onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))}
                         aria-label={t(`Remove ${l}`, `حذف ${l}`, `Supprimer ${l}`)}
-                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500"
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500 tm-pressable"
                       >
                         <PhX size={12} weight="bold" />
                       </button>
@@ -2372,12 +2399,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {/* Schedule Edit Modal */}
       {isEditingScheduleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingScheduleModal(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsEditingScheduleModal(false)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}
-            className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start"
+            className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start tm-dialog-pop"
           >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}</h3>
@@ -2385,14 +2412,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 type="button"
                 onClick={() => setIsEditingScheduleModal(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {scheduleSuccessMsg && (
-              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2 animate-slide-down">
                 <PhCheckCircle size={16} weight="fill" />
                 <span>{scheduleSuccessMsg}</span>
               </div>
@@ -2472,7 +2499,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       type="button"
                       onClick={() => handleRemoveSlot(i)}
                       aria-label={t('Remove', 'حذف', 'Supprimer')}
-                      className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                      className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center tm-pressable"
                     >
                       <PhX size={16} weight="bold" />
                     </button>
@@ -2508,12 +2535,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {/* Tutor Intro Video Modal (Strict <= 60s, Direct Supabase Storage Upload) */}
       {isVideoModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsVideoModalOpen(false)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
-            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start"
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start tm-sheet-rise sm:tm-dialog-pop"
           >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <div>
@@ -2528,7 +2555,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 type="button"
                 onClick={() => setIsVideoModalOpen(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center shrink-0 tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>

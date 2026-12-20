@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { VideoCamera } from '@phosphor-icons/react';
+import { CircleNotch, VideoCamera } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { joinLiveSessionRemote } from '../lib/api';
 import { parseTimeToMinutes, type BookedSession } from '../lib/bookingsStore';
@@ -139,14 +139,23 @@ export default function JoinSessionButton({
         type="button"
         onClick={handleJoin}
         disabled={joining}
-        className={`w-full h-10 px-4 rounded-full text-xs font-bold transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 select-none ${buttonClasses}`}
+        aria-busy={joining}
+        className={`w-full h-10 px-4 rounded-full text-xs font-bold tm-pressable flex items-center justify-center gap-2 disabled:opacity-70 select-none ${buttonClasses}`}
       >
-        {isLive && (
-          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+        {joining ? (
+          <CircleNotch size={16} weight="bold" className="animate-spin shrink-0" />
+        ) : (
+          <>
+            {isLive && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            )}
+            <VideoCamera size={16} weight={isLive ? 'fill' : 'regular'} className="shrink-0" />
+          </>
         )}
-        <VideoCamera size={16} weight={isLive ? 'fill' : 'regular'} className="shrink-0" />
         <span className="truncate">
-          {isLive
+          {joining
+            ? t('Joining...', 'جاري الانضمام...', 'Connexion...')
+            : isLive
             ? t('Join Live Lesson', 'انضم للحصة المباشرة الآن', 'Rejoindre en direct')
             : isFuture
             ? t('Enter Classroom Early', 'الدخول المبكر للحصة', 'Entrer en avance')
@@ -156,7 +165,7 @@ export default function JoinSessionButton({
       {statusMessage && (
         <p
           role="alert"
-          className={`text-[11px] font-semibold text-center px-2 leading-snug ${
+          className={`text-[11px] font-semibold text-center px-2 leading-snug animate-slide-down ${
             variant === 'on-brand' ? 'text-amber-100' : 'text-red-600 dark:text-red-400'
           }`}
         >

@@ -46,8 +46,12 @@ function pickBestRecorderMimeType(): string {
 }
 
 function formatClock(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
@@ -157,13 +161,43 @@ export function startSessionRecorder(
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
   const width = isMobile ? 960 : 1280;
   const height = isMobile ? 540 : 720;
-  const fps = isMobile ? 10 : 15;
-  const videoBitsPerSecond = isMobile ? 600_000 : 1_000_000;
+  const fps = isMobile ? 12 : 15;
+  const videoBitsPerSecond = isMobile ? 450_000 : 850_000;
+  const audioBitsPerSecond = isMobile ? 64_000 : 96_000;
   const compCanvas = document.createElement('canvas');
   compCanvas.width = width;
   compCanvas.height = height;
   const ctx = compCanvas.getContext('2d');
   if (!ctx) return null;
+
+  // Keep mobile/desktop screen awake during full-lesson recordings (60-120 min)
+  let wakeLockSentinel: { release: () => Promise<void> } | null = null;
+  const releaseWakeLock = () => {
+    const s = wakeLockSentinel;
+    wakeLockSentinel = null;
+    if (s) s.release().catch(() => {});
+  };
+  const requestWakeLock = async () => {
+    try {
+      const nav = navigator as unknown as {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock) {
+        wakeLockSentinel = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // Wake Lock not supported or blocked
+    }
+  };
+  void requestWakeLock();
+  const handleVisibility = () => {
+    if (!stopped && document.visibilityState === 'visible') {
+      void requestWakeLock();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibility);
+  }
 
   // Audio mixer (combines local mic + all remote participants' audio dynamically)
   let audioCtx: AudioContext | null = null;
@@ -308,10 +342,12 @@ export function startSessionRecorder(
       ctx.fillText(`Recording Audio • ${formatClock(elapsedSec)}`, width / 2, height / 2 + 24);
     }
 
-    // Subtle REC badge + clock in top-left
+    // Subtle REC badge + clock in top-left (expands cleanly for HH:MM:SS)
+    const clockText = `Teach Me  ${formatClock(elapsedSec)}`;
+    const badgeW = elapsedSec >= 3600 ? 174 : 152;
     ctx.save();
     ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-    ctx.fillRect(16, 14, 152, 32);
+    ctx.fillRect(16, 14, badgeW, 32);
     ctx.fillStyle = '#EF4444';
     ctx.beginPath();
     ctx.arc(32, 30, 5, 0, Math.PI * 2);
@@ -320,7 +356,7 @@ export function startSessionRecorder(
     ctx.font = '700 13px Inter, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`Teach Me  ${formatClock(elapsedSec)}`, 44, 30);
+    ctx.fillText(clockText, 44, 30);
     ctx.restore();
   };
 
@@ -346,12 +382,16 @@ export function startSessionRecorder(
     recorder = new MediaRecorder(
       combinedStream,
       mimeType
-        ? { mimeType, videoBitsPerSecond, audioBitsPerSecond: 96_000 }
-        : { videoBitsPerSecond, audioBitsPerSecond: 96_000 }
+        ? { mimeType, videoBitsPerSecond, audioBitsPerSecond }
+        : { videoBitsPerSecond, audioBitsPerSecond }
     );
   } catch {
     window.clearInterval(frameInterval);
     window.clearInterval(tickInterval);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    releaseWakeLock();
     canvasStream.getTracks().forEach((t) => t.stop());
     audioCtx?.close().catch(() => {});
     options.onError?.('Unable to initialize session recorder.');
@@ -364,6 +404,8 @@ export function startSessionRecorder(
     }
   };
 
+  // 5-second timeslice reduces chunk count 5x for reliable 60-120 min full-lesson recordings
+  const TIMESLICE_MS = 5000;
   if (audioCtx && audioCtx.state === 'suspended') {
     void (async () => {
       if (audioCtx && audioCtx.state === 'suspended') {
@@ -371,13 +413,13 @@ export function startSessionRecorder(
       }
       if (stopped || recorder.state !== 'inactive') return;
       try {
-        recorder.start(1000);
+        recorder.start(TIMESLICE_MS);
       } catch {
         // ignore if stopped or recorder failed to start after resume
       }
     })();
   } else {
-    recorder.start(1000);
+    recorder.start(TIMESLICE_MS);
   }
 
   const stop = (): Promise<SessionRecordingOutput | null> => {
@@ -385,6 +427,10 @@ export function startSessionRecorder(
     stopped = true;
     window.clearInterval(frameInterval);
     window.clearInterval(tickInterval);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    releaseWakeLock();
 
     return new Promise((resolve) => {
       const cleanup = () => {

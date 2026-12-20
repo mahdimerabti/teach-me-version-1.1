@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { makeT } from '../../i18n';
 import { CalendarClock, X } from 'lucide-react';
+import { CountUpText, SelectChip } from '../motion';
 import type { ScheduleSlot } from '../../lib/db';
 import { PAID_PLANS_ENABLED } from '../../lib/config';
 import {
@@ -122,7 +123,7 @@ export default function MultiSlotCalendar({
           </p>
         </div>
 
-        <div className="space-y-4 max-h-[350px] overflow-y-auto pr-1">
+        <div className="space-y-4 max-h-[350px] overflow-y-auto pe-1">
           {days
             .filter(d => d.slots.length > 0)
             .map(d => (
@@ -137,20 +138,21 @@ export default function MultiSlotCalendar({
                     const past = d.isToday && slot.start <= nowMinutes;
                     const isSelected = selected.some(s => s.key === key);
                     return (
-                      <button
+                      <SelectChip
                         key={key}
+                        selected={isSelected}
                         onClick={() => toggle(d.iso, d.label, slot)}
                         disabled={taken || past}
-                        className={`py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                        className={`py-2.5 rounded-xl text-xs font-semibold ${
                           isSelected
-                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-200'
+                            ? 'bg-blue-600 text-white shadow-[0_6px_16px_rgba(37,99,235,0.24)]'
                             : taken || past
                             ? 'bg-gray-50 text-gray-300 line-through cursor-not-allowed dark:bg-slate-800 dark:text-gray-600'
                             : 'bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-800 dark:text-gray-300'
                         }`}
                       >
                         {formatMinutes(slot.start)}
-                      </button>
+                      </SelectChip>
                     );
                   })}
                 </div>
@@ -180,7 +182,9 @@ export default function MultiSlotCalendar({
             <h3 className="font-semibold text-gray-800 flex items-center gap-2">
               <CalendarClock className="w-4 h-4 text-blue-600" /> {t('Selected Sessions', 'الحصص المختارة')}
             </h3>
-            <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">{selected.length}</span>
+            <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">
+              <CountUpText value={selected.length} />
+            </span>
           </div>
           <div className="space-y-2">
             {[...selected]

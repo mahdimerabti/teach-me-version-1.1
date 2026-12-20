@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react';
 import AuthScreen from './components/AuthScreen';
 import type { TutorProfile } from './components/TutorRegisterScreen';
-import { Loader2 } from 'lucide-react';
+import { PetalLoader } from './components/motion';
 import { supabase, authLog } from './lib/supabase';
 import { handleOAuthDeepLink, ALLOWED_REDIRECT_ORIGINS } from './lib/androidAuth';
 import { runBackNavigation } from './lib/backNavigation';
@@ -30,7 +30,7 @@ function RouteFallback({ language }: { language: 'en' | 'ar' | 'fr' }) {
         >
           {language === 'ar' ? 'علمني' : 'Teach Me'}
         </span>
-        <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
+        <PetalLoader size={48} />
       </div>
     </div>
   );
@@ -49,6 +49,10 @@ type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [appState, setAppState] = useState<AppState>('auth');
+  const activeUserIdRef = useRef<string | null>(null);
+  const appStateRef = useRef<AppState>('auth');
+  activeUserIdRef.current = user?.id ?? null;
+  appStateRef.current = appState;
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
   const consumedOAuthCodesRef = useRef<Set<string>>(new Set());
@@ -389,6 +393,15 @@ export default function App() {
           event === 'USER_UPDATED')
       ) {
         cleanOAuthParamsFromUrl();
+        const sameActiveUser = activeUserIdRef.current === session.user.id;
+        const inActiveWorkspace =
+          appStateRef.current === 'tutor-dashboard' ||
+          appStateRef.current === 'student-app' ||
+          appStateRef.current === 'admin-dashboard';
+        // Never re-route or kick an already-authenticated user on token refresh or tab-refocus SIGNED_IN
+        if (sameActiveUser && (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || inActiveWorkspace)) {
+          return;
+        }
         scheduleSessionUser(session.user);
       }
     });
@@ -494,7 +507,7 @@ export default function App() {
     let tutorRow: any = null;
 
     try {
-      const [{ data: profData, error: profErr }, { data: tutData }, { data: isAdminRpc }] = await Promise.all([
+      const [{ data: profData, error: profErr }, { data: tutData, error: tutErr }, { data: isAdminRpc }] = await Promise.all([
         fastFetch(
           supabase
             .from('profiles')
@@ -508,13 +521,16 @@ export default function App() {
             .select('*')
             .eq('user_id', authUser.id)
             .maybeSingle()
-        ).catch(() => ({ data: null } as any)),
+        ).catch((err) => ({ data: null, error: err } as any)),
         fastFetch(
           supabase.rpc('is_admin')
         ).catch(() => ({ data: false } as any))
       ]);
       if (profErr) {
         authLog(`Profile query notice: ${profErr?.message || profErr}`);
+      }
+      if (tutErr) {
+        authLog(`Tutor query notice: ${tutErr?.message || tutErr}`);
       }
       profile = profData;
       tutorRow = tutData;
@@ -556,8 +572,8 @@ export default function App() {
         }
       }
 
-      // Ensure a pending tutors row exists for brand-new Google tutors immediately
-      if (resolvedRole === 'tutor' && !tutorRow?.id) {
+      // Ensure a pending tutors row exists for brand-new Google tutors immediately — NEVER overwrite if SELECT errored
+      if (resolvedRole === 'tutor' && !tutErr && !tutorRow?.id) {
         try {
           const { data: createdTutor } = await fastFetch(
             supabase
@@ -572,7 +588,7 @@ export default function App() {
                   status: 'pending',
                   is_verified: false
                 },
-                { onConflict: 'user_id' }
+                { onConflict: 'user_id', ignoreDuplicates: true }
               )
               .select('*')
               .maybeSingle(),
@@ -605,9 +621,15 @@ export default function App() {
       } else if (resolvedRole === 'student') {
         setAppState('student-app');
       } else {
+        const wasAlreadyRegistered =
+          localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true' ||
+          appStateRef.current === 'tutor-dashboard';
         if (isTutorProfileComplete(tutorRow)) {
           localStorage.setItem(`tm_tutor_reg_${authUser.id}`, 'true');
           setTutorProfile(mapDbTutorToProfile(tutorRow));
+          setAppState('tutor-dashboard');
+        } else if ((tutErr || !tutorRow) && wasAlreadyRegistered) {
+          // Transient fetch error for an already-registered tutor — never kick back to registration step 1
           setAppState('tutor-dashboard');
         } else {
           if (tutorRow) setTutorProfile(mapDbTutorToProfile(tutorRow));
@@ -685,6 +707,8 @@ export default function App() {
 
     if (u.role === 'student') {
       setAppState('student-app');
+    } else if (localStorage.getItem(`tm_tutor_reg_${u.id}`) === 'true') {
+      setAppState('tutor-dashboard');
     } else {
       setAppState('tutor-register');
     }
@@ -819,7 +843,7 @@ export default function App() {
           <span className={`text-4xl font-black tracking-tight bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent mb-4 ${language === 'ar' ? 'font-cairo py-1' : ''}`}>
             {language === 'ar' ? 'علمني' : 'Teach Me'}
           </span>
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <PetalLoader size={48} />
         </div>
       </div>
     );
@@ -911,7 +935,9 @@ export default function App() {
 
   return (
     <>
-      {screen}
+      <div key={appState} className="animate-fade-in">
+        {screen}
+      </div>
       {isSetPasswordOpen ? (
         <Suspense fallback={null}>
           <SetPasswordModal

@@ -1793,15 +1793,27 @@ export default function LiveMeetingRoom({
         return list;
       },
       getWhiteboardCanvas: () => {
-        const el = document.querySelector<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]');
-        if (!el || el.offsetParent === null) return null;
-        return el;
+        const canvases = Array.from(
+          document.querySelectorAll<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]')
+        );
+        for (const el of canvases) {
+          if (!el.isConnected || el.width <= 0 || el.height <= 0) continue;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return el;
+        }
+        return null;
       },
       getStageVideos: () => {
         const videos = Array.from(
           document.querySelectorAll<HTMLVideoElement>('video[data-tm-record-video="true"]')
         );
-        return videos.filter((v) => v.offsetParent !== null && v.readyState >= 2);
+        return videos.filter((v) => {
+          if (!v.isConnected || v.readyState < 2 || v.videoWidth <= 0) return false;
+          const rect = v.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
       },
       onTick: (sec) => setRecordingSeconds(sec),
       onError: (errMsg) => showRecordingToast(errMsg)
@@ -2007,7 +2019,7 @@ export default function LiveMeetingRoom({
 
       {/* Cinema Fullscreen Mode Overlay — keeps normal stage, remote audio & whiteboard mounted underneath */}
       {showCinemaFullscreen && pinnedParticipant && (
-        <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh]">
+        <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh] animate-fade-in">
           <VideoStreamTile
             stream={
               pinnedParticipant.userId === localUserId
@@ -2026,7 +2038,7 @@ export default function LiveMeetingRoom({
             <button
               type="button"
               onClick={exitStageFullscreen}
-              className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-all"
+              className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150"
               title={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
               aria-label={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
             >
@@ -2038,15 +2050,20 @@ export default function LiveMeetingRoom({
       )}
 
       {/* Top Header Bar — Official Logo, Single-Row Mobile Header, Option B Tokens */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 flex flex-nowrap items-center justify-between gap-2 sm:gap-3 z-30">
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-30">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <img
+            src={isDarkTheme ? '/brand/teach-me-symbol-white.svg' : '/brand/teach-me-symbol.svg'}
+            alt="Teach Me"
+            className="h-6 w-6 sm:hidden block shrink-0"
+          />
           <img
             src={isDarkTheme ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
             alt="Teach Me"
-            className="h-5 sm:h-7 w-auto block shrink-0"
+            className="hidden sm:inline h-7 w-auto shrink-0"
           />
-          <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[10.5px] sm:text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2 sm:px-2.5 py-1 rounded-full shrink-0">
-            <span className={`w-2 h-2 rounded-full ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
+          <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2 sm:px-2.5 py-1 rounded-full shrink-0">
+            <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
             {formatDuration(elapsedSeconds)}
           </span>
           <button
@@ -2078,7 +2095,7 @@ export default function LiveMeetingRoom({
               setActiveTab('video');
               if (isTutor) controllerRef.current?.broadcastActiveMode('video');
             }}
-            className={`h-7 sm:h-8 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap ${
+            className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold leading-none flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap shrink-0 ${
               activeTab === 'video'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
@@ -2093,7 +2110,7 @@ export default function LiveMeetingRoom({
               setActiveTab('zoom-tool');
               if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
             }}
-            className={`h-7 sm:h-8 px-2.5 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap ${
+            className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold leading-none flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap shrink-0 ${
               activeTab === 'zoom-tool'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
@@ -2118,7 +2135,7 @@ export default function LiveMeetingRoom({
 
       {/* Autoplay-Blocked Audio Unblock Banner */}
       {audioBlocked && (
-        <div className="bg-[#2563EB] text-white px-4 py-2 flex items-center justify-center z-[65] shadow-md">
+        <div className="bg-[#2563EB] text-white px-4 py-2 flex items-center justify-center z-[65] shadow-md animate-slide-down">
           <button
             type="button"
             onClick={handleUnblockAudio}
@@ -2138,7 +2155,7 @@ export default function LiveMeetingRoom({
 
       {/* Optional Media Permission Notice Banner */}
       {mediaNotice && (
-        <div className="bg-amber-500/12 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-amber-700 dark:text-amber-300 text-xs font-medium z-20">
+        <div className="bg-amber-500/12 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-amber-700 dark:text-amber-300 text-xs font-medium z-20 animate-slide-down">
           <span>{mediaNotice}</span>
           <button
             type="button"
@@ -2310,7 +2327,7 @@ export default function LiveMeetingRoom({
                             type="button"
                             disabled={togglingDrawUserId === st.userId}
                             onClick={() => handleToggleStudentDraw(st.userId, canStudentWrite)}
-                            className={`h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-all shrink-0 active:scale-95 disabled:opacity-50 ${
+                            className={`h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 disabled:opacity-50 ${
                               canStudentWrite
                                 ? 'bg-[#2563EB] text-white shadow-xs'
                                 : 'tm-surface-subtle tm-ink border tm-border'
@@ -2409,13 +2426,13 @@ export default function LiveMeetingRoom({
               aria-hidden="true"
               className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px] z-20 sm:hidden animate-fade-in"
             />
-            <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-slide-up sm:animate-fade-in">
+            <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-drawer-in">
             <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
                   type="button"
                   onClick={() => setSidePanel('participants')}
-                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,background-color,border-color,color] duration-150 ${
                     sidePanel === 'participants'
                       ? 'bg-[#2563EB] text-white shadow-xs'
                       : 'tm-ink-muted'
@@ -2429,7 +2446,7 @@ export default function LiveMeetingRoom({
                 <button
                   type="button"
                   onClick={() => setSidePanel('chat')}
-                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,background-color,border-color,color] duration-150 ${
                     sidePanel === 'chat'
                       ? 'bg-[#2563EB] text-white shadow-xs'
                       : 'tm-ink-muted'
@@ -2461,7 +2478,7 @@ export default function LiveMeetingRoom({
                       <button
                         type="button"
                         onClick={handleToggleLockAllMics}
-                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           allMicsLocked
                             ? 'bg-rose-600 text-white border-rose-600'
                             : 'tm-surface tm-ink tm-border'
@@ -2478,7 +2495,7 @@ export default function LiveMeetingRoom({
                       <button
                         type="button"
                         onClick={handleToggleLockAllCameras}
-                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           allCamerasLocked
                             ? 'bg-rose-600 text-white border-rose-600'
                             : 'tm-surface tm-ink tm-border'
@@ -2567,7 +2584,7 @@ export default function LiveMeetingRoom({
                                     });
                                   }
                                 }}
-                                className="p-1.5 bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg"
+                                className="p-1.5 bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg tm-pressable"
                                 title={isTutor ? t('Lower Hand', 'إنزال اليد') : ''}
                               >
                                 <Hand className="w-3.5 h-3.5" />
@@ -2592,7 +2609,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserMicLock(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userMicLocked
                                   ? 'bg-rose-600 text-white border-rose-600'
                                   : 'tm-surface tm-ink tm-border'
@@ -2605,7 +2622,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserCameraLock(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userCamLocked
                                   ? 'bg-rose-600 text-white border-rose-600'
                                   : 'tm-surface tm-ink tm-border'
@@ -2619,7 +2636,7 @@ export default function LiveMeetingRoom({
                               type="button"
                               disabled={togglingDrawUserId === p.userId}
                               onClick={() => handleToggleStudentDraw(p.userId, studentCanDraw)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 disabled:opacity-50 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 disabled:opacity-50 ${
                                 studentCanDraw
                                   ? 'bg-[#2563EB] text-white border-[#2563EB]'
                                   : 'tm-surface tm-ink tm-border'
@@ -2632,7 +2649,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserScreenShare(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userCanShareScreen
                                   ? 'bg-[#2563EB] text-white border-[#2563EB]'
                                   : 'tm-surface tm-ink tm-border'
@@ -2713,7 +2730,7 @@ export default function LiveMeetingRoom({
                     aria-label={t('Send', 'إرسال', 'Envoyer')}
                     className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Send className={`w-4 h-4 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                    <Send className={`w-4 h-4 ${language === 'ar' ? '-scale-x-100' : ''}`} />
                   </button>
                 </form>
               </div>
@@ -2727,7 +2744,7 @@ export default function LiveMeetingRoom({
       <footer className="relative shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border z-30 select-none">
         {/* Reactions Popover rendered outside scrollable inner row so overflow-x-auto never clips it */}
         {showReactionsMenu && (
-          <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 tm-glass-bar backdrop-blur-md border tm-border rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 z-50 animate-scale-in">
+          <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 tm-glass-bar backdrop-blur-md border tm-border rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 z-50 animate-scale-in origin-bottom">
             {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
               <button
                 key={id}
@@ -3050,14 +3067,14 @@ export default function LiveMeetingRoom({
                 <button
                   type="button"
                   onClick={() => void handleLeaveLocally()}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-all active:scale-[0.98]"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
                 >
                   {t('Leave & rejoin later', 'مغادرة والعودة لاحقاً', 'Quitter et revenir plus tard')}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleEndRoomForAll()}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
                 >
                   {t('End class for everyone', 'إنهاء الحصة للجميع', 'Terminer le cours pour tous')}
                 </button>
@@ -3074,14 +3091,14 @@ export default function LiveMeetingRoom({
                 <button
                   type="button"
                   onClick={() => setShowLeaveConfirm(false)}
-                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-all active:scale-[0.98]"
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
                 >
                   {t('Stay', 'البقاء', 'Rester')}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleLeaveLocally()}
-                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-all active:scale-[0.98]"
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
                 >
                   {t('Leave classroom', 'مغادرة القاعة', 'Quitter la salle')}
                 </button>

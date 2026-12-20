@@ -4,12 +4,12 @@ import {
   LockSimple,
   Eye,
   EyeSlash,
-  CircleNotch,
   WarningCircle,
   SignOut,
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
+import { MorphButton, Shake } from './motion';
 
 interface AdminOtpGateProps {
   user: { id: string; name: string; email: string };
@@ -47,6 +47,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     return rem > 0 ? rem : 0;
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [sentOnce, setSentOnce] = useState(() => Boolean(sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`)));
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
@@ -115,6 +116,12 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
       void sendEmailCode();
     }
   }, [user.id]);
+
+  useEffect(() => {
+    if (errorMsg) {
+      setErrorShakeKey((k) => k + 1);
+    }
+  }, [errorMsg]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -305,7 +312,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         </div>
 
         {/* Flush Mobile App Bottom Sheet — Option B Tokens + Borderless Phosphor Regular Icon */}
-        <div className="w-full tm-surface rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+        <div className="w-full tm-surface tm-sheet-rise rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
           {/* Top Centered Sheet Handle */}
           <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7" />
 
@@ -383,46 +390,50 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
           )}
 
           {errorMsg && (
-            <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
-              <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{errorMsg}</span>
-            </div>
+            <Shake triggerKey={errorShakeKey}>
+              <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
+                <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
+                <span className="leading-relaxed">{errorMsg}</span>
+              </div>
+            </Shake>
           )}
 
           {mode === 'otp' ? (
             /* 8-Digit OTP Input + Primary Pill CTA */
             <form onSubmit={handleVerify} className="space-y-5">
-              <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5">
-                {digits.map((digit, idx) => (
-                  <input
-                    key={idx}
-                    ref={(el) => {
-                      inputRefs.current[idx] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
-                    value={digit}
-                    onChange={(e) => handleDigitChange(idx, e.target.value)}
-                    onPaste={handlePaste}
-                    onKeyDown={(e) => handleKeyDown(idx, e)}
-                    aria-label={`Digit ${idx + 1}`}
-                    className="h-11 sm:h-12 w-full min-w-0 rounded-xl tm-surface-subtle border tm-border text-center text-[15px] sm:text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all tabular-nums px-0"
-                  />
-                ))}
-              </div>
+              <Shake triggerKey={errorShakeKey}>
+                <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5">
+                  {digits.map((digit, idx) => (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                      value={digit}
+                      onChange={(e) => handleDigitChange(idx, e.target.value)}
+                      onPaste={handlePaste}
+                      onKeyDown={(e) => handleKeyDown(idx, e)}
+                      aria-label={`Digit ${idx + 1}`}
+                      className={`h-11 sm:h-12 w-full min-w-0 rounded-xl tm-surface-subtle border tm-border text-center text-[15px] sm:text-[17px] font-extrabold tm-ink focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-[border-color,background-color] duration-200 tabular-nums px-0 ${
+                        digit ? 'tm-otp-cell-filled' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+              </Shake>
 
-              <button
+              <MorphButton
                 type="submit"
-                disabled={verifying || code.length !== OTP_LENGTH}
-                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
+                state={verifying ? 'loading' : 'idle'}
+                disabled={code.length !== OTP_LENGTH}
+                heightClass="h-13"
+                className="text-[15px]"
               >
-                {verifying ? (
-                  <CircleNotch size={20} className="animate-spin" />
-                ) : (
-                  <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
-                )}
-              </button>
+                <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
+              </MorphButton>
             </form>
           ) : (
             /* Password Verification Form */
@@ -435,7 +446,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t('Admin password', 'كلمة مرور المشرف', 'Mot de passe admin')}
                   aria-label={t('Admin password', 'كلمة مرور المشرف', 'Mot de passe admin')}
-                  className="h-12 w-full rounded-xl tm-surface-subtle border tm-border text-[15px] font-semibold tm-ink placeholder:tm-ink-muted focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-all ps-4 pe-11"
+                  className="h-12 w-full rounded-xl tm-surface-subtle border tm-border text-[15px] font-semibold tm-ink placeholder:tm-ink-muted focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 focus:outline-none transition-[border-color,background-color] duration-200 ps-4 pe-11"
                 />
                 <button
                   type="button"
@@ -445,23 +456,21 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                       ? t('Hide password', 'إخفاء كلمة المرور', 'Masquer le mot de passe')
                       : t('Show password', 'إظهار كلمة المرور', 'Afficher le mot de passe')
                   }
-                  className="absolute inset-y-0 end-0 px-3.5 flex items-center tm-ink-muted hover:tm-ink transition-colors"
+                  className="absolute inset-y-0 end-0 px-3.5 flex items-center tm-ink-muted hover:tm-ink tm-pressable"
                 >
                   {showPassword ? <EyeSlash size={18} weight="regular" /> : <Eye size={18} weight="regular" />}
                 </button>
               </div>
 
-              <button
+              <MorphButton
                 type="submit"
-                disabled={verifying || !password}
-                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-[15px] shadow-[0_10px_24px_rgba(37,99,235,0.28)] active:scale-[0.98] transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
+                state={verifying ? 'loading' : 'idle'}
+                disabled={!password}
+                heightClass="h-13"
+                className="text-[15px]"
               >
-                {verifying ? (
-                  <CircleNotch size={20} className="animate-spin" />
-                ) : (
-                  <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
-                )}
-              </button>
+                <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
+              </MorphButton>
             </form>
           )}
 
@@ -472,7 +481,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                 type="button"
                 disabled={sending || cooldown > 0}
                 onClick={sendEmailCode}
-                className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 transition-opacity py-1"
+                className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 tm-pressable py-1"
               >
                 {sending
                   ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
@@ -485,7 +494,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             <button
               type="button"
               onClick={() => switchMode(mode === 'otp' ? 'password' : 'otp')}
-              className="text-[13px] font-semibold tm-brand-text hover:opacity-80 transition-opacity py-1"
+              className="text-[13px] font-semibold tm-brand-text hover:opacity-80 tm-pressable py-1"
             >
               {mode === 'otp'
                 ? t('Verify with Password', 'تأكيد بكلمة المرور', 'Vérifier par mot de passe')
@@ -495,7 +504,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 transition-colors py-1"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 tm-pressable py-1"
             >
               <SignOut size={14} weight="regular" />
               <span>{t('Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>
