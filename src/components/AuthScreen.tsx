@@ -613,6 +613,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       setShowOtpVerify(false);
       onAuth(newUser);
     } catch (err: any) {
+      setSuccessInfo('');
       const lowerMsg = (err?.message || '').toLowerCase();
       if (lowerMsg.includes('expired') || lowerMsg.includes('invalid') || lowerMsg.includes('token')) {
         setError(
@@ -1057,6 +1058,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 successInfo={successInfo}
                 onVerify={handleVerifyOtp}
                 onResend={handleResendVerification}
+                onClearError={() => setError('')}
                 onChangeEmail={() => {
                   setShowOtpVerify(false);
                   setError('');

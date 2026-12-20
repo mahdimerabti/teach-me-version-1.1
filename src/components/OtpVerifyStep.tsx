@@ -13,6 +13,7 @@ interface OtpVerifyStepProps {
   onVerify: (code: string) => void;
   onResend: () => void;
   onChangeEmail: () => void;
+  onClearError?: () => void;
 }
 
 const CODE_LEN = 6;
@@ -28,14 +29,15 @@ export default function OtpVerifyStep({
   successInfo,
   onVerify,
   onResend,
-  onChangeEmail
+  onChangeEmail,
+  onClearError
 }: OtpVerifyStepProps) {
   const t = makeT(language);
   const [digits, setDigits] = useState<string[]>(() => Array(CODE_LEN).fill(''));
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SEC);
-  const [shakeKey, setShakeKey] = useState(0);
+  const [isShaking, setIsShaking] = useState(false);
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
-  const lastSubmittedRef = useRef<string>('');
+  const prevErrorRef = useRef<string>('');
 
   const code = digits.join('');
 
@@ -54,69 +56,74 @@ export default function OtpVerifyStep({
     return () => window.clearTimeout(timer);
   }, [cooldown]);
 
-  // Shake & allow retry when an error comes back
+  // Shake ONCE when a new error arrives (never unmounts inputs, never re-submits)
   useEffect(() => {
-    if (!error) return;
-    setShakeKey((k) => k + 1);
-    lastSubmittedRef.current = '';
+    if (error && error !== prevErrorRef.current) {
+      prevErrorRef.current = error;
+      setIsShaking(true);
+      const timer = window.setTimeout(() => {
+        setIsShaking(false);
+        inputsRef.current[CODE_LEN - 1]?.focus();
+      }, 300);
+      return () => window.clearTimeout(timer);
+    }
+    if (!error) {
+      prevErrorRef.current = '';
+    }
   }, [error]);
 
-  // Auto-submit the moment all 6 digits are filled
-  useEffect(() => {
-    if (code.length === CODE_LEN && !loading && lastSubmittedRef.current !== code) {
-      lastSubmittedRef.current = code;
-      onVerify(code);
+  const updateDigits = (next: string[], shouldAutoSubmit: boolean) => {
+    if (error && onClearError) {
+      onClearError();
     }
-  }, [code, loading, onVerify]);
-
-  const setDigitAt = (index: number, raw: string) => {
-    const cleaned = raw.replace(/\D/g, '');
-    if (!cleaned) {
-      setDigits((prev) => {
-        const next = [...prev];
-        next[index] = '';
-        return next;
-      });
-      return;
-    }
-
-    // Handle multi-digit paste or iOS/Android SMS/email autofill
-    if (cleaned.length > 1) {
-      const chars = cleaned.slice(0, CODE_LEN).split('');
-      setDigits((prev) => {
-        const next = [...prev];
-        for (let i = 0; i < CODE_LEN; i++) {
-          next[i] = chars[i] ?? '';
-        }
-        return next;
-      });
-      const targetIdx = Math.min(chars.length, CODE_LEN - 1);
-      inputsRef.current[targetIdx]?.focus();
-      return;
-    }
-
-    setDigits((prev) => {
-      const next = [...prev];
-      next[index] = cleaned;
-      return next;
-    });
-
-    if (index < CODE_LEN - 1) {
-      inputsRef.current[index + 1]?.focus();
+    setDigits(next);
+    const joined = next.join('');
+    if (shouldAutoSubmit && joined.length === CODE_LEN && !loading) {
+      onVerify(joined);
     }
   };
 
+  const setDigitAt = (index: number, raw: string) => {
+    if (loading) return;
+    const cleaned = raw.replace(/\D/g, '');
+    if (!cleaned) {
+      const next = [...digits];
+      next[index] = '';
+      updateDigits(next, false);
+      return;
+    }
+
+    // Handle multi-digit paste or OS one-time-code autofill
+    if (cleaned.length > 1) {
+      const chars = cleaned.slice(0, CODE_LEN).split('');
+      const next = Array.from({ length: CODE_LEN }, (_, i) => chars[i] ?? '');
+      const targetIdx = Math.min(chars.length, CODE_LEN - 1);
+      inputsRef.current[targetIdx]?.focus();
+      updateDigits(next, chars.length >= CODE_LEN);
+      return;
+    }
+
+    const next = [...digits];
+    next[index] = cleaned;
+    if (index < CODE_LEN - 1) {
+      inputsRef.current[index + 1]?.focus();
+    }
+    updateDigits(next, next.every(Boolean));
+  };
+
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (loading) return;
     if (e.key === 'Backspace') {
       if (digits[index]) {
-        setDigitAt(index, '');
+        e.preventDefault();
+        const next = [...digits];
+        next[index] = '';
+        updateDigits(next, false);
       } else if (index > 0) {
         e.preventDefault();
-        setDigits((prev) => {
-          const next = [...prev];
-          next[index - 1] = '';
-          return next;
-        });
+        const next = [...digits];
+        next[index - 1] = '';
+        updateDigits(next, false);
         inputsRef.current[index - 1]?.focus();
       }
     } else if (e.key === 'ArrowLeft' && index > 0) {
@@ -139,7 +146,7 @@ export default function OtpVerifyStep({
     if (cooldown > 0 || resending || loading) return;
     setCooldown(RESEND_COOLDOWN_SEC);
     setDigits(Array(CODE_LEN).fill(''));
-    lastSubmittedRef.current = '';
+    if (onClearError) onClearError();
     onResend();
     inputsRef.current[0]?.focus();
   };
@@ -147,7 +154,6 @@ export default function OtpVerifyStep({
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (code.length === CODE_LEN && !loading) {
-      lastSubmittedRef.current = code;
       onVerify(code);
     }
   };
@@ -165,8 +171,10 @@ export default function OtpVerifyStep({
               ? t('Tutor account verification', 'تأكيد حساب الأستاذ', 'Vérification du compte prof')
               : t('Student account verification', 'تأكيد حساب الطالب', 'Vérification du compte étudiant')}
           </p>
-          <p dir="ltr" className="text-sm font-bold text-[#0F172A] truncate text-start">
-            {email}
+          <p className="text-sm font-bold text-[#0F172A] truncate text-start">
+            <span dir="ltr" className="inline-block">
+              {email}
+            </span>
           </p>
         </div>
       </div>
@@ -177,9 +185,8 @@ export default function OtpVerifyStep({
           {t('Enter the 6-digit code', 'أدخل رمز التحقق المكوّن من 6 أرقام', 'Saisissez le code à 6 chiffres')}
         </label>
         <div
-          key={shakeKey}
           dir="ltr"
-          className={`grid grid-cols-6 gap-2 sm:gap-2.5 ${error ? 'tm-otp-shake' : ''}`}
+          className={`grid grid-cols-6 gap-2 sm:gap-2.5 ${isShaking ? 'tm-otp-shake' : ''}`}
         >
           {digits.map((digit, i) => {
             const filled = Boolean(digit);
