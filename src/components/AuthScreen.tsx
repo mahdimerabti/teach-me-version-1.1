@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { makeT } from '../i18n';
 import { CircleNotch, CheckCircle, Warning, Globe, CaretDown, Check } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { isAndroidNative, performAndroidGoogleSignIn, getSafeRedirectUrl, checkGoogleProviderEnabled } from '../lib/androidAuth';
 import { validatePasswordStrength } from '../lib/security';
 import { pushBackHistoryState, useBackHandler } from '../lib/backNavigation';
+import OtpVerifyStep from './OtpVerifyStep';
 
 type Role = 'student' | 'tutor' | 'admin';
 type AuthMode = 'welcome' | 'login' | 'register' | 'forgot';
@@ -27,7 +28,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [showResendVerification, setShowResendVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
   const [showOtpVerify, setShowOtpVerify] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langPickerRef = useRef<HTMLDivElement>(null);
@@ -252,7 +252,6 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           );
           setShowResendVerification(true);
           setShowOtpVerify(true);
-          setOtpCode('');
           setLoading(false);
           return;
         }
@@ -544,10 +543,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleVerifyOtp = useCallback(async (rawCode: string) => {
     const trimmedEmail = form.email.trim();
-    const token = otpCode.trim().replace(/\s+/g, '');
+    const token = rawCode.trim().replace(/\D/g, '');
     if (token.length < 6) {
       setError(
         t(
@@ -613,11 +611,10 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       const newUser = { name: defaultName, email: trimmedEmail, role: createdRole, id: user.id };
       localStorage.setItem('tm_user_session', JSON.stringify(newUser));
       setShowOtpVerify(false);
-      setOtpCode('');
       onAuth(newUser);
     } catch (err: any) {
       const lowerMsg = (err?.message || '').toLowerCase();
-      if (lowerMsg.includes('expired') || lowerMsg.includes('invalid')) {
+      if (lowerMsg.includes('expired') || lowerMsg.includes('invalid') || lowerMsg.includes('token')) {
         setError(
           t(
             'Invalid or expired code. Please check it or resend a new code.',
@@ -631,7 +628,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     } finally {
       setLoading(false);
     }
-  };
+  }, [form.email, form.name, role, onAuth, t]);
 
   const switchMode = (next: AuthMode, fromBack = false) => {
     if (!fromBack && next !== 'welcome' && next !== mode) {
@@ -642,10 +639,15 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     setSuccessInfo('');
     setShowResendVerification(false);
     setShowOtpVerify(false);
-    setOtpCode('');
   };
 
   useBackHandler(() => {
+    if (showOtpVerify) {
+      setShowOtpVerify(false);
+      setError('');
+      setSuccessInfo('');
+      return true;
+    }
     if (mode === 'forgot') {
       switchMode('login', true);
       return true;
@@ -655,7 +657,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       return true;
     }
     return false;
-  }, mode !== 'welcome');
+  }, mode !== 'welcome' || showOtpVerify);
 
   const AnimatedEyeIcon = (
     <svg
@@ -794,7 +796,15 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => switchMode(mode === 'forgot' ? 'login' : 'welcome', true)}
+              onClick={() => {
+                if (showOtpVerify) {
+                  setShowOtpVerify(false);
+                  setError('');
+                  setSuccessInfo('');
+                } else {
+                  switchMode(mode === 'forgot' ? 'login' : 'welcome', true);
+                }
+              }}
               aria-label={t('Back', 'رجوع', 'Retour')}
               className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-[transform,background-color] duration-150 select-none"
             >
@@ -858,85 +868,22 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           )}
 
           {showOtpVerify ? (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div>
-                <label htmlFor="auth-otp" className="block text-[15px] font-semibold text-slate-600 mb-2 px-1">
-                  {t('6-digit verification code', 'رمز التحقق (6 أرقام)', 'Code de vérification (6 chiffres)')}
-                </label>
-                <input
-                  id="auth-otp"
-                  name="otp"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  dir="ltr"
-                  maxLength={6}
-                  placeholder="000000"
-                  value={otpCode}
-                  onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full h-[56px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-400 text-2xl font-extrabold tracking-[0.45em] text-center focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
-                />
-                <p className="text-xs text-slate-500 mt-2 px-1 text-start">
-                  {t(
-                    `Sent to ${form.email.trim()}`,
-                    `أُرسل الرمز إلى ${form.email.trim()}`,
-                    `Envoyé à ${form.email.trim()}`
-                  )}
-                </p>
-              </div>
-
-              {successInfo && (
-                <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-sm font-semibold leading-relaxed">
-                  <div className="flex items-start gap-2.5">
-                    <CheckCircle size={18} weight="fill" className="text-emerald-600 shrink-0 mt-0.5" />
-                    <p className="flex-1 text-start">{successInfo}</p>
-                  </div>
-                </div>
-              )}
-
-              {error && (
-                <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-2xl text-sm font-medium leading-relaxed">
-                  <div className="flex items-start gap-2.5">
-                    <Warning size={18} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
-                    <p className="flex-1 text-start">{error}</p>
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading || otpCode.length < 6}
-                className="w-full h-[52px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold inline-flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(37,99,235,0.28)] active:scale-[0.98] disabled:opacity-60 transition-[transform,background-color] duration-150 select-none"
-              >
-                {loading && <CircleNotch size={18} weight="bold" className="animate-spin" />}
-                <span>{t('Verify & Continue', 'تأكيد الحساب', 'Vérifier et continuer')}</span>
-              </button>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleResendVerification}
-                  disabled={resendingVerification}
-                  className="text-sm font-semibold text-[#2563EB] hover:underline disabled:opacity-60"
-                >
-                  {resendingVerification
-                    ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
-                    : t('Resend code', 'إعادة إرسال الرمز', 'Renvoyer le code')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowOtpVerify(false);
-                    setOtpCode('');
-                    setError('');
-                    setSuccessInfo('');
-                  }}
-                  className="text-sm font-semibold text-slate-500 hover:text-slate-700"
-                >
-                  {t('Change email', 'تغيير البريد', 'Changer d\'e-mail')}
-                </button>
-              </div>
-            </form>
+            <OtpVerifyStep
+              email={form.email.trim()}
+              role={role}
+              language={language}
+              loading={loading}
+              resending={resendingVerification}
+              error={error}
+              successInfo={successInfo}
+              onVerify={handleVerifyOtp}
+              onResend={handleResendVerification}
+              onChangeEmail={() => {
+                setShowOtpVerify(false);
+                setError('');
+                setSuccessInfo('');
+              }}
+            />
           ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (

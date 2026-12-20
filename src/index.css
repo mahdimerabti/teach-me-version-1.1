@@ -1081,6 +1081,45 @@ body.theme-dark .glass-nav-bar {
   animation: tmReactionFloat 1.5s var(--tm-ease-out) forwards;
 }
 
+/* OTP Verification — GPU-composited micro-interactions */
+@keyframes tmOtpEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tmOtpCellPop {
+  0% {
+    transform: scale(0.92);
+  }
+  60% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes tmOtpShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-6px, 0, 0); }
+  40% { transform: translate3d(6px, 0, 0); }
+  60% { transform: translate3d(-4px, 0, 0); }
+  80% { transform: translate3d(4px, 0, 0); }
+}
+.tm-otp-enter {
+  animation: tmOtpEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.tm-otp-cell-filled {
+  animation: tmOtpCellPop 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.tm-otp-shake {
+  animation: tmOtpShake 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
