@@ -458,6 +458,18 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           'البريد الإلكتروني غير مؤكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
           'Veuillez confirmer votre adresse e-mail.'
         );
+      } else if (err.message?.toLowerCase().includes('error sending confirmation email') || err.message?.toLowerCase().includes('error sending')) {
+        msg = t(
+          'We could not send the confirmation email right now. Please try again shortly or sign in with Google.',
+          'تعذر إرسال رسالة التأكيد حاليا. يرجى المحاولة بعد قليل أو استخدام تسجيل الدخول بجوجل.',
+          'Impossible d\'envoyer l\'e-mail de confirmation pour le moment. Réessayez plus tard ou continuez avec Google.'
+        );
+      } else if (err.message?.toLowerCase().includes('rate limit') || err.status === 429) {
+        msg = t(
+          'Too many attempts. Please wait a minute and try again.',
+          'محاولات كثيرة متتالية. يرجى الانتظار دقيقة والمحاولة مرة أخرى.',
+          'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
+        );
       } else if (err.message?.toLowerCase().includes('failed to fetch') || err.name === 'TypeError') {
         msg = t(
           'Unable to connect to the authentication server. Please check your internet connection and try again.',
