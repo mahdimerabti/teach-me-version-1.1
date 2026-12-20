@@ -3,7 +3,6 @@ import { makeT } from '../i18n';
 import {
   ZoomIn,
   ZoomOut,
-  Scan,
   Maximize2,
   Minimize2,
   Eraser,
@@ -183,9 +182,11 @@ const STICKY_DEFAULT_W = 220;
 const STICKY_DEFAULT_H = 170;
 
 const PILL_CHROME =
-  'bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-[0_10px_30px_rgba(9,23,71,0.08)] rounded-2xl';
+  'bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] rounded-xl';
+const TOOL_ACTIVE = 'bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#2563EB]/25';
+const TOOL_IDLE = 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900';
 const BTN_PRESS =
-  'transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.96]';
+  'transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.95]';
 
 function genId(prefix: string): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -3580,7 +3581,7 @@ export default function ZoomViewerWidget({
       <div
         ref={stageRef}
         onWheel={handleWheel}
-        className="flex-1 relative overflow-hidden bg-white w-full h-full"
+        className="flex-1 relative overflow-hidden bg-white w-full h-full @container"
       >
         <canvas
           ref={canvasRef}
@@ -3622,7 +3623,7 @@ export default function ZoomViewerWidget({
           >
             {/* Object Floating Mini Action Pill */}
             <div
-              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap max-w-[calc(100vw-24px)] overflow-x-auto`}
             >
               {selectedObjectLocked ? (
                 <button
@@ -4391,20 +4392,42 @@ export default function ZoomViewerWidget({
         )}
 
         {/* Top-Left Compact Status Pill + Student "Follow Teacher" Pill */}
-        <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(50%-12px)] pointer-events-none">
+        <div
+          className={`absolute left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[44%] md:max-w-[200px] pointer-events-none ${
+            isEmbedded ? 'top-2.5' : 'top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
+        >
           {canDraw ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-emerald-700 border border-emerald-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="hidden sm:inline">
+            <span
+              role="status"
+              title={
+                isTutor
+                  ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
+                  : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')
+              }
+              aria-label={
+                isTutor
+                  ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
+                  : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')
+              }
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-semibold text-emerald-700 ${PILL_CHROME}`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="hidden @[1040px]:inline whitespace-nowrap">
                 {isTutor
                   ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
                   : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')}
               </span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-slate-600 border border-slate-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
-              <Eye className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">
+            <span
+              role="status"
+              title={t('View only', 'للعرض فقط', 'Lecture seule')}
+              aria-label={t('View only', 'للعرض فقط', 'Lecture seule')}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-semibold text-slate-600 ${PILL_CHROME}`}
+            >
+              <Eye className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="hidden @[1040px]:inline whitespace-nowrap">
                 {t('View only', 'للعرض فقط', 'Lecture seule')}
               </span>
             </span>
@@ -4414,99 +4437,44 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={handleSnapFollowTeacher}
-              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-1.5 min-h-[36px] rounded-full shadow-[0_8px_22px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-2.5 h-9 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
               title={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
               aria-label={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
             >
-              <Navigation className="w-3.5 h-3.5" />
-              <span>{t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}</span>
+              <Navigation className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">
+                {t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
+              </span>
             </button>
           )}
 
           {uploadingImage && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 py-1.5 rounded-full shadow-sm">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 h-8 rounded-xl shadow-sm">
               <Loader2 className="w-3 h-3 animate-spin" />
               {t('Uploading...', 'جاري الرفع...', 'Envoi...')}
             </span>
           )}
 
           {importingPdfProgress && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 py-1.5 rounded-full shadow-sm tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 h-8 rounded-xl shadow-sm tabular-nums">
               <Loader2 className="w-3 h-3 animate-spin" />
               {t(`PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`)}
             </span>
           )}
         </div>
 
-        {/* Bottom-Left Non-Overlapping Multi-Page / Slides Switcher Pill */}
+        {/* Top-Right Compact Excalidraw Action Island (Paper, Bring Everyone, Export, Broadcast, Fullscreen, Close) */}
         <div
-          className={`absolute bottom-[76px] left-2.5 z-20 inline-flex items-center gap-0.5 px-1 py-0.5 ${PILL_CHROME}`}
-        >
-          <button
-            type="button"
-            onClick={() => goToPage(currentPage - 1, true)}
-            disabled={currentPage <= 0}
-            className={`w-7 h-7 rounded-xl text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
-            aria-label={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[11px] font-bold tabular-nums text-slate-700 px-1.5 whitespace-nowrap">
-            {currentPage + 1} / {totalPages}
-          </span>
-          <button
-            type="button"
-            onClick={() => goToPage(currentPage + 1, true)}
-            disabled={currentPage >= totalPages - 1}
-            className={`w-7 h-7 rounded-xl text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Next Page', 'الصفحة التالية', 'Page suivante')}
-            aria-label={t('Next Page', 'الصفحة التالية', 'Page suivante')}
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-          {canDraw && (
-            <>
-              <div className="w-px h-4 bg-slate-200 mx-0.5" />
-              <button
-                type="button"
-                onClick={() => goToPage(totalPages, true)}
-                className={`w-7 h-7 rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
-                title={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
-                aria-label={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
-        </div>
-
-        {/* Brief Miro Sync Confirmation Pill */}
-        {viewportSyncNotice && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none">
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{viewportSyncNotice}</span>
-          </div>
-        )}
-        {exportNotice && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-emerald-600 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none whitespace-nowrap">
-            <Check className="w-3.5 h-3.5" />
-            <span>{exportNotice}</span>
-          </div>
-        )}
-
-        {/* Top-Right Floating Pill: Study Paper, Bring Everyone, Export, Zoom, Fit, Broadcast, Fullscreen */}
-        <div
-          className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 max-w-[calc(100%-72px)] overflow-x-auto ${PILL_CHROME}`}
+          className={`absolute right-2.5 z-20 flex items-center gap-0.5 p-1 max-w-[52%] md:max-w-[230px] overflow-x-auto ${PILL_CHROME} ${
+            isEmbedded ? 'top-2.5' : 'top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
         >
           {/* Study Paper Grid Switcher */}
           <button
             type="button"
             onClick={() => setOpenPopover((p) => (p === 'bg' ? 'none' : 'bg'))}
-            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-              openPopover === 'bg'
-                ? 'bg-[#2563EB] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'bg' ? TOOL_ACTIVE : TOOL_IDLE
             }`}
             title={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
             aria-label={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
@@ -4514,12 +4482,12 @@ export default function ZoomViewerWidget({
             <Grid3x3 className="w-4 h-4" />
           </button>
 
-          {/* Miro "Bring Everyone to Me" (Tutor only) */}
+          {/* Bring Everyone to Me (Tutor only) */}
           {isTutor && (
             <button
               type="button"
               onClick={handleBringEveryoneToMe}
-              className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
+              className={`w-8 h-8 min-w-[32px] rounded-lg text-[#2563EB] hover:bg-[#EFF6FF] flex items-center justify-center ${BTN_PRESS}`}
               title={t('Bring everyone to me', 'مزامنة عرض الجميع معي', 'Amener tout le monde ici')}
               aria-label={t(
                 'Bring everyone to me',
@@ -4535,10 +4503,8 @@ export default function ZoomViewerWidget({
           <button
             type="button"
             onClick={() => setOpenPopover((p) => (p === 'export' ? 'none' : 'export'))}
-            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-              openPopover === 'export'
-                ? 'bg-[#2563EB] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'export' ? TOOL_ACTIVE : TOOL_IDLE
             }`}
             title={t('Export Board (PNG / PDF)', 'تصدير السبورة (PNG / PDF)', 'Exporter (PNG / PDF)')}
             aria-label={t(
@@ -4550,60 +4516,14 @@ export default function ZoomViewerWidget({
             <Download className="w-4 h-4" />
           </button>
 
-          <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
-
-          <button
-            type="button"
-            onClick={() => {
-              const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(
-                cameraRef.current.zoom * 0.8,
-                r ? r.left + r.width / 2 : 200,
-                r ? r.top + r.height / 2 : 200
-              );
-            }}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Zoom Out', 'تصغير', 'Dézoomer')}
-            aria-label={t('Zoom Out', 'تصغير', 'Dézoomer')}
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="hidden sm:inline text-[11px] font-bold font-mono text-slate-700 px-1 min-w-[38px] text-center">
-            {Math.round(camera.zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(
-                cameraRef.current.zoom * 1.25,
-                r ? r.left + r.width / 2 : 200,
-                r ? r.top + r.height / 2 : 200
-              );
-            }}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Zoom In', 'تكبير', 'Zoomer')}
-            aria-label={t('Zoom In', 'تكبير', 'Zoomer')}
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleFitToContent}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
-            aria-label={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
-          >
-            <Scan className="w-4 h-4" />
-          </button>
           {isTutor && onToggleStreamCanvas && (
             <button
               type="button"
               onClick={onToggleStreamCanvas}
-              className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+              className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
                 isStreamingCanvas
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  : TOOL_IDLE
               }`}
               title={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
               aria-label={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
@@ -4611,20 +4531,24 @@ export default function ZoomViewerWidget({
               <Radio className="w-4 h-4" />
             </button>
           )}
+
+          <div className="w-px h-4 bg-slate-200/90 mx-0.5 flex-shrink-0" />
+
           <button
             type="button"
             onClick={toggleFullscreen}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
             title={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
             aria-label={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+
           {onClose && !isEmbedded && (
             <button
               type="button"
               onClick={onClose}
-              className={`w-9 h-9 min-w-[36px] rounded-xl bg-slate-900 text-white flex items-center justify-center ml-0.5 ${BTN_PRESS}`}
+              className={`w-8 h-8 min-w-[32px] rounded-lg bg-slate-900 text-white flex items-center justify-center ms-0.5 ${BTN_PRESS}`}
               title={t('Close', 'إغلاق', 'Fermer')}
               aria-label={t('Close', 'إغلاق', 'Fermer')}
             >
@@ -4636,7 +4560,9 @@ export default function ZoomViewerWidget({
         {/* Top-Right Popover: Study Paper Grid */}
         {openPopover === 'bg' && (
           <div
-            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+            className={`absolute right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1 ${
+              isEmbedded ? 'top-[52px]' : 'top-[calc(3.25rem+env(safe-area-inset-top))]'
+            }`}
           >
             <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
               {t('Study Paper', 'خلفية الورقة', 'Fond de page')}
@@ -4648,10 +4574,8 @@ export default function ZoomViewerWidget({
                   key={opt.id}
                   type="button"
                   onClick={() => handleChangeBackground(opt.id)}
-                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between ${BTN_PRESS} ${
-                    active
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-100'
+                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between ${BTN_PRESS} ${
+                    active ? TOOL_ACTIVE : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span>{opt.label}</span>
@@ -4665,7 +4589,9 @@ export default function ZoomViewerWidget({
         {/* Top-Right Popover: Export PNG / PDF */}
         {openPopover === 'export' && (
           <div
-            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+            className={`absolute right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1 ${
+              isEmbedded ? 'top-[52px]' : 'top-[calc(3.25rem+env(safe-area-inset-top))]'
+            }`}
           >
             <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
               {t('Export Notes', 'تصدير الملاحظات', 'Exporter')}
@@ -4673,7 +4599,7 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={() => handleExportBoard('png')}
-              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+              className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
             >
               <FileImage className="w-4 h-4 text-[#2563EB]" />
               <span>{t('Download PNG', 'تنزيل صورة PNG', 'Télécharger PNG')}</span>
@@ -4681,7 +4607,7 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={() => handleExportBoard('pdf')}
-              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+              className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
             >
               <Printer className="w-4 h-4 text-[#2563EB]" />
               <span>
@@ -4697,317 +4623,60 @@ export default function ZoomViewerWidget({
           </div>
         )}
 
-        {/* Upload Error Notice */}
-        {uploadError && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2 max-w-[calc(100%-24px)]">
-            <span>{uploadError}</span>
-            <button
-              type="button"
-              onClick={() => setUploadError(null)}
-              aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+        {/* Non-Overlapping Stacked Toast Notices */}
+        {(viewportSyncNotice || exportNotice || uploadError) && (
+          <div
+            className={`absolute left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[calc(100%-24px)] pointer-events-none ${
+              isEmbedded
+                ? 'top-[104px] @[860px]:top-[60px]'
+                : 'top-[calc(6.5rem+env(safe-area-inset-top))] @[860px]:top-[calc(3.75rem+env(safe-area-inset-top))]'
+            }`}
+          >
+            {viewportSyncNotice && (
+              <div className="bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl shadow-md flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{viewportSyncNotice}</span>
+              </div>
+            )}
+            {exportNotice && (
+              <div className="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl shadow-md flex items-center gap-1.5 whitespace-nowrap">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportNotice}</span>
+              </div>
+            )}
+            {uploadError && (
+              <div className="pointer-events-auto bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2">
+                <span>{uploadError}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadError(null)}
+                  aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Bottom Center Knowunity + Miro Floating Pill Toolbar */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] flex flex-col items-center gap-2">
-          {/* Mobile / Quick-Tap Select All Pill (when Select tool active & nothing selected) */}
-          {canDraw &&
-            tool === 'select' &&
-            openPopover === 'none' &&
-            !selectedObjectId &&
-            !selectedStrokeId &&
-            multiSelection.objectIds.length === 0 &&
-            multiSelection.strokeIds.length === 0 &&
-            !editingText && (
-              <button
-                type="button"
-                onClick={handleSelectAll}
-                className={`${PILL_CHROME} h-8 px-3 text-[11px] font-bold text-[#2563EB] hover:bg-blue-50 flex items-center gap-1.5 ${BTN_PRESS}`}
-                title={t('Select All (Ctrl+A)', 'تحديد الكل (Ctrl+A)', 'Tout sélectionner (Ctrl+A)')}
-                aria-label={t('Select All', 'تحديد الكل', 'Tout sélectionner')}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-                <span>{t('Select All', 'تحديد الكل', 'Tout sélectionner')}</span>
-              </button>
-            )}
-
-          {/* Collapsible Shapes Popover */}
-          {canDraw && openPopover === 'shape' && (
-            <div
-              className={`${PILL_CHROME} p-1.5 flex items-center gap-1 flex-wrap justify-center max-w-[calc(100vw-24px)]`}
-            >
-              {shapeOptions.map((opt) => {
-                const active = shapeKind === opt.kind;
-                return (
-                  <button
-                    key={opt.kind}
-                    type="button"
-                    onClick={() => {
-                      setShapeKind(opt.kind);
-                      setTool('shape');
-                      setOpenPopover('none');
-                    }}
-                    className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                      active
-                        ? 'bg-[#2563EB] text-white shadow-sm'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                    title={opt.label}
-                    aria-label={opt.label}
-                  >
-                    {opt.icon}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Collapsible Context-Aware Color Popover (Pen / Highlighter / Sticky) */}
-          {canDraw && openPopover === 'color' && (
-            <div
-              className={`${PILL_CHROME} p-2.5 flex items-center gap-2 flex-wrap justify-center max-w-[min(320px,calc(100vw-24px))]`}
-            >
-              {tool === 'highlight' ? (
-                HIGHLIGHTER_SWATCHES.map((swatch) => {
-                  const isSelected = highlighterColor === swatch.color;
-                  return (
-                    <button
-                      key={swatch.color}
-                      type="button"
-                      onClick={() => {
-                        setHighlighterColor(swatch.color);
-                        setOpenPopover('none');
-                      }}
-                      aria-label={swatch.label}
-                      title={swatch.label}
-                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
-                        isSelected
-                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                          : 'border border-slate-300/80'
-                      }`}
-                      style={{ backgroundColor: swatch.preview }}
-                    />
-                  );
-                })
-              ) : tool === 'sticky' ? (
-                STICKY_COLORS.map((hex) => {
-                  const isSelected = stickyColor.toUpperCase() === hex.toUpperCase();
-                  return (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => {
-                        setStickyColor(hex);
-                        setOpenPopover('none');
-                      }}
-                      aria-label={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
-                      title={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
-                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
-                        isSelected
-                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                          : 'border border-slate-300/90'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  );
-                })
-              ) : (
-                <>
-                  {PRESET_COLORS.map((c) => {
-                    const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
-                    return (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        onClick={() => {
-                          setPenColor(c.hex);
-                          setOpenPopover('none');
-                        }}
-                        aria-label={c.label}
-                        title={c.label}
-                        className={`w-8 h-8 rounded-full ${BTN_PRESS} ${
-                          isSelected
-                            ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                            : 'border border-slate-300'
-                        }`}
-                        style={{ backgroundColor: c.hex }}
-                      />
-                    );
-                  })}
-                  <input
-                    ref={customColorInputRef}
-                    type="color"
-                    value={penColor}
-                    onChange={(e) => setPenColor(e.target.value)}
-                    className="sr-only"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => customColorInputRef.current?.click()}
-                    className={`h-8 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 ${BTN_PRESS}`}
-                    aria-label={t('Custom color', 'لون مخصص', 'Couleur personnalisée')}
-                  >
-                    <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
-                    <span>{t('Custom', 'مخصص', 'Perso')}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Collapsible Size & Pen Style Popover (Pen / Highlighter / Eraser) */}
-          {canDraw && openPopover === 'size' && (
-            <div
-              className={`${PILL_CHROME} px-3 py-2.5 flex flex-col items-center gap-2.5 max-w-[min(356px,calc(100vw-24px))]`}
-            >
-              {tool !== 'erase' && tool !== 'highlight' && (
-                <div className="w-full flex flex-col items-center gap-2 pb-2 border-b border-slate-200/80">
-                  <div className="w-full flex items-center gap-1 justify-center flex-wrap">
-                    {penStyleOptions.map((opt) => {
-                      const active = penStyle === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setPenStyle(opt.id);
-                            setTool('draw');
-                          }}
-                          className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
-                            active
-                              ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                          title={opt.label}
-                          aria-label={opt.label}
-                        >
-                          <span
-                            className="inline-block w-4 h-0.5 rounded-full"
-                            style={{
-                              borderTop:
-                                opt.id === 'dashed'
-                                  ? `2px dashed ${active ? '#FFFFFF' : penColor}`
-                                  : opt.id === 'calligraphy'
-                                  ? `3px solid ${active ? '#FFFFFF' : penColor}`
-                                  : `2px solid ${active ? '#FFFFFF' : penColor}`,
-                              opacity: opt.id === 'pencil' ? 0.65 : 1
-                            }}
-                          />
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSmartDraw((prev) => !prev)}
-                    aria-pressed={smartDraw}
-                    className={`w-full h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 border ${BTN_PRESS} ${
-                      smartDraw
-                        ? 'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/30'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('Smart Draw', 'تحسين تلقائي للخط', 'Dessin intelligent')}</span>
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide ${
-                        smartDraw
-                          ? 'bg-[#2563EB] text-white'
-                          : 'bg-slate-200 text-slate-500'
-                      }`}
-                    >
-                      {smartDraw ? t('ON', 'مفعّل', 'ON') : t('OFF', 'متوقف', 'OFF')}
-                    </span>
-                  </button>
-                </div>
-              )}
-              <div className="flex items-center gap-2.5 flex-wrap justify-center">
-                <div className="flex items-center gap-1.5">
-                  {(tool === 'erase'
-                    ? ERASER_SIZE_PRESETS
-                    : tool === 'highlight'
-                    ? HIGHLIGHTER_SIZE_PRESETS
-                    : PEN_SIZE_PRESETS
-                  ).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        if (tool === 'erase') setEraserWidth(preset);
-                        else if (tool === 'highlight') setHighlighterWidth(preset);
-                        else setPenWidth(preset);
-                      }}
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
-                        activeSize === preset
-                          ? 'bg-blue-50 border-[#2563EB]'
-                          : 'bg-white border-slate-200'
-                      }`}
-                      aria-label={`${preset}px`}
-                      title={`${preset}px`}
-                    >
-                      <span
-                        className="rounded-full"
-                        style={{
-                          width: `${Math.min(
-                            20,
-                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                          )}px`,
-                          height: `${Math.min(
-                            20,
-                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                          )}px`,
-                          backgroundColor:
-                            tool === 'erase'
-                              ? '#94A3B8'
-                              : tool === 'highlight'
-                              ? activeSwatchColor
-                              : penColor
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="range"
-                  min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
-                  max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
-                  value={activeSize}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (tool === 'erase') setEraserWidth(val);
-                    else if (tool === 'highlight') setHighlighterWidth(val);
-                    else setPenWidth(val);
-                  }}
-                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
-                  className="w-24 accent-[#2563EB]"
-                />
-                <span className="text-xs font-mono font-bold text-slate-700 min-w-[34px]">
-                  {activeSize}px
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Main Compact Floating Pill Bar */}
-          <div
-            className={`${PILL_CHROME} px-1.5 py-1.5 flex items-center gap-1 overflow-x-auto max-w-full`}
-          >
+        {/* Top-Center Excalidraw Floating Tool Island (Container-aware: single row >=860px, row 2 <860px) */}
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] @[860px]:max-w-[calc(100%-460px)] flex flex-col items-center gap-2 ${
+            isEmbedded
+              ? 'top-[52px] @[860px]:top-2.5'
+              : 'top-[calc(3.25rem+env(safe-area-inset-top))] @[860px]:top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
+        >
+          {/* Main Excalidraw Floating Tool Bar */}
+          <div className={`${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto max-w-full`}>
             <button
               type="button"
               onClick={() => {
                 setOpenPopover('none');
                 setTool('hand');
               }}
-              className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                tool === 'hand'
-                  ? 'bg-[#2563EB] text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100'
+              className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                tool === 'hand' ? TOOL_ACTIVE : TOOL_IDLE
               }`}
               title={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
               aria-label={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
@@ -5023,16 +4692,16 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('select');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'select'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'select' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
                   aria-label={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
                 >
                   <MousePointer2 className="w-4 h-4" />
                 </button>
+
+                <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
 
                 <button
                   type="button"
@@ -5044,10 +4713,8 @@ export default function ZoomViewerWidget({
                       setTool('draw');
                     }
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'draw'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'draw' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
                   aria-label={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
@@ -5061,10 +4728,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('highlight');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'highlight'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'highlight' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
                   aria-label={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
@@ -5082,10 +4747,8 @@ export default function ZoomViewerWidget({
                       setOpenPopover('shape');
                     }
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'shape'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'shape' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
                   aria-label={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
@@ -5099,10 +4762,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('sticky');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'sticky'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'sticky' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
                   aria-label={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
@@ -5116,10 +4777,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('text');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'text'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'text' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Text (T)', 'نص (T)', 'Texte (T)')}
                   aria-label={t('Text (T)', 'نص (T)', 'Texte (T)')}
@@ -5129,14 +4788,38 @@ export default function ZoomViewerWidget({
 
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingImage || Boolean(importingPdfProgress)}
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center disabled:opacity-40 ${BTN_PRESS} ${TOOL_IDLE}`}
+                  title={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
+                  aria-label={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => pdfInputRef.current?.click()}
+                  disabled={Boolean(importingPdfProgress) || uploadingImage}
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center disabled:opacity-40 ${BTN_PRESS} ${TOOL_IDLE}`}
+                  title={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
+                  aria-label={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
+                >
+                  {importingPdfProgress ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
+                  ) : (
+                    <FileText className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setOpenPopover('none');
                     setTool('erase');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'erase'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'erase' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
                   aria-label={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
@@ -5150,10 +4833,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('laser');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'laser'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'laser' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
                   aria-label={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
@@ -5161,104 +4842,471 @@ export default function ZoomViewerWidget({
                   <Crosshair className="w-4 h-4" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingImage || Boolean(importingPdfProgress)}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 ${BTN_PRESS}`}
-                  title={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
-                  aria-label={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
-                >
-                  <ImagePlus className="w-4 h-4" />
-                </button>
+                <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
 
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  disabled={Boolean(importingPdfProgress) || uploadingImage}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 ${BTN_PRESS}`}
-                  title={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
-                  aria-label={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
-                >
-                  {importingPdfProgress ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
-                  ) : (
-                    <FileText className="w-4 h-4" />
-                  )}
-                </button>
-
-                <div className="w-px h-6 bg-slate-200 mx-0.5 flex-shrink-0" />
-
-                {/* Collapsible Color Trigger */}
+                {/* Color Swatch Inspector Trigger */}
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
-                    openPopover === 'color'
-                      ? 'border-[#2563EB] bg-blue-50'
-                      : 'border-transparent hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    openPopover === 'color' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Color', 'اللون', 'Couleur')}
                   aria-label={t('Color', 'اللون', 'Couleur')}
                 >
                   <span
-                    className="w-5 h-5 rounded-full border-2 border-white shadow ring-1 ring-slate-300"
+                    className="w-4 h-4 rounded-md border border-slate-300/90 shadow-xs"
                     style={{ backgroundColor: activeSwatchColor }}
                   />
                 </button>
 
-                {/* Collapsible Size Trigger */}
+                {/* Stroke & Style Inspector Trigger */}
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'size' ? 'none' : 'size'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    openPopover === 'size'
-                      ? 'bg-blue-50 text-[#2563EB]'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    openPopover === 'size' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
-                  title={t('Stroke Size', 'السماكة', 'Épaisseur')}
-                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                  title={t('Stroke & Style', 'السماكة والنمط', 'Trait et style')}
+                  aria-label={t('Stroke & Style', 'السماكة والنمط', 'Trait et style')}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
-                </button>
-
-                <div className="w-px h-6 bg-slate-200 mx-0.5 flex-shrink-0" />
-
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={strokes.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
-                  aria-label={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={redoStack.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
-                  aria-label={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
-                >
-                  <Redo2 className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowClearConfirm(true)}
-                  disabled={strokes.length === 0 && objects.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
-                  aria-label={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
-                >
-                  <Trash2 className="w-4 h-4" />
                 </button>
               </>
             )}
           </div>
+
+          {/* Quick-Tap Select All Pill (when Select tool active & nothing selected) */}
+          {canDraw &&
+            tool === 'select' &&
+            openPopover === 'none' &&
+            !selectedObjectId &&
+            !selectedStrokeId &&
+            multiSelection.objectIds.length === 0 &&
+            multiSelection.strokeIds.length === 0 &&
+            !editingText && (
+              <button
+                type="button"
+                onClick={handleSelectAll}
+                className={`${PILL_CHROME} h-8 px-3 text-[11px] font-bold text-[#2563EB] hover:bg-[#EFF6FF] flex items-center gap-1.5 ${BTN_PRESS}`}
+                title={t('Select All (Ctrl+A)', 'تحديد الكل (Ctrl+A)', 'Tout sélectionner (Ctrl+A)')}
+                aria-label={t('Select All', 'تحديد الكل', 'Tout sélectionner')}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>{t('Select All', 'تحديد الكل', 'Tout sélectionner')}</span>
+              </button>
+            )}
+
+          {/* Shapes Sub-Bar directly below Top-Center Island */}
+          {canDraw && openPopover === 'shape' && (
+            <div
+              className={`${PILL_CHROME} p-1 flex items-center gap-0.5 flex-wrap justify-center max-w-[calc(100vw-24px)]`}
+            >
+              {shapeOptions.map((opt) => {
+                const active = shapeKind === opt.kind;
+                return (
+                  <button
+                    key={opt.kind}
+                    type="button"
+                    onClick={() => {
+                      setShapeKind(opt.kind);
+                      setTool('shape');
+                      setOpenPopover('none');
+                    }}
+                    className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                      active ? TOOL_ACTIVE : TOOL_IDLE
+                    }`}
+                    title={opt.label}
+                    aria-label={opt.label}
+                  >
+                    {opt.icon}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Left-Side Excalidraw Contextual Properties Inspector Card (Color + Stroke + Pen Style) */}
+        {canDraw && (openPopover === 'color' || openPopover === 'size') && (
+          <div
+            className={`absolute left-2.5 z-30 ${PILL_CHROME} p-3 w-[224px] max-w-[calc(100%-20px)] max-h-[calc(100%-156px)] overflow-y-auto flex flex-col gap-3 ${
+              isEmbedded
+                ? 'top-[104px] @[860px]:top-[58px]'
+                : 'top-[calc(6.5rem+env(safe-area-inset-top))] @[860px]:top-[calc(3.625rem+env(safe-area-inset-top))]'
+            }`}
+          >
+            {/* Color Section */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {tool === 'highlight'
+                    ? t('Highlighter', 'لون التمييز', 'Surligneur')
+                    : tool === 'sticky'
+                    ? t('Sticky Color', 'لون الملاحظة', 'Couleur')
+                    : t('Stroke Color', 'لون الخط', 'Couleur')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenPopover('none')}
+                  className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center"
+                  aria-label={t('Close', 'إغلاق', 'Fermer')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {tool === 'highlight' ? (
+                  HIGHLIGHTER_SWATCHES.map((swatch) => {
+                    const isSelected = highlighterColor === swatch.color;
+                    return (
+                      <button
+                        key={swatch.color}
+                        type="button"
+                        onClick={() => setHighlighterColor(swatch.color)}
+                        aria-label={swatch.label}
+                        title={swatch.label}
+                        className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                          isSelected
+                            ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                            : 'border border-slate-300/80'
+                        }`}
+                        style={{ backgroundColor: swatch.preview }}
+                      />
+                    );
+                  })
+                ) : tool === 'sticky' ? (
+                  STICKY_COLORS.map((hex) => {
+                    const isSelected = stickyColor.toUpperCase() === hex.toUpperCase();
+                    return (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setStickyColor(hex)}
+                        aria-label={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                        title={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                        className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                          isSelected
+                            ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                            : 'border border-slate-300/90'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    );
+                  })
+                ) : (
+                  <>
+                    {PRESET_COLORS.map((c) => {
+                      const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
+                      return (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => setPenColor(c.hex)}
+                          aria-label={c.label}
+                          title={c.label}
+                          className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                            isSelected
+                              ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                              : 'border border-slate-300/90'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      );
+                    })}
+                    <input
+                      ref={customColorInputRef}
+                      type="color"
+                      value={penColor}
+                      onChange={(e) => setPenColor(e.target.value)}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => customColorInputRef.current?.click()}
+                      className={`h-7 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1 ${BTN_PRESS}`}
+                      aria-label={t('Custom color', 'لون مخصص', 'Couleur personnalisée')}
+                    >
+                      <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
+                      <span>{t('Custom', 'مخصص', 'Perso')}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Stroke Width Section */}
+            <div className="flex flex-col gap-2 pt-2.5 border-t border-slate-200/80">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {t('Stroke Width', 'سماكة الخط', 'Épaisseur')}
+                </span>
+                <span className="text-[11px] font-mono font-bold text-slate-700 tabular-nums">
+                  {activeSize}px
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(tool === 'erase'
+                  ? ERASER_SIZE_PRESETS
+                  : tool === 'highlight'
+                  ? HIGHLIGHTER_SIZE_PRESETS
+                  : PEN_SIZE_PRESETS
+                ).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      if (tool === 'erase') setEraserWidth(preset);
+                      else if (tool === 'highlight') setHighlighterWidth(preset);
+                      else setPenWidth(preset);
+                    }}
+                    className={`h-8 rounded-lg flex items-center justify-center border ${BTN_PRESS} ${
+                      activeSize === preset
+                        ? 'bg-[#EFF6FF] border-[#2563EB]/40'
+                        : 'bg-slate-50/80 border-slate-200/80 hover:bg-slate-100'
+                    }`}
+                    aria-label={`${preset}px`}
+                    title={`${preset}px`}
+                  >
+                    <span
+                      className="rounded-full"
+                      style={{
+                        width: `${Math.min(
+                          16,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.4 : preset)
+                        )}px`,
+                        height: `${Math.min(
+                          16,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.4 : preset)
+                        )}px`,
+                        backgroundColor:
+                          tool === 'erase'
+                            ? '#94A3B8'
+                            : tool === 'highlight'
+                            ? activeSwatchColor
+                            : penColor
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
+                max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
+                value={activeSize}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (tool === 'erase') setEraserWidth(val);
+                  else if (tool === 'highlight') setHighlighterWidth(val);
+                  else setPenWidth(val);
+                }}
+                aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                className="w-full accent-[#2563EB]"
+              />
+            </div>
+
+            {/* Pen Style & Smart Draw Section */}
+            {tool !== 'erase' && tool !== 'highlight' && (
+              <div className="flex flex-col gap-2 pt-2.5 border-t border-slate-200/80">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {t('Stroke Style', 'نمط الخط', 'Style de trait')}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {penStyleOptions.map((opt) => {
+                    const active = penStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPenStyle(opt.id);
+                          setTool('draw');
+                        }}
+                        className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
+                          active
+                            ? 'bg-[#EFF6FF] text-[#2563EB] border-[#2563EB]/35'
+                            : 'bg-slate-50/80 text-slate-700 border-slate-200/80 hover:bg-slate-100'
+                        }`}
+                        title={opt.label}
+                        aria-label={opt.label}
+                      >
+                        <span
+                          className="inline-block w-3.5 h-0.5 rounded-full shrink-0"
+                          style={{
+                            borderTop:
+                              opt.id === 'dashed'
+                                ? `2px dashed ${active ? '#2563EB' : penColor}`
+                                : opt.id === 'calligraphy'
+                                ? `3px solid ${active ? '#2563EB' : penColor}`
+                                : `2px solid ${active ? '#2563EB' : penColor}`,
+                            opacity: opt.id === 'pencil' ? 0.65 : 1
+                          }}
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSmartDraw((prev) => !prev)}
+                  aria-pressed={smartDraw}
+                  className={`w-full h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 border ${BTN_PRESS} ${
+                    smartDraw
+                      ? 'bg-[#EFF6FF] text-[#2563EB] border-[#2563EB]/30'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('Smart Draw', 'تحسين تلقائي', 'Dessin intelligent')}</span>
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      smartDraw ? 'bg-[#2563EB] text-white' : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {smartDraw ? t('ON', 'مفعّل', 'ON') : t('OFF', 'متوقف', 'OFF')}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom-Left Excalidraw Utility Pills: Zoom (- 100% +) & History (Undo / Redo / Clear) */}
+        <div
+          className={`absolute left-2.5 z-20 flex items-center gap-1.5 ${
+            isEmbedded ? 'bottom-2.5' : 'bottom-[max(0.625rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
+          {/* Zoom Pill */}
+          <div className={`${PILL_CHROME} h-9 px-0.5 inline-flex items-center gap-0.5`}>
+            <button
+              type="button"
+              onClick={() => {
+                const r = stageRef.current?.getBoundingClientRect();
+                zoomAtPoint(
+                  cameraRef.current.zoom * 0.8,
+                  r ? r.left + r.width / 2 : 200,
+                  r ? r.top + r.height / 2 : 200
+                );
+              }}
+              className={`hidden @[440px]:flex w-8 h-8 rounded-lg items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
+              title={t('Zoom Out', 'تصغير', 'Dézoomer')}
+              aria-label={t('Zoom Out', 'تصغير', 'Dézoomer')}
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitToContent}
+              className={`h-8 px-1.5 rounded-lg text-[11px] font-bold font-mono tabular-nums text-slate-700 hover:bg-slate-100 hover:text-[#2563EB] min-w-[40px] flex items-center justify-center ${BTN_PRESS}`}
+              title={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
+              aria-label={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
+            >
+              {Math.round(camera.zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const r = stageRef.current?.getBoundingClientRect();
+                zoomAtPoint(
+                  cameraRef.current.zoom * 1.25,
+                  r ? r.left + r.width / 2 : 200,
+                  r ? r.top + r.height / 2 : 200
+                );
+              }}
+              className={`hidden @[440px]:flex w-8 h-8 rounded-lg items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
+              title={t('Zoom In', 'تكبير', 'Zoomer')}
+              aria-label={t('Zoom In', 'تكبير', 'Zoomer')}
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Undo / Redo / Clear Pill */}
+          {canDraw && (
+            <div className={`${PILL_CHROME} h-9 px-0.5 inline-flex items-center gap-0.5`}>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={strokes.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center disabled:opacity-30 ${BTN_PRESS} ${TOOL_IDLE}`}
+                title={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
+                aria-label={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center disabled:opacity-30 ${BTN_PRESS} ${TOOL_IDLE}`}
+                title={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
+                aria-label={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-px h-4 bg-slate-200/90 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(true)}
+                disabled={strokes.length === 0 && objects.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30 ${BTN_PRESS}`}
+                title={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
+                aria-label={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom-Right Excalidraw Multi-Page / Slides Switcher Pill */}
+        <div
+          className={`absolute right-2.5 z-20 h-9 inline-flex items-center gap-0.5 px-1 ${PILL_CHROME} ${
+            isEmbedded ? 'bottom-2.5' : 'bottom-[max(0.625rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage - 1, true)}
+            disabled={currentPage <= 0}
+            className={`w-7 h-7 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
+            title={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
+            aria-label={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
+          >
+            <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
+          <span className="text-[11px] font-bold tabular-nums text-slate-700 px-1.5 whitespace-nowrap">
+            {currentPage + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage + 1, true)}
+            disabled={currentPage >= totalPages - 1}
+            className={`w-7 h-7 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
+            title={t('Next Page', 'الصفحة التالية', 'Page suivante')}
+            aria-label={t('Next Page', 'الصفحة التالية', 'Page suivante')}
+          >
+            <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
+          {canDraw && (
+            <>
+              <div className="w-px h-4 bg-slate-200 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => goToPage(totalPages, true)}
+                className={`w-7 h-7 rounded-lg text-[#2563EB] hover:bg-[#EFF6FF] flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
+                aria-label={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
