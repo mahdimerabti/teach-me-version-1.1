@@ -16,7 +16,7 @@ interface OtpVerifyStepProps {
   onClearError?: () => void;
 }
 
-const CODE_LEN = 6;
+const CODE_LEN = 8;
 const RESEND_COOLDOWN_SEC = 45;
 
 export default function OtpVerifyStep({
@@ -182,11 +182,11 @@ export default function OtpVerifyStep({
       {/* 6-digit OTP boxes (always LTR for digits) */}
       <div>
         <label className="block text-[14px] font-semibold text-slate-600 mb-2.5 px-1 text-start">
-          {t('Enter the 6-digit code', 'أدخل رمز التحقق المكوّن من 6 أرقام', 'Saisissez le code à 6 chiffres')}
+          {t('Enter the 8-digit code', 'أدخل رمز التحقق المكوّن من 8 أرقام', 'Saisissez le code à 8 chiffres')}
         </label>
         <div
           dir="ltr"
-          className={`grid grid-cols-6 gap-2 sm:gap-2.5 ${isShaking ? 'tm-otp-shake' : ''}`}
+          className={`grid grid-cols-8 gap-1.5 sm:gap-2 ${isShaking ? 'tm-otp-shake' : ''}`}
         >
           {digits.map((digit, i) => {
             const filled = Boolean(digit);
@@ -207,7 +207,7 @@ export default function OtpVerifyStep({
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 onPaste={handlePaste}
                 onFocus={(e) => e.currentTarget.select()}
-                className={`h-[56px] w-full rounded-2xl border-[1.5px] text-center text-[22px] font-extrabold tabular-nums transition-[border-color,background-color,box-shadow] duration-150 focus:outline-none disabled:opacity-60 ${
+                className={`h-[50px] sm:h-[54px] w-full rounded-xl border-[1.5px] text-center text-[18px] sm:text-[20px] font-extrabold tabular-nums transition-[border-color,background-color,box-shadow] duration-150 focus:outline-none disabled:opacity-60 ${
                   error
                     ? 'border-red-400 bg-red-50/70 text-red-900 focus:border-red-500 focus:ring-4 focus:ring-red-500/15'
                     : filled
