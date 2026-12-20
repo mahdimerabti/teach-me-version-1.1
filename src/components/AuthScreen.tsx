@@ -26,6 +26,8 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [successInfo, setSuccessInfo] = useState('');
   const [showResendVerification, setShowResendVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
+  const [showOtpVerify, setShowOtpVerify] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langPickerRef = useRef<HTMLDivElement>(null);
@@ -91,9 +93,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       if (resendErr) throw resendErr;
       setSuccessInfo(
         t(
-          'Verification email resent! Please check your inbox and spam folder.',
-          'تمت إعادة إرسال رابط التفعيل! يرجى التحقق من صندوق الوارد والبريد العشوائي.',
-          'E-mail de vérification renvoyé ! Vérifiez votre boîte de réception et vos spams.'
+          'Verification code resent! Please check your inbox and spam folder.',
+          'تمت إعادة إرسال رمز التحقق! يرجى التحقق من صندوق الوارد والبريد العشوائي.',
+          'Code de vérification renvoyé ! Vérifiez votre boîte de réception et vos spams.'
         )
       );
     } catch (err: any) {
@@ -243,14 +245,14 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         if (!activeSession) {
           setSuccessInfo(
             t(
-              'Account created! We sent a confirmation email to your inbox. Please click the confirmation link before signing in.',
-              'تم إنشاء الحساب! أرسلنا رسالة تأكيد إلى بريدك الإلكتروني. يرجى فتح الرسالة والضغط على رابط التأكيد قبل تسجيل الدخول.',
-              'Compte créé ! Un e-mail de confirmation a été envoyé. Veuillez cliquer sur le lien avant de vous connecter.'
+              'We sent a 6-digit verification code to your email. Enter it below to activate your account.',
+              'أرسلنا رمز تحقق مكوّناً من 6 أرقام إلى بريدك الإلكتروني. أدخله بالأسفل لتفعيل حسابك.',
+              'Nous avons envoyé un code de vérification à 6 chiffres à votre e-mail. Saisissez-le ci-dessous.'
             )
           );
           setShowResendVerification(true);
-          setForm((prev) => ({ ...prev, password: '' }));
-          setMode('login');
+          setShowOtpVerify(true);
+          setOtpCode('');
           setLoading(false);
           return;
         }
@@ -542,6 +544,95 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     }
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedEmail = form.email.trim();
+    const token = otpCode.trim().replace(/\s+/g, '');
+    if (token.length < 6) {
+      setError(
+        t(
+          'Please enter the 6-digit verification code',
+          'يرجى إدخال رمز التحقق المكوّن من 6 أرقام',
+          'Veuillez saisir le code de vérification à 6 chiffres'
+        )
+      );
+      return;
+    }
+
+    setError('');
+    setLoading(true);
+    try {
+      const { data: verifyData, error: verifyErr } = await supabase.auth.verifyOtp({
+        email: trimmedEmail,
+        token,
+        type: 'signup'
+      });
+      if (verifyErr) throw verifyErr;
+
+      const user = verifyData?.user;
+      if (!user) {
+        throw new Error(
+          t(
+            'Verification failed. Please request a new code.',
+            'فشل التحقق. يرجى طلب رمز جديد.',
+            'Échec de la vérification. Veuillez demander un nouveau code.'
+          )
+        );
+      }
+
+      const createdRole: Role = role === 'tutor' ? 'tutor' : 'student';
+      const defaultName = (
+        form.name.trim() ||
+        user.user_metadata?.full_name ||
+        trimmedEmail.split('@')[0]
+      ).slice(0, 100);
+
+      try {
+        await supabase.from('profiles').upsert(
+          { user_id: user.id, full_name: defaultName, role: createdRole },
+          { onConflict: 'user_id' }
+        );
+      } catch (_) { }
+
+      if (createdRole === 'tutor') {
+        try {
+          await supabase.from('tutors').upsert(
+            {
+              user_id: user.id,
+              name: defaultName,
+              name_ar: defaultName,
+              email: trimmedEmail,
+              status: 'pending',
+              is_verified: false
+            },
+            { onConflict: 'user_id', ignoreDuplicates: true }
+          );
+        } catch (_) { }
+      }
+
+      const newUser = { name: defaultName, email: trimmedEmail, role: createdRole, id: user.id };
+      localStorage.setItem('tm_user_session', JSON.stringify(newUser));
+      setShowOtpVerify(false);
+      setOtpCode('');
+      onAuth(newUser);
+    } catch (err: any) {
+      const lowerMsg = (err?.message || '').toLowerCase();
+      if (lowerMsg.includes('expired') || lowerMsg.includes('invalid')) {
+        setError(
+          t(
+            'Invalid or expired code. Please check it or resend a new code.',
+            'الرمز غير صحيح أو منتهي الصلاحية. تأكد منه أو أعد إرسال رمز جديد.',
+            'Code invalide ou expiré. Vérifiez-le ou demandez un nouveau code.'
+          )
+        );
+      } else {
+        setError(err?.message || t('Verification failed', 'فشل التحقق', 'Échec de la vérification'));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const switchMode = (next: AuthMode, fromBack = false) => {
     if (!fromBack && next !== 'welcome' && next !== mode) {
       pushBackHistoryState(`auth-${next}`);
@@ -550,6 +641,8 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     setError('');
     setSuccessInfo('');
     setShowResendVerification(false);
+    setShowOtpVerify(false);
+    setOtpCode('');
   };
 
   useBackHandler(() => {
@@ -728,14 +821,16 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5" />
 
           <h1 className="text-[28px] font-extrabold leading-tight text-[#0F172A] mb-5 text-start">
-            {mode === 'login'
-              ? t('Sign In', 'تسجيل الدخول', 'Connexion')
-              : mode === 'register'
-                ? t('Sign Up', 'إنشاء حساب', 'Inscription')
-                : t('Reset Password', 'استعادة كلمة المرور', 'Mot de passe oublié')}
+            {showOtpVerify
+              ? t('Verify Email', 'تأكيد البريد الإلكتروني', 'Vérifier l\'e-mail')
+              : mode === 'login'
+                ? t('Sign In', 'تسجيل الدخول', 'Connexion')
+                : mode === 'register'
+                  ? t('Sign Up', 'إنشاء حساب', 'Inscription')
+                  : t('Reset Password', 'استعادة كلمة المرور', 'Mot de passe oublié')}
           </h1>
 
-          {mode !== 'forgot' && (
+          {mode !== 'forgot' && !showOtpVerify && (
             <div className="flex bg-[#F5F8FF]/90 border border-slate-300/60 p-1 rounded-full mb-5 gap-1">
               <button
                 type="button"
@@ -762,6 +857,87 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </div>
           )}
 
+          {showOtpVerify ? (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div>
+                <label htmlFor="auth-otp" className="block text-[15px] font-semibold text-slate-600 mb-2 px-1">
+                  {t('6-digit verification code', 'رمز التحقق (6 أرقام)', 'Code de vérification (6 chiffres)')}
+                </label>
+                <input
+                  id="auth-otp"
+                  name="otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  dir="ltr"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={otpCode}
+                  onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full h-[56px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-400 text-2xl font-extrabold tracking-[0.45em] text-center focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                />
+                <p className="text-xs text-slate-500 mt-2 px-1 text-start">
+                  {t(
+                    `Sent to ${form.email.trim()}`,
+                    `أُرسل الرمز إلى ${form.email.trim()}`,
+                    `Envoyé à ${form.email.trim()}`
+                  )}
+                </p>
+              </div>
+
+              {successInfo && (
+                <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-sm font-semibold leading-relaxed">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle size={18} weight="fill" className="text-emerald-600 shrink-0 mt-0.5" />
+                    <p className="flex-1 text-start">{successInfo}</p>
+                  </div>
+                </div>
+              )}
+
+              {error && (
+                <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-2xl text-sm font-medium leading-relaxed">
+                  <div className="flex items-start gap-2.5">
+                    <Warning size={18} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
+                    <p className="flex-1 text-start">{error}</p>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || otpCode.length < 6}
+                className="w-full h-[52px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold inline-flex items-center justify-center gap-2 shadow-[0_8px_20px_rgba(37,99,235,0.28)] active:scale-[0.98] disabled:opacity-60 transition-[transform,background-color] duration-150 select-none"
+              >
+                {loading && <CircleNotch size={18} weight="bold" className="animate-spin" />}
+                <span>{t('Verify & Continue', 'تأكيد الحساب', 'Vérifier et continuer')}</span>
+              </button>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={resendingVerification}
+                  className="text-sm font-semibold text-[#2563EB] hover:underline disabled:opacity-60"
+                >
+                  {resendingVerification
+                    ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
+                    : t('Resend code', 'إعادة إرسال الرمز', 'Renvoyer le code')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowOtpVerify(false);
+                    setOtpCode('');
+                    setError('');
+                    setSuccessInfo('');
+                  }}
+                  className="text-sm font-semibold text-slate-500 hover:text-slate-700"
+                >
+                  {t('Change email', 'تغيير البريد', 'Changer d\'e-mail')}
+                </button>
+              </div>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <div>
@@ -905,8 +1081,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               )}
             </button>
           </form>
+          )}
 
-          {(mode === 'login' || mode === 'register') && (
+          {!showOtpVerify && (mode === 'login' || mode === 'register') && (
             <div className="mt-4">
               <button
                 type="button"
