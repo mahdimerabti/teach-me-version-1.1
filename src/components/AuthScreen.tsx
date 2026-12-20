@@ -245,9 +245,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         if (!activeSession) {
           setSuccessInfo(
             t(
-              'We sent a 6-digit verification code to your email. Enter it below to activate your account.',
-              'أرسلنا رمز تحقق مكوّناً من 6 أرقام إلى بريدك الإلكتروني. أدخله بالأسفل لتفعيل حسابك.',
-              'Nous avons envoyé un code de vérification à 6 chiffres à votre e-mail. Saisissez-le ci-dessous.'
+              'We sent an 8-digit verification code to your email. Enter it below to activate your account.',
+              'أرسلنا رمز تحقق مكوّناً من 8 أرقام إلى بريدك الإلكتروني. أدخله بالأسفل لتفعيل حسابك.',
+              'Nous avons envoyé un code de vérification à 8 chiffres à votre e-mail. Saisissez-le ci-dessous.'
             )
           );
           setShowResendVerification(true);
@@ -546,12 +546,12 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const handleVerifyOtp = useCallback(async (rawCode: string) => {
     const trimmedEmail = form.email.trim();
     const token = rawCode.trim().replace(/\D/g, '');
-    if (token.length < 6) {
+    if (token.length < 8) {
       setError(
         t(
-          'Please enter the 6-digit verification code',
-          'يرجى إدخال رمز التحقق المكوّن من 6 أرقام',
-          'Veuillez saisir le code de vérification à 6 chiffres'
+          'Please enter the 8-digit verification code',
+          'يرجى إدخال رمز التحقق المكوّن من 8 أرقام',
+          'Veuillez saisir le code de vérification à 8 chiffres'
         )
       );
       return;
