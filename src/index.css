@@ -1203,6 +1203,24 @@ body.theme-dark .glass-nav-bar {
   animation: tmConfettiBurst 900ms var(--tm-ease-quint) both;
 }
 
+/* Free-credit claim: "+5" floats up and fades, icon pops once */
+@keyframes tmClaimFloat {
+  0% { opacity: 0; transform: translate3d(-50%, 6px, 0) scale(0.9); }
+  20% { opacity: 1; transform: translate3d(-50%, -6px, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(-50%, -44px, 0) scale(1); }
+}
+@keyframes tmClaimPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+.tm-claim-float {
+  animation: tmClaimFloat 1400ms var(--tm-ease-quint) both;
+}
+.tm-claim-pop {
+  animation: tmClaimPop 420ms var(--tm-ease-spring) both;
+}
+
 /* MorphButton: width/color morph with reserved height */
 .tm-morph-btn {
   transition: width 460ms var(--tm-ease-morph), background-color var(--tm-dur-fast) ease, transform var(--tm-dur-micro) ease-out, opacity var(--tm-dur-fast) ease;
@@ -1319,6 +1337,8 @@ body.theme-dark .glass-nav-bar {
   .tm-success-circle,
   .tm-success-check-path,
   .tm-confetti-piece,
+  .tm-claim-float,
+  .tm-claim-pop,
   .tm-shake-once,
   .tm-flame-flicker,
   .tm-select-chip-active,
@@ -1328,7 +1348,8 @@ body.theme-dark .glass-nav-bar {
   .animate-drawer-in {
     animation: none !important;
   }
-  .tm-confetti-piece {
+  .tm-confetti-piece,
+  .tm-claim-float {
     display: none !important;
   }
   .tm-soft-card,

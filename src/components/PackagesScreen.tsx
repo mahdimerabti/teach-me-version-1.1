@@ -54,7 +54,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
 
   useEffect(() => {
     if (!showConfetti) return;
-    const timer = window.setTimeout(() => setShowConfetti(false), 950);
+    const timer = window.setTimeout(() => setShowConfetti(false), 1600);
     return () => window.clearTimeout(timer);
   }, [showConfetti]);
 
@@ -80,12 +80,13 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         setTrialBanner({
           type: 'error',
           message:
-            res.error ||
-            t(
-              'Could not claim trial credits right now',
-              'تعذر استلام الأرصدة المجانية حاليا',
-              "Impossible de réclamer les crédits d'essai pour le moment"
-            ),
+            res.error === 'not_authenticated'
+              ? t('Please sign in again to claim your credits', 'يرجى تسجيل الدخول مجددا لاستلام رصيدك', 'Veuillez vous reconnecter pour réclamer vos crédits')
+              : t(
+                  'Could not claim trial credits right now',
+                  'تعذر استلام الأرصدة المجانية حاليا',
+                  "Impossible de réclamer les crédits d'essai pour le moment"
+                ),
         });
       } else if (res.alreadySufficient) {
         setDragProgress(1);
@@ -97,9 +98,9 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             `Solde de bienvenue déjà réclamé (${res.balance} crédits disponibles)`
           ),
         });
-      } else {
+      } else if (res.granted > 0) {
         setDragProgress(1);
-        setShowConfetti(true);
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setShowConfetti(true);
         setTrialBanner({
           type: 'success',
           message: t(
@@ -108,7 +109,27 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             `+${res.granted} crédits gratuits ajoutés à votre solde`
           ),
         });
+      } else {
+        setDragProgress(0);
+        setTrialBanner({
+          type: 'error',
+          message: t(
+            'Could not claim trial credits right now',
+            'تعذر استلام الأرصدة المجانية حاليا',
+            "Impossible de réclamer les crédits d'essai pour le moment"
+          ),
+        });
       }
+    } catch {
+      setDragProgress(0);
+      setTrialBanner({
+        type: 'error',
+        message: t(
+          'Could not claim trial credits right now',
+          'تعذر استلام الأرصدة المجانية حاليا',
+          "Impossible de réclamer les crédits d'essai pour le moment"
+        ),
+      });
     } finally {
       setClaimingTrial(false);
     }
@@ -262,8 +283,16 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         {!PAID_PLANS_ENABLED && (
           <section className="tm-soft-card rounded-[24px] p-6 text-center relative overflow-hidden hover:translate-y-0 active:scale-100">
             {isTrialUnlocked ? (
-              <div className="mx-auto flex justify-center">
+              <div className={`relative mx-auto flex justify-center ${showConfetti ? 'tm-claim-pop' : ''}`}>
                 <SuccessCheck size={64} confetti={showConfetti} />
+                {showConfetti && (
+                  <span
+                    aria-hidden="true"
+                    className="tm-claim-float pointer-events-none absolute left-1/2 -top-2 text-[20px] font-extrabold text-[#2563EB]"
+                  >
+                    +{FREE_TRIAL_INITIAL_CREDITS}
+                  </span>
+                )}
               </div>
             ) : (
               <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-[#2563EB]/10 text-[#2563EB]">

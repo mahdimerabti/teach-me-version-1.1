@@ -6,7 +6,7 @@ export const CURRENCY_FULL = 'DZD';
  * while the Free Trial Credits program is active. Flip to `true` to re-enable paid plans.
  */
 export const PAID_PLANS_ENABLED = false;
-export const FREE_TRIAL_INITIAL_CREDITS = 0;
+export const FREE_TRIAL_INITIAL_CREDITS = 5;
 
 export const formatPrice = (priceInDzd: number, lang: 'en' | 'ar' | 'fr' = 'ar'): string => {
   if (lang === 'ar') return `${priceInDzd} د.ج`;

@@ -68,7 +68,6 @@ const notify = () => listeners.forEach(fn => fn());
 let globalBalance = 0;
 let globalHistory: CreditEntry[] = [];
 let inFlightFetch: Promise<void> | null = null;
-let hasAttemptedAutoGrant = false;
 
 export async function fetchBalanceAndHistory(force = false): Promise<void> {
   if (inFlightFetch) {
@@ -82,13 +81,12 @@ export async function fetchBalanceAndHistory(force = false): Promise<void> {
     if (!sessionResult.data.session) {
       globalBalance = 0;
       globalHistory = [];
-      hasAttemptedAutoGrant = false;
       notify();
       return;
     }
     try {
       const { data: balanceData } = await supabase.rpc('credit_balance');
-      let resolvedBalance = typeof balanceData === 'number' ? balanceData : 0;
+      const resolvedBalance = typeof balanceData === 'number' ? balanceData : 0;
 
       const { data: historyData } = await supabase
         .from('credit_transactions')
@@ -105,20 +103,6 @@ export async function fetchBalanceAndHistory(force = false): Promise<void> {
         `)
         .order('created_at', { ascending: false })
         .limit(100);
-
-      // Auto-grant starter free trial credits if this student has zero credit history during free trial
-      if (!PAID_PLANS_ENABLED && !hasAttemptedAutoGrant && resolvedBalance === 0 && (!historyData || historyData.length === 0)) {
-        hasAttemptedAutoGrant = true;
-        const { data: claimRes } = await supabase.rpc('claim_free_trial_credits', {
-          p_amount: FREE_TRIAL_INITIAL_CREDITS
-        });
-        if (claimRes && typeof (claimRes as any).balance === 'number') {
-          resolvedBalance = (claimRes as any).balance;
-          inFlightFetch = null;
-          await fetchBalanceAndHistory(true);
-          return;
-        }
-      }
 
       globalBalance = resolvedBalance;
 
@@ -219,7 +203,6 @@ supabase.auth.onAuthStateChange((_event, session) => {
   } else {
     globalBalance = 0;
     globalHistory = [];
-    hasAttemptedAutoGrant = false;
     notify();
   }
 });
@@ -250,7 +233,8 @@ export async function claimFreeTrialCredits(amount = FREE_TRIAL_INITIAL_CREDITS)
     if (error) {
       return { ok: false, granted: 0, balance: globalBalance, error: error.message };
     }
-    const res = data as any;
+    // RPC returns a one-row table, so supabase-js may give an array
+    const res = (Array.isArray(data) ? data[0] : data) as any;
     if (res?.error) {
       return { ok: false, granted: 0, balance: globalBalance, error: res.error };
     }
