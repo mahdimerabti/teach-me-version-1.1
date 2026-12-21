@@ -56,6 +56,7 @@ import { categories, subjects, tutors, getSubjectsByCategory, getLevelsBySubject
 import { getSubjectIcon, getSubject3DIcon, getLevelIcon, getLevel3DIcon } from '../lib/subjectIcons';
 import MultiSlotCalendar, { dayToNumber } from './booking/MultiSlotCalendar';
 import TutorVideoIntro from './TutorVideoIntro';
+import { LazyAvatar } from './LazyAvatar';
 import PackagesScreen from './PackagesScreen';
 import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
@@ -2363,12 +2364,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     <div className="mt-4 flex items-center justify-between gap-3">
                       <div className="flex items-center -space-x-2 rtl:space-x-reverse">
                         {tutorsList.slice(0, 3).map(tut => (
-                          <img
+                          <LazyAvatar
                             key={tut.id}
                             src={tut.avatarUrl}
                             alt={tut.name}
                             className="w-8 h-8 rounded-full object-cover border-2 border-[#2563EB]"
-                            onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(tut.name)}&background=1D4ED8&color=fff&size=80`; }}
+                            size={80}
                           />
                         ))}
                       </div>
@@ -3190,7 +3191,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button key={tut.id} onClick={() => { setSearchQuery(''); openTutorProfile(tut, 'home'); }}
                   className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border last:border-0 text-start"
                 >
-                  <img src={tut.avatarUrl} alt={tut.name} className="w-9 h-9 rounded-xl object-cover shrink-0" onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tut.name}&background=2563EB&color=fff`; }} />
+                  <LazyAvatar
+                    src={tut.avatarUrl}
+                    alt={tut.name}
+                    className="w-9 h-9 rounded-xl object-cover shrink-0"
+                    size={80}
+                  />
                   <div className="flex-1 min-w-0 text-start">
                     <p className="text-sm font-semibold tm-ink truncate">{tut.name}</p>
                     <p className="text-xs tm-ink-muted truncate">{tut.subjects.slice(0, 2).join(', ')}</p>
@@ -3393,11 +3399,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="relative flex-shrink-0">
-                        <img
+                        <LazyAvatar
                           src={tutor.avatarUrl}
                           alt={tutor.name}
                           className="w-[52px] h-[52px] rounded-2xl object-cover border tm-border"
-                          onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
+                          size={150}
                         />
                         {tutor.isLive && (
                           <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -3942,11 +3948,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               >
                 <div className="flex items-start gap-3.5">
                   <div className="relative flex-shrink-0">
-                    <img
+                    <LazyAvatar
                       src={tutor.avatarUrl}
                       alt={tutor.name}
                       className="w-14 h-14 rounded-2xl object-cover border tm-border"
-                      onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
+                      size={150}
                     />
                     {tutor.isLive && (
                       <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -4123,11 +4129,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <div className="flex items-end justify-between gap-3 -mt-12">
               <div className="relative w-24 h-24 shrink-0">
                 <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF]">
-                  <img
+                  <LazyAvatar
                     src={selectedTutor.avatarUrl}
                     alt={selectedTutor.name}
                     className="w-full h-full object-cover"
-                    onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedTutor.name)}&background=2563EB&color=fff&size=200`; }}
+                    size={200}
                   />
                 </div>
                 {selectedTutor.isLive ? (
@@ -4439,8 +4445,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       </header>
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4 pb-6">
         <div className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
-          <img src={selectedTutor.avatarUrl} alt={selectedTutor.name} className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
-            onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff`; }} />
+          <LazyAvatar
+            src={selectedTutor.avatarUrl}
+            alt={selectedTutor.name}
+            className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
+            size={150}
+          />
           <div className="min-w-0">
             <p className="font-bold tm-ink text-[15.5px] truncate">{selectedTutor.name}</p>
             {selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name && (
@@ -4747,13 +4757,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 className="w-full tm-surface rounded-[20px] border tm-border p-4 text-start tm-card-interactive flex items-center gap-3.5 select-none cursor-pointer"
               >
                 <div className="relative shrink-0">
-                  <img
+                  <LazyAvatar
                     src={avatarSrc}
                     alt={displayName}
                     className="w-12 h-12 rounded-2xl object-cover border tm-border"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=2563EB&color=fff&size=150`;
-                    }}
+                    size={150}
                   />
                   {matchedTutor?.isLive && (
                     <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -4806,8 +4814,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
           </button>
           <div className="relative shrink-0">
-            <img src={selectedTutor.avatarUrl} alt={selectedTutor.name} className="w-10 h-10 rounded-2xl object-cover border tm-border"
-              onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff`; }} />
+            <LazyAvatar
+              src={selectedTutor.avatarUrl}
+              alt={selectedTutor.name}
+              className="w-10 h-10 rounded-2xl object-cover border tm-border"
+              size={150}
+            />
             {selectedTutor.isOnline && <span className="absolute -bottom-0.5 -end-0.5 w-3 h-3 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />}
           </div>
           <div className="min-w-0 flex-1 text-start">
