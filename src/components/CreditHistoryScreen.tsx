@@ -10,6 +10,7 @@ import {
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { useCreditBalance, useCreditHistory, type CreditEntryType } from '../lib/credits';
+import { StaggeredEntrance } from './motion';
 
 type Props = {
   language: 'en' | 'ar' | 'fr';
@@ -63,7 +64,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6 tm-stagger">
+      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
         {/* Desktop Summary Metrics Row */}
         <section className="hidden lg:grid lg:grid-cols-4 lg:gap-4 lg:max-w-[1280px]">
           <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
@@ -85,7 +86,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </section>
 
         {history.length === 0 ? (
-          <div className="tm-soft-card rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100 lg:py-16 lg:max-w-[1280px]">
+          <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100 lg:py-16 lg:max-w-[1280px]">
             <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center mb-3.5">
               <Wallet size={26} weight="regular" />
             </div>
@@ -102,12 +103,12 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
           </div>
         ) : (
           <div className="tm-soft-card rounded-[24px] overflow-hidden tm-divider hover:translate-y-0 active:scale-100 lg:bg-transparent lg:shadow-none lg:border-0 lg:rounded-none lg:overflow-visible lg:divide-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:max-w-[1280px]">
-            {history.map(entry => {
+            {history.map((entry, i) => {
               const Icon = ICONS[entry.type];
               const iconWellStyle = ICON_WELL_STYLES[entry.type];
               const isCredit = entry.amount > 0;
               return (
-                <div key={entry.id} className="p-4 flex items-center gap-3.5 text-start lg:bg-[var(--tm-surface)] lg:rounded-[20px] lg:border lg:border-[var(--tm-border)]">
+                <StaggeredEntrance key={entry.id} index={i} className="p-4 flex items-center gap-3.5 text-start lg:bg-[var(--tm-surface)] lg:rounded-[20px] lg:border lg:border-[var(--tm-border)]">
                   <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconWellStyle}`}>
                     <Icon size={20} weight="regular" />
                   </div>
@@ -146,7 +147,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
                     {isCredit ? '+' : ''}
                     {entry.amount}
                   </span>
-                </div>
+                </StaggeredEntrance>
               );
             })}
           </div>

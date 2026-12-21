@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleNotch, CheckCircle, Warning, EnvelopeSimple, ArrowCounterClockwise } from '@phosphor-icons/react';
+import { CheckCircle, Warning, EnvelopeSimple, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
+import { PetalLoader } from './motion';
 
 interface OtpVerifyStepProps {
   email: string;
@@ -64,7 +65,7 @@ export default function OtpVerifyStep({
       const timer = window.setTimeout(() => {
         setIsShaking(false);
         inputsRef.current[CODE_LEN - 1]?.focus();
-      }, 300);
+      }, 420);
       return () => window.clearTimeout(timer);
     }
     if (!error) {
@@ -207,7 +208,7 @@ export default function OtpVerifyStep({
                 onKeyDown={(e) => handleKeyDown(i, e)}
                 onPaste={handlePaste}
                 onFocus={(e) => e.currentTarget.select()}
-                className={`h-[50px] sm:h-[54px] w-full rounded-xl border-[1.5px] text-center text-[18px] sm:text-[20px] font-extrabold tabular-nums transition-[border-color,background-color,box-shadow] duration-150 focus:outline-none disabled:opacity-60 ${
+                className={`h-[50px] sm:h-[54px] w-full rounded-xl border-[1.5px] text-center text-[18px] sm:text-[20px] font-extrabold tabular-nums transition-[border-color,background-color] duration-150 focus:outline-none disabled:opacity-60 ${
                   error
                     ? 'border-red-400 bg-red-50/70 text-red-900 focus:border-red-500 focus:ring-4 focus:ring-red-500/15'
                     : filled
@@ -238,27 +239,36 @@ export default function OtpVerifyStep({
         </div>
       )}
 
-      <button
-        type="submit"
-        disabled={loading || code.length < CODE_LEN}
-        className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-[transform,background-color,opacity] duration-150 flex items-center justify-center gap-2 disabled:opacity-60 select-none"
-      >
-        {loading ? (
-          <>
-            <CircleNotch size={20} weight="bold" className="animate-spin" />
-            <span>{t('Verifying...', 'جاري التأكيد...', 'Vérification...')}</span>
-          </>
-        ) : (
+      {loading ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="py-5 flex flex-col items-center justify-center gap-3 tm-motion-enter"
+        >
+          <PetalLoader
+            size={56}
+            label={t('Verifying code...', 'جاري التحقق من الرمز...', 'Vérification...')}
+          />
+          <p className="text-sm font-bold text-[#0F172A]">
+            {t('Verifying code...', 'جاري التحقق من الرمز...', 'Vérification...')}
+          </p>
+        </div>
+      ) : (
+        <button
+          type="submit"
+          disabled={code.length < CODE_LEN}
+          className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] tm-pressable flex items-center justify-center gap-2 disabled:opacity-60 select-none"
+        >
           <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et continuer')}</span>
-        )}
-      </button>
+        </button>
+      )}
 
       <div className="flex items-center justify-between gap-2 pt-0.5 px-1">
         <button
           type="button"
           onClick={handleResendClick}
           disabled={cooldown > 0 || resending || loading}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] disabled:text-slate-400 transition-colors select-none"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] disabled:text-slate-400 tm-pressable select-none"
         >
           <ArrowCounterClockwise size={15} weight="bold" className={resending ? 'animate-spin' : ''} />
           <span>
@@ -274,7 +284,7 @@ export default function OtpVerifyStep({
           type="button"
           onClick={onChangeEmail}
           disabled={loading}
-          className="text-sm font-semibold text-slate-500 hover:text-slate-700 transition-colors select-none"
+          className="text-sm font-semibold text-slate-500 hover:text-slate-700 tm-pressable select-none"
         >
           {t('Change email', 'تغيير البريد', 'Changer d\'e-mail')}
         </button>

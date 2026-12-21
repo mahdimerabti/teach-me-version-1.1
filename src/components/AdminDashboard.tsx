@@ -657,7 +657,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       <main key={activeTab} className="flex-1 overflow-y-auto pb-28 lg:pb-10">
         {(fetchError || actionError) && (
           <div className="px-5 pt-5 lg:px-8 xl:px-10 lg:pt-4">
-            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start animate-slide-down">
               <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="font-bold">{t('Notice', 'تنبيه', 'Remarque')}</p>
@@ -667,7 +667,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 <button
                   type="button"
                   onClick={() => setActionError(null)}
-                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0"
+                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0 tm-pressable"
                   aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
                 >
                   <X size={14} weight="bold" />
@@ -679,7 +679,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="px-5 pt-6 pb-8 space-y-7 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-7 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-6">
             {/* Greeting + Admin Identity */}
             <section className="text-start">
               <div className="flex items-center justify-between gap-3">
@@ -705,10 +705,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     setTutorStatusFilter('pending');
                     setActiveTab('tutors');
                   }}
-                  className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-amber-500/60 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-all"
+                  className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-amber-500/60 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0 animate-pulse" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
                     <div className="min-w-0">
                       <p className="text-sm font-bold tm-ink truncate">
                         {t(
@@ -732,7 +732,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <button
                 type="button"
                 onClick={() => setActiveTab('tutors')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-all"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <UsersThree size={24} weight="regular" className="tm-brand-text mb-3" />
                 <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalTutors}</p>
@@ -748,7 +748,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <button
                 type="button"
                 onClick={() => setActiveTab('sessions')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-all"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <CalendarBlank size={24} weight="regular" className="tm-brand-text mb-3" />
                 <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalSessions}</p>
@@ -768,7 +768,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <button
                 type="button"
                 onClick={() => setActiveTab('finance')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-all"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <TrendUp size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 mb-3" />
                 <p className="text-[20px] font-extrabold text-emerald-600 dark:text-emerald-400 leading-tight tabular-nums truncate">
@@ -817,7 +817,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     key={tutor.id}
                     type="button"
                     onClick={() => setSelectedTutor(tutor)}
-                    className="w-full tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-all"
+                    className="w-full tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
                   >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <img
@@ -857,7 +857,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 2: TUTORS MANAGEMENT */}
         {activeTab === 'tutors' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -881,7 +881,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   placeholder={t('Search by name, email or subject...', 'بحث بالاسم، البريد أو المادة...', 'Rechercher un professeur...')}
                   value={tutorSearch}
                   onChange={e => setTutorSearch(e.target.value)}
-                  className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all"
+                  className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
                 />
               </div>
 
@@ -894,7 +894,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       key={opt.id}
                       type="button"
                       onClick={() => setTutorStatusFilter(opt.id)}
-                      className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 lg:cursor-pointer ${
+                      className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
                         active
                           ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
                           : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
@@ -1115,7 +1115,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 3: SESSIONS AUDIT */}
         {activeTab === 'sessions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="space-y-6 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
               <div className="flex items-center justify-between gap-3 lg:justify-start">
                 <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
@@ -1136,7 +1136,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     key={opt.id}
                     type="button"
                     onClick={() => setSessionFilter(opt.id)}
-                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 lg:cursor-pointer ${
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
                       active
                         ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
                         : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
@@ -1238,7 +1238,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 4: CREDITS TOP-UP */}
         {activeTab === 'credits' && (
-          <div className="px-5 pt-6 pb-8 space-y-5 animate-fade-in">
+          <div className="px-5 pt-6 pb-8 space-y-5">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -1256,7 +1256,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             </div>
 
             {walletSuccess && (
-              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2.5 text-start">
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2.5 text-start animate-slide-down">
                 <div className="flex items-center gap-2 min-w-0">
                   <CheckCircle size={18} weight="fill" className="shrink-0" />
                   <span className="break-words">{walletSuccess}</span>
@@ -1264,7 +1264,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 <button
                   type="button"
                   onClick={() => setWalletSuccess(null)}
-                  className="p-1 rounded-full hover:bg-emerald-500/10 shrink-0"
+                  className="p-1 rounded-full hover:bg-emerald-500/10 shrink-0 tm-pressable"
                   aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
                 >
                   <X size={14} weight="bold" />
@@ -1273,7 +1273,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             )}
 
             {walletError && (
-              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-between gap-2.5 text-start">
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-between gap-2.5 text-start animate-slide-down">
                 <div className="flex items-center gap-2 min-w-0">
                   <WarningCircle size={18} weight="fill" className="shrink-0" />
                   <span className="break-words">{walletError}</span>
@@ -1281,7 +1281,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 <button
                   type="button"
                   onClick={() => setWalletError(null)}
-                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0"
+                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0 tm-pressable"
                   aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
                 >
                   <X size={14} weight="bold" />
@@ -1300,7 +1300,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 placeholder={t('Search by user name or email...', 'بحث باسم المستخدم أو البريد الإلكتروني...', 'Rechercher par nom ou e-mail...')}
                 value={walletSearch}
                 onChange={e => setWalletSearch(e.target.value)}
-                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all"
+                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
               />
             </div>
 
@@ -1373,7 +1373,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 5: SALES & FINANCE */}
         {activeTab === 'finance' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 tm-stagger lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
               <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>
@@ -1534,8 +1534,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       {/* Tutor Moderation Bottom Sheet */}
       {selectedTutor && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 lg:items-center lg:p-6">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedTutor(null)} />
-          <div className="relative w-full max-w-md lg:max-w-2xl tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 lg:p-7 lg:max-h-[85dvh] animate-slide-up shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setSelectedTutor(null)} />
+          <div className="relative w-full max-w-md lg:max-w-2xl tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 lg:p-7 lg:max-h-[85dvh] tm-sheet-rise sm:tm-dialog-pop shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
             <div className="flex items-center justify-between lg:justify-end mb-4">
               <div className="w-9 lg:hidden" />
               <div className="w-11 h-1 bg-[var(--tm-border)] rounded-full lg:hidden" />
@@ -1543,7 +1543,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 type="button"
                 onClick={() => setSelectedTutor(null)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center transition-colors lg:cursor-pointer"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable lg:cursor-pointer"
               >
                 <X size={18} weight="regular" />
               </button>
@@ -1688,7 +1688,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => toggleVerification(selectedTutor.id, selectedTutor.is_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 disabled:opacity-50 active:scale-95 ${
                     selectedTutor.is_verified
                       ? 'tm-surface-subtle tm-ink border tm-border'
                       : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
@@ -1702,7 +1702,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => toggleIdentityVerification(selectedTutor.id, selectedTutor.identity_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 disabled:opacity-50 active:scale-95 ${
                     selectedTutor.identity_verified
                       ? 'tm-surface-subtle tm-ink border tm-border'
                       : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -1720,7 +1720,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'approved')}
                   disabled={selectedTutor.status === 'approved' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[#2563EB] lg:hover:bg-[#1D4ED8] lg:text-white lg:border lg:border-transparent lg:cursor-pointer"
+                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Check size={15} weight="bold" />
                   <span>{t('Approve', 'موافقة', 'Approuver')}</span>
@@ -1729,7 +1729,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'rejected')}
                   disabled={selectedTutor.status === 'rejected' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-rose-500/12 lg:hover:bg-rose-500/20 lg:text-rose-600 lg:dark:text-rose-400 lg:border lg:border-rose-500/25 lg:cursor-pointer"
+                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Prohibit size={15} weight="regular" />
                   <span>{t('Reject', 'رفض', 'Refuser')}</span>
@@ -1738,7 +1738,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'info_requested')}
                   disabled={selectedTutor.status === 'info_requested' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[var(--tm-surface-subtle)] lg:hover:bg-[var(--tm-surface)] lg:text-[var(--tm-ink)] lg:border lg:border-[var(--tm-border)] lg:cursor-pointer"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Info size={15} weight="regular" />
                   <span>{t('Request Info', 'طلب معلومات', 'Infos')}</span>
@@ -1747,7 +1747,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'suspended')}
                   disabled={selectedTutor.status === 'suspended' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-amber-500 hover:bg-amber-600 active:scale-95 text-[#091747] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5 lg:bg-[var(--tm-surface-subtle)] lg:hover:bg-[var(--tm-surface)] lg:text-[var(--tm-ink)] lg:border lg:border-[var(--tm-border)] lg:cursor-pointer"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <PauseCircle size={16} weight="regular" />
                   <span>{t('Suspend', 'إيقاف مؤقت', 'Suspendre')}</span>
@@ -1765,8 +1765,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         const previewBalance = isValidDelta ? Math.max(0, selectedWallet.balance + parsedDelta) : selectedWallet.balance;
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !adjustingCredits && setSelectedWallet(null)} />
-            <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 animate-slide-up shadow-2xl space-y-4 text-start">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => !adjustingCredits && setSelectedWallet(null)} />
+            <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-4 text-start">
               <div className="flex items-center justify-between">
                 <h3 className="font-extrabold tm-ink text-base inline-flex items-center gap-2">
                   <Coins size={20} weight="fill" className="tm-brand-text" />
@@ -1776,7 +1776,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => !adjustingCredits && setSelectedWallet(null)}
                   aria-label={t('Close', 'إغلاق', 'Fermer')}
-                  className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center"
+                  className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
                 >
                   <X size={18} weight="regular" />
                 </button>
@@ -1806,7 +1806,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         key={preset}
                         type="button"
                         onClick={() => setCreditDelta(String(preset))}
-                        className={`h-10 rounded-full text-xs font-extrabold tabular-nums transition-all active:scale-95 ${
+                        className={`h-10 rounded-full text-xs font-extrabold tabular-nums transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           active
                             ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
                             : 'tm-surface-subtle border tm-border tm-ink'
@@ -1876,15 +1876,15 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       {/* Admin Settings Bottom Sheet (Language + Dark Mode + Sign Out) */}
       {showSettingsSheet && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 lg:items-center lg:p-6">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowSettingsSheet(false)} />
-          <div className="relative w-full max-w-md lg:max-w-lg tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 lg:p-6 animate-slide-up shadow-2xl space-y-5 text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowSettingsSheet(false)} />
+          <div className="relative w-full max-w-md lg:max-w-lg tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 lg:p-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-5 text-start">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold tm-ink text-base">{t('Admin Settings', 'إعدادات المشرف', 'Paramètres Admin')}</h3>
               <button
                 type="button"
                 onClick={() => setShowSettingsSheet(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
               >
                 <X size={18} weight="regular" />
               </button>
@@ -1978,8 +1978,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       {/* Sign Out Confirmation Modal */}
       {showLogoutConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-5 lg:p-6">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowLogoutConfirm(false)} />
-          <div className="relative tm-surface rounded-[28px] border tm-border p-6 lg:p-7 w-full max-w-xs lg:max-w-sm text-center shadow-2xl animate-bounce-in">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowLogoutConfirm(false)} />
+          <div className="relative tm-surface rounded-[28px] border tm-border p-6 lg:p-7 w-full max-w-xs lg:max-w-sm text-center shadow-2xl tm-dialog-pop">
             <div className="flex justify-center mb-3">
               <SignOut size={34} weight="regular" className="text-rose-500" />
             </div>

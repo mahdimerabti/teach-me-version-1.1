@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { makeT } from '../i18n';
-import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen, Loader2 } from 'lucide-react';
+import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen } from 'lucide-react';
+import { MorphButton } from './motion';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
 import { getSafeUploadExtension } from '../lib/security';
@@ -297,7 +298,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
   };
 
   return (
-    <div className="min-h-[100dvh] w-full tm-app-shell bg-white lg:bg-[var(--tm-canvas)] flex flex-col lg:flex-row overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col lg:flex-row overflow-x-hidden">
       {/* Desktop Brand & Step-Progress Sidebar (>= 1024px) */}
       <aside className="hidden lg:flex lg:w-[320px] xl:w-[350px] shrink-0 lg:p-4 xl:p-5 lg:sticky lg:top-0 lg:h-[100dvh]">
         <div
@@ -320,7 +321,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 type="button"
                 onClick={onBack}
                 aria-label={t('Back', 'رجوع', 'Retour')}
-                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors active:scale-95"
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors tm-pressable"
               >
                 <ArrowLeft className={`w-4 h-4 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </button>
@@ -383,9 +384,9 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
 
       {/* Main Column (Mobile 100% Baseline / Desktop Focused Form Workspace) */}
       <div className="flex-1 flex flex-col min-w-0 lg:min-h-[100dvh]">
-      <div className="lg:hidden bg-white border-b border-gray-100 px-4 py-4 flex items-center gap-3 sticky top-0 z-10">
-        <button onClick={onBack} className="p-2 hover:bg-gray-100 rounded-xl transition-colors">
-          <ArrowLeft className="w-5 h-5 text-gray-600" />
+      <div className="lg:hidden tm-glass-bar backdrop-blur-md border-b tm-border px-4 py-4 flex items-center gap-3 sticky top-0 z-10">
+        <button type="button" onClick={onBack} aria-label={t('Back', 'رجوع', 'Retour')} className="p-2 hover:opacity-80 rounded-xl tm-surface-subtle tm-pressable">
+          <ArrowLeft className={`w-5 h-5 tm-ink ${language === 'ar' ? 'rotate-180' : ''}`} />
         </button>
         <div>
           <h1 className="font-bold text-gray-900">{t('Tutor Registration', 'التسجيل كأستاذ', 'Inscription enseignant')}</h1>
@@ -393,10 +394,10 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
         </div>
       </div>
 
-      <div className="lg:hidden h-1 bg-gray-100">
+      <div className="lg:hidden h-1 tm-surface-subtle overflow-hidden">
         <div
-          className="h-1 bg-blue-600 transition-colors duration-150 duration-500"
-          style={{ width: `${((step + 1) / STEP_TITLES.length) * 100}%` }}
+          className="h-1 w-full bg-blue-600 origin-left rtl:origin-right transition-transform duration-300 [transition-timing-function:var(--tm-ease-out)]"
+          style={{ transform: `scaleX(${(step + 1) / STEP_TITLES.length})` }}
         />
       </div>
 
@@ -425,7 +426,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               type="button"
               onClick={() => setErrorMessage('')}
               aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
-              className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full text-red-400 hover:text-red-600 font-bold text-sm"
+              className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full text-red-400 hover:text-red-600 font-bold text-sm tm-pressable"
             >✕</button>
           </div>
         )}
@@ -461,7 +462,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-2.5 border-2 border-dashed border-blue-200 rounded-xl text-sm text-blue-600 font-medium hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 touch-press"
+                    className="w-full py-2.5 border-2 border-dashed border-blue-200 rounded-xl text-sm text-blue-600 font-medium hover:bg-blue-50 flex items-center justify-center gap-2 tm-pressable"
                   >
                     <Upload className="w-4 h-4" />
                     {avatarPreview || profile.avatarUrl ? t('Change Photo', 'تغيير الصورة', 'Changer la photo') : t('Upload Photo', 'رفع صورة', 'Télécharger la photo')}
@@ -579,7 +580,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                       setSubjectSearch('');
                     }
                   }}
-                  className="px-4 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors flex items-center gap-1 text-sm font-semibold touch-press"
+                  className="px-4 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 flex items-center gap-1 text-sm font-semibold tm-pressable"
                 >
                   <Plus className="w-4 h-4" />
                   {t('Add', 'إضافة', 'Ajouter')}
@@ -594,7 +595,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                         type="button"
                         onClick={() => removeSubject(s)}
                         aria-label={t(`Remove ${s}`, `حذف ${s}`, `Supprimer ${s}`)}
-                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full transition-colors"
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full tm-pressable"
                       ><Trash2 className="w-3 h-3" /></button>
                     </span>
                   ))}
@@ -608,7 +609,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                       <button
                         key={s}
                         onClick={() => { addSubject(s); setSubjectSearch(''); }}
-                        className="w-full text-start px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-colors flex items-center gap-2"
+                        className="w-full text-start px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-lg flex items-center gap-2 tm-pressable"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         {s}
@@ -641,17 +642,17 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                       key={rate}
                       type="button"
                       onClick={() => setProfile(p => ({ ...p, hourlyRate: rate }))}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors duration-150 flex-shrink-0 ${
+                      className={`px-3.5 py-1.5 text-xs font-bold rounded-full flex-shrink-0 cursor-pointer tm-pressable ${
                         profile.hourlyRate === rate
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'border-gray-200 text-gray-600 hover:border-blue-300'
+                          ? 'bg-[#2563EB] text-white shadow-sm'
+                          : 'tm-soft-pill tm-ink'
                       }`}
                     >{rate} {CURRENCY_CODE}</button>
                   ))}
                 </div>
               </div>
 
-              <div className="bg-white rounded-2xl p-4 lg:p-5 shadow-sm lg:border lg:border-[var(--tm-border)]">
+              <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5">
                 <label htmlFor="tutor-languages-input" className="block text-sm font-semibold text-gray-700 mb-2">
                   {t('Languages Spoken', 'اللغات التي تتحدثها', 'Langues parlées')}
                 </label>
@@ -664,7 +665,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                           type="button"
                           onClick={() => removeLanguage(lang)}
                           aria-label={t(`Remove ${lang}`, `حذف ${lang}`, `Supprimer ${lang}`)}
-                          className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full transition-colors"
+                          className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full tm-pressable"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -689,7 +690,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   <button
                     type="button"
                     onClick={addLanguage}
-                    className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors touch-press font-semibold"
+                    className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 tm-pressable"
                   >
                     {t('Add', 'إضافة', 'Ajouter')}
                   </button>
@@ -721,7 +722,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                       type="button"
                       onClick={() => removeSchedule(i)}
                       aria-label={t(`Remove slot ${i + 1}`, `حذف الفترة ${i + 1}`, `Supprimer le créneau ${i + 1}`)}
-                      className="min-w-6 min-h-6 p-1.5 inline-flex items-center justify-center text-red-400 hover:bg-red-50 rounded-lg transition-colors"
+                      className="min-w-6 min-h-6 p-1.5 inline-flex items-center justify-center text-red-400 hover:bg-red-50 rounded-lg tm-pressable"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -762,7 +763,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
  
             <button
               onClick={addSchedule}
-              className="w-full py-3 border-2 border-dashed border-blue-200 rounded-2xl text-sm text-blue-600 font-medium hover:bg-blue-50 transition-colors flex items-center justify-center gap-2 touch-press"
+              className="w-full py-3 border-2 border-dashed border-blue-200 rounded-2xl text-sm text-blue-600 font-medium hover:bg-blue-50 flex items-center justify-center gap-2 tm-pressable"
             >
               <Plus className="w-4 h-4" />
               {t('Add Time Slot', 'إضافة فترة زمنية', 'Ajouter un créneau')}
@@ -810,7 +811,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     <div className="absolute inset-0 bg-gradient-to-br from-blue-900/50 to-indigo-900/50" />
                     <div className="relative text-center text-white">
                       <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
-                        <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ml-1" />
+                        <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ms-1" />
                       </div>
                       <p className="text-sm font-medium">{t('Video Preview', 'معاينة الفيديو', 'Aperçu de la vidéo')}</p>
                       <p className="text-xs text-white/60 mt-1">{profile.videoUrl.slice(0, 40)}...</p>
@@ -968,7 +969,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   <button
                     type="button"
                     onClick={() => certFileInputRef.current?.click()}
-                    className="w-full py-2.5 border border-dashed border-indigo-200 rounded-xl text-xs text-indigo-600 font-semibold hover:bg-indigo-50 transition-colors flex items-center justify-center gap-2 touch-press"
+                    className="w-full py-2.5 border border-dashed border-indigo-200 rounded-xl text-xs text-indigo-600 font-semibold hover:bg-indigo-50 flex items-center justify-center gap-2 tm-pressable"
                   >
                     <Upload className="w-4 h-4" />
                     {t('Attach Certificate File', 'إرفاق ملف شهادة', 'Joindre un fichier de certificat')}
@@ -1025,7 +1026,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   <button
                     type="button"
                     onClick={() => idFileInputRef.current?.click()}
-                    className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition-colors touch-press"
+                    className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 tm-pressable"
                   >
                     {t('Upload ID Document', 'تحميل وثيقة الهوية', 'Télécharger la pièce d\'identité')}
                   </button>
@@ -1140,12 +1141,12 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       </div>
  
       <div className="tm-glass-bar backdrop-blur-md lg:bg-[var(--tm-surface)] border-t tm-border lg:border-[var(--tm-border)] p-4 lg:px-8 xl:px-10 lg:py-4">
-        <div className="flex gap-3 lg:w-full lg:max-w-[680px] lg:mx-auto lg:justify-between">
+        <div className="flex items-center gap-3 lg:w-full lg:max-w-[680px] lg:mx-auto lg:justify-between">
           {step > 0 ? (
             <button
               type="button"
               onClick={() => setStep(s => s - 1)}
-              className="flex-1 lg:flex-none lg:min-w-[140px] lg:px-6 py-3 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50 transition-colors active:scale-[0.98]"
+              className="flex-1 lg:flex-none lg:min-w-[140px] lg:px-6 py-3 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50 tm-pressable"
             >
               {t('Back', 'رجوع', 'Retour')}
             </button>
@@ -1157,9 +1158,9 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               type="button"
               onClick={() => { if (canNext()) setStep(s => s + 1); }}
               disabled={!canNext()}
-              className={`flex-1 lg:flex-none lg:min-w-[160px] lg:px-6 py-3 rounded-xl font-semibold text-sm transition-colors duration-150 active:scale-[0.98] ${
+              className={`flex-1 lg:flex-none lg:min-w-[160px] lg:px-6 py-3 rounded-xl font-semibold text-sm ${
                 canNext()
-                  ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-200'
+                  ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-200 tm-pressable'
                   : 'bg-gray-100 tm-ink-muted cursor-not-allowed'
               }`}
             >
@@ -1169,13 +1170,17 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </span>
             </button>
           ) : (
-            <button
-              onClick={handleSubmit}
-              disabled={saving}
-              className="flex-1 lg:flex-none lg:min-w-[200px] lg:px-6 py-3 bg-green-500 text-white rounded-xl font-semibold text-sm hover:bg-green-600 shadow-lg shadow-green-200 flex items-center justify-center gap-2 disabled:opacity-70 active:scale-[0.98]"
-            >
-              {saving ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('Submitting...', 'جاري التقديم...', 'Envoi en cours...')}</> : t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
-            </button>
+            <div className="flex-1 lg:flex-none lg:min-w-[200px]">
+              <MorphButton
+                type="button"
+                state={saving ? 'loading' : 'idle'}
+                onClick={handleSubmit}
+                loadingLabel={t('Submitting...', 'جاري التقديم...', 'Envoi en cours...')}
+                className="text-sm"
+              >
+                {t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
+              </MorphButton>
+            </div>
           )}
         </div>
       </div>

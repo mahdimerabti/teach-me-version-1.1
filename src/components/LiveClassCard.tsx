@@ -57,10 +57,7 @@ export default function LiveClassCard({
               (e.target as HTMLImageElement).src = fallbackAvatar;
             }}
           />
-          <span className="absolute -bottom-0.5 -end-0.5 flex h-3.5 w-3.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)]" />
-          </span>
+          <span className="absolute -bottom-0.5 -end-0.5 inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)]" />
         </div>
 
         <div className="min-w-0 flex-1">
@@ -76,7 +73,8 @@ export default function LiveClassCard({
           onJoin();
         }}
         disabled={joining}
-        className="h-10 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold shadow-[0_6px_16px_rgba(37,99,235,0.28)] flex items-center gap-1.5 flex-shrink-0 transition-transform duration-150 disabled:opacity-60 select-none"
+        aria-busy={joining}
+        className="h-10 px-4 bg-[#2563EB] hover:bg-[#1D4ED8] tm-pressable text-white rounded-full text-xs font-bold shadow-[0_6px_16px_rgba(37,99,235,0.28)] flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60 select-none"
       >
         {joining ? (
           <CircleNotch size={15} weight="bold" className="animate-spin" />

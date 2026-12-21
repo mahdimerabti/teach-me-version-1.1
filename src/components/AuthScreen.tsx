@@ -6,6 +6,7 @@ import { isAndroidNative, performAndroidGoogleSignIn, getSafeRedirectUrl, checkG
 import { validatePasswordStrength } from '../lib/security';
 import { pushBackHistoryState, useBackHandler } from '../lib/backNavigation';
 import OtpVerifyStep from './OtpVerifyStep';
+import { MorphButton, Shake } from './motion';
 
 type Role = 'student' | 'tutor' | 'admin';
 type AuthMode = 'welcome' | 'login' | 'register' | 'forgot';
@@ -24,6 +25,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [successInfo, setSuccessInfo] = useState('');
   const [showResendVerification, setShowResendVerification] = useState(false);
   const [resendingVerification, setResendingVerification] = useState(false);
@@ -35,6 +37,12 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const lockoutUntilRef = useRef<number>(0);
 
   const t = makeT(language);
+
+  useEffect(() => {
+    if (error) {
+      setErrorShakeKey((k) => k + 1);
+    }
+  }, [error]);
 
   useEffect(() => {
     if (!langMenuOpen) return;
@@ -876,7 +884,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             <button
               type="button"
               onClick={() => switchMode('register')}
-              className="w-full h-[54px] lg:h-[46px] rounded-full lg:rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base lg:text-sm font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 select-none"
+              className="w-full h-[54px] lg:h-[46px] rounded-full lg:rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base lg:text-sm font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] tm-pressable select-none"
             >
               {t('Get Started', 'ابدأ الآن', 'Commencer')}
             </button>
@@ -885,7 +893,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 select-none"
+                className="text-[#2563EB] font-bold hover:text-[#1D4ED8] py-1 px-1 tm-pressable select-none"
               >
                 {t('Sign In', 'تسجيل الدخول', 'Connexion')}
               </button>
@@ -920,7 +928,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 }
               }}
               aria-label={t('Back', 'رجوع', 'Retour')}
-              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-[transform,background-color] duration-150 select-none"
+              className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center tm-pressable select-none"
             >
               <svg
                 width="16"
@@ -941,7 +949,10 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         </div>
 
         {/* Elevated Frosted Glassmorphism Form Sheet (Mobile) / Centered Form Side (Desktop >= 1024px) */}
-        <div className="tm-auth-glass-sheet relative z-[3] flex-1 mt-2 rounded-t-[36px] px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col lg:mt-0 lg:rounded-none lg:bg-[var(--tm-surface)]! lg:backdrop-blur-none! lg:border-t-0! lg:shadow-none! lg:items-center lg:justify-center lg:px-10 xl:px-16 lg:py-8 lg:overflow-y-auto">
+        <div
+          key={mode}
+          className="tm-auth-glass-sheet tm-sheet-rise relative z-[3] flex-1 mt-2 rounded-t-[36px] px-6 pt-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col lg:mt-0 lg:rounded-none lg:bg-[var(--tm-surface)]! lg:backdrop-blur-none! lg:border-t-0! lg:shadow-none! lg:items-center lg:justify-center lg:px-10 xl:px-16 lg:py-8 lg:overflow-y-auto"
+        >
           {desktopLanguageSwitcher}
 
           <div className="w-full lg:max-w-[420px] flex-1 lg:flex-none flex flex-col">
@@ -1026,7 +1037,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   type="button"
                   aria-pressed={role === 'student'}
                   onClick={() => setRole('student')}
-                  className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold transition-colors duration-150 select-none ${role === 'student'
+                  className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold tm-pressable select-none ${role === 'student'
                     ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
                     : 'text-slate-600 lg:text-[var(--tm-ink-muted)] hover:text-[#0F172A] lg:hover:text-[var(--tm-ink)]'
                     }`}
@@ -1037,7 +1048,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   type="button"
                   aria-pressed={role === 'tutor'}
                   onClick={() => setRole('tutor')}
-                  className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold transition-colors duration-150 select-none ${role === 'tutor'
+                  className={`flex-1 h-10 lg:h-9 rounded-full lg:rounded-lg text-base lg:text-sm font-bold tm-pressable select-none ${role === 'tutor'
                     ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
                     : 'text-slate-600 lg:text-[var(--tm-ink-muted)] hover:text-[#0F172A] lg:hover:text-[var(--tm-ink)]'
                     }`}
@@ -1143,7 +1154,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                             }`}
                         >
                           <span
-                            className={`absolute top-[2px] left-[2px] w-3 h-3 rounded-full shadow-xs transition-transform duration-200 ease-out ${rememberMe ? 'bg-[#2563EB] translate-x-[14px]' : 'bg-white translate-x-0'
+                            className={`absolute top-[2px] start-[2px] w-3 h-3 rounded-full shadow-xs transition-transform duration-200 ease-out ${rememberMe ? 'bg-[#2563EB] ltr:translate-x-[14px] rtl:-translate-x-[14px]' : 'bg-white translate-x-0'
                               }`}
                           />
                         </span>
@@ -1171,12 +1182,14 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               )}
 
               {error && (
-                <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-2xl lg:rounded-xl text-sm font-medium leading-relaxed">
-                  <div className="flex items-start gap-2.5">
-                    <Warning size={18} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
-                    <p className="flex-1 text-start">{error}</p>
+                <Shake triggerKey={errorShakeKey}>
+                  <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-2xl lg:rounded-xl text-sm font-medium leading-relaxed">
+                    <div className="flex items-start gap-2.5">
+                      <Warning size={18} weight="fill" className="text-red-600 shrink-0 mt-0.5" />
+                      <p className="flex-1 text-start">{error}</p>
+                    </div>
                   </div>
-                </div>
+                </Shake>
               )}
 
               {showResendVerification && (successInfo || error) && (
@@ -1184,7 +1197,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   type="button"
                   onClick={handleResendVerification}
                   disabled={resendingVerification || loading}
-                  className="w-full h-11 px-4 rounded-full lg:rounded-xl border border-[#2563EB]/30 bg-blue-50/80 hover:bg-blue-100/80 active:scale-[0.98] text-[#2563EB] text-sm font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60 select-none"
+                  className="w-full h-11 px-4 rounded-full lg:rounded-xl border border-[#2563EB]/30 bg-blue-50/80 hover:bg-blue-100/80 text-[#2563EB] text-sm font-bold tm-pressable flex items-center justify-center gap-2 disabled:opacity-60 select-none"
                 >
                   {resendingVerification ? (
                     <>
@@ -1197,17 +1210,27 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 </button>
               )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-[54px] lg:h-[46px] mt-2 rounded-full lg:rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-base lg:text-sm font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] transition-transform duration-150 flex items-center justify-center gap-2 disabled:opacity-70 select-none"
-              >
-                {loading ? (
-                  <><CircleNotch size={20} weight="bold" className="animate-spin" /> {mode === 'login' ? t('Signing in...', 'جاري تسجيل الدخول...', 'Connexion...') : mode === 'forgot' ? t('Sending link...', 'جاري الإرسال...', 'Envoi...') : t('Creating account...', 'جاري إنشاء حساب...', 'Création...')}</>
-                ) : (
-                  mode === 'login' ? t('Sign In', 'تسجيل الدخول', 'Connexion') : mode === 'forgot' ? t('Send Reset Link', 'إرسال الرابط', 'Envoyer le lien') : t('Sign Up', 'إنشاء حساب', 'Inscription')
-                )}
-              </button>
+              <div className="pt-2">
+                <MorphButton
+                  type="submit"
+                  state={loading ? 'loading' : 'idle'}
+                  heightClass="h-[54px] lg:h-[46px]"
+                  loadingLabel={
+                    mode === 'login'
+                      ? t('Signing in...', 'جاري تسجيل الدخول...', 'Connexion...')
+                      : mode === 'forgot'
+                        ? t('Sending link...', 'جاري الإرسال...', 'Envoi...')
+                        : t('Creating account...', 'جاري إنشاء حساب...', 'Création...')
+                  }
+                  className={`text-base lg:text-sm ${loading ? '' : 'lg:rounded-xl'}`}
+                >
+                  {mode === 'login'
+                    ? t('Sign In', 'تسجيل الدخول', 'Connexion')
+                    : mode === 'forgot'
+                      ? t('Send Reset Link', 'إرسال الرابط', 'Envoyer le lien')
+                      : t('Sign Up', 'إنشاء حساب', 'Inscription')}
+                </MorphButton>
+              </div>
             </form>
             )}
 
@@ -1224,7 +1247,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={loading}
-                  className="w-full h-[52px] lg:h-[46px] px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 hover:bg-white dark:lg:hover:bg-slate-800 active:scale-[0.98] text-[#0F172A] lg:text-[var(--tm-ink)] text-base lg:text-sm font-semibold transition-transform duration-150 flex items-center justify-center gap-2.5 disabled:opacity-60 select-none"
+                  className="w-full h-[52px] lg:h-[46px] px-4 rounded-full lg:rounded-xl border-[1.5px] lg:border border-slate-300/70 lg:border-slate-200 dark:lg:border-slate-700 bg-white/85 lg:bg-[var(--tm-surface)] dark:lg:bg-slate-800/70 hover:bg-white dark:lg:hover:bg-slate-800 text-[#0F172A] lg:text-[var(--tm-ink)] text-base lg:text-sm font-semibold tm-pressable flex items-center justify-center gap-2.5 disabled:opacity-60 select-none"
                 >
                   <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />

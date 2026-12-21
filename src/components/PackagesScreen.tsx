@@ -18,37 +18,13 @@ import { CREDIT_PACKAGES, claimFreeTrialCredits, purchasePackage, useCreditBalan
 import { createChargilyCheckout, type ChargilyPaymentMethod } from '../lib/chargily';
 import { sanitizeExternalUrl } from '../lib/security';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
+import { CountUpText, MorphButton, SelectChip, SuccessCheck } from './motion';
 
 type Props = {
   language: 'en' | 'ar' | 'fr';
   onBack: () => void;
   onHistory: () => void;
 };
-
-type ConfettiPiece = {
-  dx: number;
-  dy: number;
-  rot: number;
-  color: string;
-  w: number;
-  h: number;
-  round?: boolean;
-};
-
-const CONFETTI_PIECES: ConfettiPiece[] = [
-  { dx: -84, dy: -46, rot: -140, color: '#2563EB', w: 7, h: 7, round: true },
-  { dx: -56, dy: -74, rot: 110, color: '#60A5FA', w: 8, h: 4 },
-  { dx: -24, dy: -82, rot: -85, color: '#10B981', w: 6, h: 6 },
-  { dx: 18, dy: -86, rot: 95, color: '#CBD5E1', w: 7, h: 4 },
-  { dx: 54, dy: -72, rot: 145, color: '#2563EB', w: 6, h: 6, round: true },
-  { dx: 82, dy: -42, rot: -120, color: '#10B981', w: 8, h: 4 },
-  { dx: -78, dy: 12, rot: 75, color: '#CBD5E1', w: 6, h: 6, round: true },
-  { dx: -44, dy: 34, rot: -65, color: '#60A5FA', w: 7, h: 4 },
-  { dx: 46, dy: 32, rot: 85, color: '#60A5FA', w: 6, h: 6 },
-  { dx: 78, dy: 10, rot: -110, color: '#2563EB', w: 7, h: 4 },
-  { dx: -12, dy: -56, rot: 160, color: '#10B981', w: 5, h: 5, round: true },
-  { dx: 28, dy: -52, rot: -150, color: '#CBD5E1', w: 6, h: 4 },
-];
 
 const THUMB_SIZE = 48;
 const TRACK_PADDING = 4;
@@ -231,35 +207,13 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
 
   const maxTravelPx = trackRef.current ? Math.max(0, trackRef.current.clientWidth - THUMB_SIZE - TRACK_PADDING * 2) : 0;
   const thumbOffsetPx = (isRtl ? -1 : 1) * dragProgress * maxTravelPx;
+  const trackFillScale =
+    dragProgress > 0 && trackRef.current && trackRef.current.clientWidth > 0
+      ? Math.min(1, (dragProgress * maxTravelPx + THUMB_SIZE + TRACK_PADDING * 2) / trackRef.current.clientWidth)
+      : dragProgress;
 
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      {showConfetti && (
-        <style>{`
-          @keyframes tmConfettiPop {
-            0% {
-              opacity: 1;
-              transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
-            }
-            75% {
-              opacity: 1;
-            }
-            100% {
-              opacity: 0;
-              transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot)) scale(1);
-            }
-          }
-          .tm-confetti-piece {
-            animation: tmConfettiPop 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-            will-change: transform, opacity;
-          }
-          @media (prefers-reduced-motion: reduce) {
-            .tm-confetti-piece {
-              display: none !important;
-            }
-          }
-        `}</style>
-      )}
 
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
@@ -287,7 +241,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
               </div>
               <div className="min-w-0">
                 <p className="text-[28px] font-extrabold tm-ink leading-none tabular-nums">
-                  {balance}
+                  <CountUpText value={balance} />
                 </p>
                 <p className="text-xs font-semibold tm-ink-muted mt-1">
                   {t('credits available', 'رصيد متاح', 'crédits disponibles')}
@@ -308,34 +262,15 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
           {/* Tactile Swipe-to-Claim Free Credits Card */}
           {!PAID_PLANS_ENABLED && (
             <section className="tm-soft-card rounded-[24px] p-6 text-center relative overflow-hidden hover:translate-y-0 active:scale-100">
-              {/* Subtle CSS Confetti Burst */}
-              {showConfetti && (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
-                  {CONFETTI_PIECES.map((piece, idx) => (
-                    <span
-                      key={idx}
-                      className="tm-confetti-piece absolute"
-                      style={{
-                        width: piece.w,
-                        height: piece.h,
-                        borderRadius: piece.round ? '9999px' : '2px',
-                        backgroundColor: piece.color,
-                        ['--dx' as string]: `${piece.dx}px`,
-                        ['--dy' as string]: `${piece.dy}px`,
-                        ['--rot' as string]: `${piece.rot}deg`,
-                      }}
-                    />
-                  ))}
+              {isTrialUnlocked ? (
+                <div className="mx-auto flex justify-center">
+                  <SuccessCheck size={64} confetti={showConfetti} />
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-[#2563EB]/10 text-[#2563EB]">
+                  <Gift size={30} weight="regular" />
                 </div>
               )}
-
-              <div
-                className={`w-16 h-16 rounded-full mx-auto flex items-center justify-center transition-colors duration-200 ${
-                  isTrialUnlocked ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400' : 'bg-[#2563EB]/10 text-[#2563EB]'
-                }`}
-              >
-                {isTrialUnlocked ? <Check size={30} weight="bold" /> : <Gift size={30} weight="regular" />}
-              </div>
 
               <h2 className="font-extrabold tm-ink text-[17px] leading-snug mt-4">
                 {t('Claim Your Free Credits', 'استلم رصيدك المجاني', 'Réclamez vos crédits gratuits')}
@@ -370,11 +305,11 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                     {/* Active progress fill */}
                     <div
                       aria-hidden="true"
-                      className={`absolute top-0 bottom-0 bg-[#2563EB]/15 pointer-events-none ${
-                        isRtl ? 'right-0' : 'left-0'
-                      } ${isDragging ? '' : 'transition-[width] duration-200'}`}
+                      className={`absolute inset-0 bg-[#2563EB]/15 pointer-events-none origin-left rtl:origin-right ${
+                        isDragging ? '' : 'transition-transform duration-200'
+                      }`}
                       style={{
-                        width: dragProgress > 0 ? `${dragProgress * maxTravelPx + THUMB_SIZE + TRACK_PADDING * 2}px` : 0,
+                        transform: `scaleX(${Math.max(0, Math.min(1, trackFillScale))})`,
                       }}
                     />
 
@@ -535,12 +470,12 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       {/* Chargily Checkout Modal */}
       {PAID_PLANS_ENABLED && selectedPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:p-6">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !loadingCheckout && setSelectedPkg(null)} />
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => !loadingCheckout && setSelectedPkg(null)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Secure Checkout', 'إتمام الدفع الإلكتروني الآمن', 'Paiement sécurisé')}
-            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-md lg:max-w-lg shadow-2xl animate-slide-up text-start hover:translate-y-0 active:scale-100"
+            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-md lg:max-w-lg shadow-2xl tm-dialog-pop text-start hover:translate-y-0 active:scale-100"
           >
             <div className="flex items-center gap-3 border-b tm-border pb-4 mb-4">
               <div className="w-10 h-10 rounded-xl tm-icon-well flex items-center justify-center shrink-0">
@@ -573,11 +508,10 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
 
             <p className="text-xs font-bold tm-ink mb-2">{t('Select Payment Card:', 'اختر بطاقة الدفع:', 'Choisissez votre carte :')}</p>
             <div className="grid grid-cols-2 gap-3 mb-6">
-              <button
-                type="button"
-                aria-pressed={paymentMethod === 'edahabia'}
+              <SelectChip
+                selected={paymentMethod === 'edahabia'}
                 onClick={() => setPaymentMethod('edahabia')}
-                className={`p-3.5 rounded-2xl border text-center transition-colors flex flex-col items-center gap-1.5 ${
+                className={`p-3.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 ${
                   paymentMethod === 'edahabia'
                     ? 'border-[#2563EB] bg-[#2563EB]/8 tm-ink'
                     : 'tm-border tm-ink-muted'
@@ -587,13 +521,12 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                   EDAHABIA
                 </div>
                 <span className="text-xs font-bold">{t('Edahabia (Algérie Poste)', 'الذهبية (بريد الجزائر)', 'Edahabia (Algérie Poste)')}</span>
-              </button>
+              </SelectChip>
 
-              <button
-                type="button"
-                aria-pressed={paymentMethod === 'cib'}
+              <SelectChip
+                selected={paymentMethod === 'cib'}
                 onClick={() => setPaymentMethod('cib')}
-                className={`p-3.5 rounded-2xl border text-center transition-colors flex flex-col items-center gap-1.5 ${
+                className={`p-3.5 rounded-2xl border text-center flex flex-col items-center gap-1.5 ${
                   paymentMethod === 'cib'
                     ? 'border-[#2563EB] bg-[#2563EB]/8 tm-ink'
                     : 'tm-border tm-ink-muted'
@@ -603,7 +536,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                   CIB
                 </div>
                 <span className="text-xs font-bold">{t('CIB (Interbank Card)', 'CIB (البنكية)', 'CIB (Carte interbancaire)')}</span>
-              </button>
+              </SelectChip>
             </div>
 
             <div className="flex gap-3">
@@ -615,24 +548,19 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
               >
                 {t('Cancel', 'إلغاء', 'Annuler')}
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmChargilyPayment}
-                disabled={loadingCheckout}
-                className="flex-[2] h-11 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white font-bold rounded-full text-xs transition-transform flex items-center justify-center gap-2 disabled:opacity-70"
-              >
-                {loadingCheckout ? (
-                  <>
-                    <CircleNotch size={16} weight="bold" className="animate-spin" />
-                    <span>{t('Processing...', 'جاري المعالجة...', 'Traitement...')}</span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowSquareOut size={16} weight="regular" />
-                    <span>{t('Proceed to Checkout', 'متابعة الدفع', 'Procéder au paiement')}</span>
-                  </>
-                )}
-              </button>
+              <div className="flex-[2]">
+                <MorphButton
+                  type="button"
+                  state={loadingCheckout ? 'loading' : 'idle'}
+                  heightClass="h-11"
+                  loadingLabel={t('Processing...', 'جاري المعالجة...', 'Traitement...')}
+                  onClick={handleConfirmChargilyPayment}
+                  className="text-xs"
+                >
+                  <ArrowSquareOut size={16} weight="regular" />
+                  <span>{t('Proceed to Checkout', 'متابعة الدفع', 'Procéder au paiement')}</span>
+                </MorphButton>
+              </div>
             </div>
           </div>
         </div>
@@ -641,15 +569,15 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       {/* Purchase Success Modal */}
       {justPurchased && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setJustPurchased(null)} />
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm tm-scrim-fade" onClick={() => setJustPurchased(null)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Payment Successful', 'تم الدفع بنجاح', 'Paiement réussi')}
-            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-sm lg:max-w-md text-center animate-slide-up shadow-2xl hover:translate-y-0 active:scale-100"
+            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-sm lg:max-w-md text-center tm-dialog-pop shadow-2xl hover:translate-y-0 active:scale-100"
           >
-            <div className="w-14 h-14 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 mx-auto mb-3.5 flex items-center justify-center">
-              <Check size={28} weight="bold" />
+            <div className="mx-auto mb-3.5 flex justify-center">
+              <SuccessCheck size={64} confetti />
             </div>
             <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful', 'تم الدفع بنجاح', 'Paiement réussi')}</h3>
             <p className="text-sm tm-ink-muted mt-2">
@@ -660,7 +588,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
               )}
             </p>
             <p className="text-2xl font-extrabold tm-brand-text mt-3 tabular-nums">
-              {balance} {t('credits', 'رصيد', 'crédits')}
+              <CountUpText value={balance} /> {t('credits', 'رصيد', 'crédits')}
             </p>
             <button
               type="button"
