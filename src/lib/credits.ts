@@ -107,7 +107,14 @@ export async function fetchBalanceAndHistory(force = false): Promise<void> {
         .limit(100);
 
       // Auto-grant starter free trial credits if this student has zero credit history during free trial
-      if (!PAID_PLANS_ENABLED && !hasAttemptedAutoGrant && resolvedBalance === 0 && (!historyData || historyData.length === 0)) {
+      // Skip if FREE_TRIAL_INITIAL_CREDITS is 0 (user explicitly wants 0 balance)
+      if (
+        !PAID_PLANS_ENABLED
+        && !hasAttemptedAutoGrant
+        && resolvedBalance === 0
+        && (!historyData || historyData.length === 0)
+        && FREE_TRIAL_INITIAL_CREDITS > 0
+      ) {
         hasAttemptedAutoGrant = true;
         const { data: claimRes } = await supabase.rpc('claim_free_trial_credits', {
           p_amount: FREE_TRIAL_INITIAL_CREDITS
