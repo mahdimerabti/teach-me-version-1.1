@@ -1248,7 +1248,7 @@ export default function ZoomViewerWidget({
       if (!canDraw) return;
       if (ephemeral) {
         const now = Date.now();
-        if (now - lastEphemeralBroadcastRef.current < 60) return;
+        if (now - lastEphemeralBroadcastRef.current < 100) return;
         lastEphemeralBroadcastRef.current = now;
       }
       onBroadcastEvent?.({ type: 'object-upsert', object: updated, ephemeral });
@@ -1261,7 +1261,7 @@ export default function ZoomViewerWidget({
       if (!canDraw) return;
       if (ephemeral) {
         const now = Date.now();
-        if (now - lastEphemeralBroadcastRef.current < 60) return;
+        if (now - lastEphemeralBroadcastRef.current < 100) return;
         lastEphemeralBroadcastRef.current = now;
       }
       onBroadcastEvent?.({ type: 'stroke-update', stroke: updated, ephemeral });
@@ -2320,7 +2320,7 @@ export default function ZoomViewerWidget({
     lastLaserPointRef.current = worldPt;
     ensureLaserLoop();
 
-    if (forceBroadcast || now - lastLaserBroadcastRef.current >= 40) {
+    if (forceBroadcast || now - lastLaserBroadcastRef.current >= 100) {
       lastLaserBroadcastRef.current = now;
       onBroadcastEvent?.({
         type: 'laser',
