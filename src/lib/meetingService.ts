@@ -366,11 +366,11 @@ let inflightIceServers: Promise<RTCIceServer[]> | null = null;
  * caches them in memory for 10 minutes, merges with Google STUN fallbacks, and
  * gracefully falls back to `ICE_SERVERS` on error or timeout.
  */
-export async function fetchIceServers(): Promise<RTCIceServer[]> {
-  if (cachedIceServers && Date.now() < cachedIceServers.expiresAt) {
+export async function fetchIceServers(forceRefresh = false): Promise<RTCIceServer[]> {
+  if (!forceRefresh && cachedIceServers && Date.now() < cachedIceServers.expiresAt) {
     return cachedIceServers.servers;
   }
-  if (inflightIceServers) {
+  if (!forceRefresh && inflightIceServers) {
     return inflightIceServers;
   }
 
@@ -618,6 +618,7 @@ export class LiveRoomController {
   private allowedDrawers = new Set<string>();
   private verifiedHostIds = new Set<string>();
   private seenStrokeIds = new Set<string>();
+  private seenObjectVersions = new Map<string, string>();
   private localStream: MediaStream | null = null;
   private customVideoTrack: MediaStreamTrack | null = null;
   private isCustomVideoScreenShare = false;
@@ -626,7 +627,7 @@ export class LiveRoomController {
   private iceRestartCounts = new Map<string, number>();
   private iceRestartTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private peerOffererFlags = new Map<string, boolean>();
-  private pendingRenegotiations = new Set<string>();
+  private pendingRenegotiations = new Map<string, RTCOfferOptions | undefined>();
   private permissionsLoadedPromise: Promise<void> | null = null;
   private ensureRoomPromise: Promise<void> | null = null;
   private permissionsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -850,6 +851,11 @@ export class LiveRoomController {
             await this.refreshPermissions();
             if (this.isDestroyed || !this.isUserAllowedToDraw(ev.object.senderId)) return;
           }
+          if (!ev.ephemeral) {
+            const sig = this.getObjectVersionSig(ev.object);
+            if (this.seenObjectVersions.get(ev.object.id) === sig) return;
+            this.markObjectVersionSeen(ev.object.id, sig);
+          }
         } else if (
           ev.type === 'object-delete' ||
           ev.type === 'stroke-delete' ||
@@ -863,6 +869,7 @@ export class LiveRoomController {
           }
           if (ev.type === 'clear') {
             this.seenStrokeIds.clear();
+            this.seenObjectVersions.clear();
           }
         } else if (ev.type === 'viewport' || ev.type === 'material') {
           if (!ev.senderId) return;
@@ -982,24 +989,28 @@ export class LiveRoomController {
             const signedUrl = row.storage_path ? await getWhiteboardMediaSignedUrl(row.storage_path) : null;
             if (this.isDestroyed) return;
             const { kind, textContent } = decodeWhiteboardObjectKindAndText(row.kind, row.text_content);
+            const objPayload: WhiteboardObjectPayload = {
+              id: row.id,
+              kind,
+              storagePath: row.storage_path || null,
+              signedUrl,
+              textContent,
+              color: row.color || '#0F172A',
+              fontSize: Number(row.font_size || 22),
+              x: Number(row.x || 0),
+              y: Number(row.y || 0),
+              width: Number(row.width || 320),
+              height: Number(row.height || 240),
+              rotation: Number(row.rotation || 0),
+              zIndex: Number(row.z_index || 1),
+              senderId: row.sender_id
+            };
+            const sig = this.getObjectVersionSig(objPayload);
+            if (this.seenObjectVersions.get(objPayload.id) === sig) return;
+            this.markObjectVersionSeen(objPayload.id, sig);
             this.callbacks.onWhiteboardSync({
               type: 'object-upsert',
-              object: {
-                id: row.id,
-                kind,
-                storagePath: row.storage_path || null,
-                signedUrl,
-                textContent,
-                color: row.color || '#0F172A',
-                fontSize: Number(row.font_size || 22),
-                x: Number(row.x || 0),
-                y: Number(row.y || 0),
-                width: Number(row.width || 320),
-                height: Number(row.height || 240),
-                rotation: Number(row.rotation || 0),
-                zIndex: Number(row.z_index || 1),
-                senderId: row.sender_id
-              }
+              object: objPayload
             });
           } else if (payload.eventType === 'DELETE' && payload.old?.id) {
             this.callbacks.onWhiteboardSync({
@@ -1212,6 +1223,18 @@ export class LiveRoomController {
     }
   }
 
+  private getObjectVersionSig(obj: WhiteboardObjectPayload): string {
+    return `${obj.kind}|${obj.x}|${obj.y}|${obj.width}|${obj.height}|${obj.rotation}|${obj.zIndex}|${obj.color || ''}|${obj.textContent || ''}|${obj.storagePath || ''}`;
+  }
+
+  private markObjectVersionSeen(objectId: string, sig: string): void {
+    this.seenObjectVersions.set(objectId, sig);
+    if (this.seenObjectVersions.size > 1000) {
+      const firstKey = this.seenObjectVersions.keys().next().value;
+      if (firstKey !== undefined) this.seenObjectVersions.delete(firstKey);
+    }
+  }
+
   private clearIceRestartTimer(peerId: string): void {
     const timer = this.iceRestartTimers.get(peerId);
     if (timer) {
@@ -1233,29 +1256,47 @@ export class LiveRoomController {
     this.iceRestartCounts.set(peerId, attempts + 1);
     const isOfferer = this.peerOffererFlags.get(peerId) ?? this.isOffererForPeer(peerId);
 
-    try {
-      if (typeof pc.restartIce === 'function') {
-        pc.restartIce();
+    const runRestart = async () => {
+      // Refresh TURN credentials if cache expired (e.g., 1h+ live session) before restarting ICE
+      if (!cachedIceServers || Date.now() >= cachedIceServers.expiresAt) {
+        try {
+          const freshServers = await fetchIceServers(true);
+          if (this.isDestroyed || this.peers.get(peerId) !== pc || pc.connectionState === 'closed') return;
+          this.iceServers = freshServers;
+          if (typeof pc.setConfiguration === 'function') {
+            pc.setConfiguration({ iceServers: freshServers, iceCandidatePoolSize: 4 });
+          }
+        } catch (_) {}
       }
-    } catch (_) {}
 
-    if (isOfferer) {
-      this.sendOfferToPeer(peerId, pc, {
-        iceRestart: true,
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: true
-      }).catch(() => {});
-    } else if (this.channel) {
-      this.channel.send({
-        type: 'broadcast',
-        event: 'webrtc-signal',
-        payload: {
-          from: this.localUser.userId,
-          to: peerId,
-          signalType: 'ice-restart-request'
+      if (this.isDestroyed || this.peers.get(peerId) !== pc || pc.connectionState === 'closed') return;
+
+      try {
+        if (typeof pc.restartIce === 'function') {
+          pc.restartIce();
         }
-      });
-    }
+      } catch (_) {}
+
+      if (isOfferer) {
+        this.sendOfferToPeer(peerId, pc, {
+          iceRestart: true,
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true
+        }).catch(() => {});
+      } else if (this.channel) {
+        this.channel.send({
+          type: 'broadcast',
+          event: 'webrtc-signal',
+          payload: {
+            from: this.localUser.userId,
+            to: peerId,
+            signalType: 'ice-restart-request'
+          }
+        });
+      }
+    };
+
+    void runRestart();
   }
 
   private async sendOfferToPeer(
@@ -1265,7 +1306,12 @@ export class LiveRoomController {
   ): Promise<void> {
     if (this.isDestroyed || pc.connectionState === 'closed' || this.peers.get(peerId) !== pc) return;
     if (pc.signalingState !== 'stable') {
-      this.pendingRenegotiations.add(peerId);
+      const existing = this.pendingRenegotiations.get(peerId);
+      const mergedOptions: RTCOfferOptions | undefined =
+        options?.iceRestart || existing?.iceRestart
+          ? { ...(existing || {}), ...(options || {}), iceRestart: true }
+          : options || existing;
+      this.pendingRenegotiations.set(peerId, mergedOptions);
       return;
     }
     this.pendingRenegotiations.delete(peerId);
@@ -1444,8 +1490,9 @@ export class LiveRoomController {
     pc.onsignalingstatechange = () => {
       if (this.isDestroyed || this.peers.get(peerId) !== pc) return;
       if (pc.signalingState === 'stable' && this.pendingRenegotiations.has(peerId)) {
+        const queuedOptions = this.pendingRenegotiations.get(peerId);
         this.pendingRenegotiations.delete(peerId);
-        this.sendOfferToPeer(peerId, pc).catch(() => {});
+        this.sendOfferToPeer(peerId, pc, queuedOptions).catch(() => {});
       }
     };
 
@@ -2274,6 +2321,7 @@ export class LiveRoomController {
     this.peers.clear();
     this.remoteStreams.clear();
     this.signalQueues.clear();
+    this.seenObjectVersions.clear();
     this.pendingCandidates.clear();
     this.iceRestartCounts.clear();
     this.peerOffererFlags.clear();
