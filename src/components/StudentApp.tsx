@@ -60,6 +60,7 @@ import PackagesScreen from './PackagesScreen';
 import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
 import LiveClassCard from './LiveClassCard';
+import StudentWelcomeIntro from './StudentWelcomeIntro';
 import {
   CountUpText,
   MorphButton,
@@ -168,6 +169,33 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [tutorBookedSessions, setTutorBookedSessions] = useState<any[]>([]);
   const [liveRoomId, setLiveRoomId] = useState<string | null>(null);
   const [selectedScheduleDayIdx, setSelectedScheduleDayIdx] = useState<number>(() => new Date().getDay());
+  const [showWelcomeIntro, setShowWelcomeIntro] = useState<boolean>(() => {
+    if (initialRoomId) return false;
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('previewIntro') === '1') return true;
+      }
+      if (!user?.id) return false;
+      return !localStorage.getItem(`tm_student_intro_seen_${user.id}`);
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissWelcomeIntro = useCallback(() => {
+    try {
+      if (user?.id) {
+        localStorage.setItem(`tm_student_intro_seen_${user.id}`, '1');
+      }
+      if (typeof window !== 'undefined' && window.location.search.includes('previewIntro=')) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('previewIntro');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {}
+    setShowWelcomeIntro(false);
+  }, [user?.id]);
 
   const [studentName, setStudentName] = useState(user.name);
   const [studentAvatarUrl, setStudentAvatarUrl] = useState<string>(user.avatarUrl || '');
@@ -3061,7 +3089,28 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   })();
 
   if (screen === 'home' && activeNav === 'home') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <>
+    {showWelcomeIntro && (
+      <StudentWelcomeIntro
+        tutors={tutorsList}
+        language={language}
+        onChangeLanguage={onChangeLanguage}
+        isDark={themeMode === 'dark'}
+        onContinue={handleDismissWelcomeIntro}
+        onSelectTutor={(tutor) => {
+          handleDismissWelcomeIntro();
+          setSelectedTutor(tutor);
+          nav('tutor-profile');
+        }}
+      />
+    )}
+    <div
+      className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden transition-transform duration-500"
+      style={{
+        transform: showWelcomeIntro ? 'scale(0.975)' : 'scale(1)',
+        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
+    >
       {upcomingBanner && (
         <div className="hidden lg:flex bg-[#2563EB] text-white px-8 xl:px-10 py-2.5 items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -3690,6 +3739,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
     </div>
+    </>
   );
 
   if (screen === 'categories') return (

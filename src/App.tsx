@@ -13,6 +13,7 @@ const StudentApp = lazy(() => import('./components/StudentApp'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const AdminOtpGate = lazy(() => import('./components/AdminOtpGate'));
 const SetPasswordModal = lazy(() => import('./components/SetPasswordModal'));
+const StudentWelcomeIntro = lazy(() => import('./components/StudentWelcomeIntro'));
 
 const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
 
@@ -55,6 +56,16 @@ export default function App() {
   appStateRef.current = appState;
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
+  const [previewIntroOverlay, setPreviewIntroOverlay] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('previewIntro') === '1';
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('previewIntro') === '1') {
+      setPreviewIntroOverlay(true);
+    }
+  }, []);
   const consumedOAuthCodesRef = useRef<Set<string>>(new Set());
   const [tutorProfile, setTutorProfile] = useState<TutorProfile | null>(null);
   const [language, setLanguage] = useState<'en' | 'ar' | 'fr'>(() => {
@@ -938,6 +949,23 @@ export default function App() {
       <div key={appState} className="animate-fade-in">
         {screen}
       </div>
+      {previewIntroOverlay && appState !== 'student-app' ? (
+        <Suspense fallback={null}>
+          <StudentWelcomeIntro
+            tutors={[]}
+            language={language}
+            onChangeLanguage={setLanguage}
+            onContinue={() => {
+              setPreviewIntroOverlay(false);
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('previewIntro');
+                window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+              } catch {}
+            }}
+          />
+        </Suspense>
+      ) : null}
       {isSetPasswordOpen ? (
         <Suspense fallback={null}>
           <SetPasswordModal
