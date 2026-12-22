@@ -1,24 +1,43 @@
 package com.teachme.app;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.Image;
+import android.media.ImageReader;
 import android.media.MediaScannerConnection;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.HandlerThread;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -33,9 +52,11 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +66,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class MainActivity extends BridgeActivity {
     private static final int WEBRTC_PERMISSION_REQUEST_CODE = 1001;
+    private static final int FILE_CHOOSER_REQUEST_CODE = 1002;
+    private static final int MEDIA_PROJECTION_REQUEST_CODE = 1003;
     private static final String CUSTOM_SCHEME = "com.teachme.app";
     private static final String CLEAN_CHROME_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36";
@@ -53,6 +76,14 @@ public class MainActivity extends BridgeActivity {
     private final Set<String> requestedAndroidPermissions = new HashSet<>();
     private int activePermissionDialogCount = 0;
     private final ConcurrentHashMap<String, ActiveDownloadTransfer> activeDownloadTransfers = new ConcurrentHashMap<>();
+    private ValueCallback<Uri[]> pendingFilePathCallback = null;
+    private MediaProjection mediaProjection = null;
+    private VirtualDisplay virtualDisplay = null;
+    private ImageReader screenImageReader = null;
+    private HandlerThread screenCaptureThread = null;
+    private Handler screenCaptureHandler = null;
+    private volatile long lastScreenFrameMs = 0L;
+    private volatile boolean isScreenSharingNative = false;
     private int lastSafeTopDp = 0;
     private int lastSafeBottomDp = 0;
     private int lastSafeLeftDp = 0;
@@ -117,6 +148,15 @@ public class MainActivity extends BridgeActivity {
                     @Override
                     public void onPermissionRequest(final PermissionRequest request) {
                         runOnUiThread(() -> handleWebViewPermissionRequest(request));
+                    }
+
+                    @Override
+                    public boolean onShowFileChooser(
+                            WebView webView,
+                            ValueCallback<Uri[]> filePathCallback,
+                            WebChromeClient.FileChooserParams fileChooserParams
+                    ) {
+                        return handleShowFileChooser(filePathCallback, fileChooserParams);
                     }
                 });
             }
@@ -261,12 +301,273 @@ public class MainActivity extends BridgeActivity {
         String host = origin.getHost();
         if (!"https".equalsIgnoreCase(scheme) || host == null) return false;
         String h = host.toLowerCase();
-        return h.equals("teachmelearn.netlify.app")
-                || h.equals("teach-me-app-one.vercel.app")
+        return h.equals("www.teachme.cv")
+                || h.equals("teachme.cv")
                 || h.equals("teach-me-web.vercel.app")
-                || h.equals("meet.jit.si")
-                || h.endsWith(".jit.si")
+                || h.equals("teach-me-app-one.vercel.app")
+                || h.equals("teachmelearn.netlify.app")
                 || h.equals("localhost");
+    }
+
+    /**
+     * Reliable Android SAF file chooser fixing Capacitor BridgeWebChromeClient multi-MIME bug
+     * (where accept="application/pdf,.pdf" or "image/*,application/pdf" hid PDFs/images).
+     */
+    private boolean handleShowFileChooser(
+            ValueCallback<Uri[]> filePathCallback,
+            WebChromeClient.FileChooserParams fileChooserParams
+    ) {
+        if (pendingFilePathCallback != null) {
+            try {
+                pendingFilePathCallback.onReceiveValue(null);
+            } catch (Exception ignored) {
+            }
+            pendingFilePathCallback = null;
+        }
+        pendingFilePathCallback = filePathCallback;
+
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+
+            List<String> mimeTypes = new ArrayList<>();
+            if (fileChooserParams != null && fileChooserParams.getAcceptTypes() != null) {
+                for (String raw : fileChooserParams.getAcceptTypes()) {
+                    if (raw == null) continue;
+                    for (String part : raw.split(",")) {
+                        String t = part.trim();
+                        if (t.isEmpty()) continue;
+                        if (t.startsWith(".")) {
+                            String ext = t.substring(1).toLowerCase();
+                            String mapped = "pdf".equals(ext)
+                                    ? "application/pdf"
+                                    : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                            if (mapped != null && !mimeTypes.contains(mapped)) {
+                                mimeTypes.add(mapped);
+                            }
+                        } else if (!mimeTypes.contains(t)) {
+                            mimeTypes.add(t);
+                        }
+                    }
+                }
+            }
+            if (!mimeTypes.isEmpty()) {
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+            }
+            boolean allowMultiple = fileChooserParams != null
+                    && fileChooserParams.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE;
+            if (allowMultiple) {
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+            return true;
+        } catch (Exception e) {
+            e.printStackTrace();
+            if (pendingFilePathCallback != null) {
+                pendingFilePathCallback.onReceiveValue(null);
+                pendingFilePathCallback = null;
+            }
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
+            ValueCallback<Uri[]> callback = pendingFilePathCallback;
+            pendingFilePathCallback = null;
+            if (callback != null) {
+                Uri[] results = null;
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    ClipData clipData = data.getClipData();
+                    if (clipData != null && clipData.getItemCount() > 0) {
+                        results = new Uri[clipData.getItemCount()];
+                        for (int i = 0; i < clipData.getItemCount(); i++) {
+                            results[i] = clipData.getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                    }
+                }
+                try {
+                    callback.onReceiveValue(results);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+            return;
+        }
+
+        if (requestCode == MEDIA_PROJECTION_REQUEST_CODE) {
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                startMediaProjectionPipeline(resultCode, data);
+            } else {
+                stopMediaProjectionPipeline();
+                notifyWebScreenShareState("denied");
+            }
+            return;
+        }
+
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private void notifyWebScreenShareState(final String state) {
+        if (this.getBridge() == null || this.getBridge().getWebView() == null) return;
+        final WebView webView = this.getBridge().getWebView();
+        final String js = "try{window.__tmOnNativeScreenState&&window.__tmOnNativeScreenState('" + state + "');}catch(e){}";
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
+    private void startMediaProjectionPipeline(int resultCode, Intent data) {
+        try {
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) {
+                stopMediaProjectionPipeline();
+                notifyWebScreenShareState("error");
+                return;
+            }
+            mediaProjection = mpm.getMediaProjection(resultCode, data);
+            if (mediaProjection == null) {
+                stopMediaProjectionPipeline();
+                notifyWebScreenShareState("error");
+                return;
+            }
+
+            DisplayMetrics metrics = getResources().getDisplayMetrics();
+            int rawW = Math.max(360, metrics.widthPixels);
+            int rawH = Math.max(640, metrics.heightPixels);
+            int maxDim = 720;
+            float scale = Math.min(1f, (float) maxDim / Math.max(rawW, rawH));
+            final int capW = Math.max(320, (Math.round(rawW * scale) / 2) * 2);
+            final int capH = Math.max(320, (Math.round(rawH * scale) / 2) * 2);
+            int dpi = Math.max(120, metrics.densityDpi);
+
+            screenCaptureThread = new HandlerThread("TeachMeScreenCapture");
+            screenCaptureThread.start();
+            screenCaptureHandler = new Handler(screenCaptureThread.getLooper());
+
+            mediaProjection.registerCallback(new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    runOnUiThread(() -> {
+                        stopMediaProjectionPipeline();
+                        notifyWebScreenShareState("stopped");
+                    });
+                }
+            }, screenCaptureHandler);
+
+            screenImageReader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+            screenImageReader.setOnImageAvailableListener(reader -> {
+                Image image = null;
+                try {
+                    image = reader.acquireLatestImage();
+                    if (image == null || !isScreenSharingNative) return;
+                    long now = System.currentTimeMillis();
+                    if (now - lastScreenFrameMs < 95L) return; // ~10 fps cap
+                    lastScreenFrameMs = now;
+
+                    Image.Plane[] planes = image.getPlanes();
+                    if (planes == null || planes.length == 0) return;
+                    ByteBuffer buffer = planes[0].getBuffer();
+                    int pixelStride = planes[0].getPixelStride();
+                    int rowStride = planes[0].getRowStride();
+                    int rowPadding = rowStride - pixelStride * capW;
+
+                    Bitmap fullBmp = Bitmap.createBitmap(
+                            capW + rowPadding / pixelStride,
+                            capH,
+                            Bitmap.Config.ARGB_8888
+                    );
+                    fullBmp.copyPixelsFromBuffer(buffer);
+                    Bitmap cropped = rowPadding > 0
+                            ? Bitmap.createBitmap(fullBmp, 0, 0, capW, capH)
+                            : fullBmp;
+
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    cropped.compress(Bitmap.CompressFormat.JPEG, 66, baos);
+                    if (cropped != fullBmp) cropped.recycle();
+                    fullBmp.recycle();
+
+                    String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        final WebView webView = getBridge().getWebView();
+                        final String js = "try{window.__tmOnNativeScreenFrame&&window.__tmOnNativeScreenFrame('data:image/jpeg;base64," + b64 + "'," + capW + "," + capH + ");}catch(e){}";
+                        webView.post(() -> webView.evaluateJavascript(js, null));
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (image != null) {
+                        try {
+                            image.close();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }, screenCaptureHandler);
+
+            virtualDisplay = mediaProjection.createVirtualDisplay(
+                    "TeachMeScreenShare",
+                    capW,
+                    capH,
+                    dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    screenImageReader.getSurface(),
+                    null,
+                    screenCaptureHandler
+            );
+            isScreenSharingNative = true;
+            notifyWebScreenShareState("started");
+        } catch (Exception e) {
+            e.printStackTrace();
+            stopMediaProjectionPipeline();
+            notifyWebScreenShareState("error");
+        }
+    }
+
+    private void stopMediaProjectionPipeline() {
+        isScreenSharingNative = false;
+        try {
+            if (virtualDisplay != null) {
+                virtualDisplay.release();
+                virtualDisplay = null;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (screenImageReader != null) {
+                screenImageReader.setOnImageAvailableListener(null, null);
+                screenImageReader.close();
+                screenImageReader = null;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (mediaProjection != null) {
+                mediaProjection.stop();
+                mediaProjection = null;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (screenCaptureThread != null) {
+                screenCaptureThread.quitSafely();
+                screenCaptureThread = null;
+                screenCaptureHandler = null;
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            stopService(new Intent(this, ScreenCaptureService.class));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        stopMediaProjectionPipeline();
+        super.onDestroy();
     }
 
     private void handleWebViewPermissionRequest(final PermissionRequest request) {
@@ -521,6 +822,84 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
+            });
+        }
+
+        @JavascriptInterface
+        public void setLiveAudioMode(final boolean active, final boolean speakerOn) {
+            runOnUiThread(() -> {
+                try {
+                    AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    if (am == null) return;
+                    if (active) {
+                        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            if (speakerOn) {
+                                for (AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                                    if (dev.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                                        am.setCommunicationDevice(dev);
+                                        break;
+                                    }
+                                }
+                            } else {
+                                am.clearCommunicationDevice();
+                            }
+                        } else {
+                            //noinspection deprecation
+                            am.setSpeakerphoneOn(speakerOn);
+                        }
+                    } else {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            am.clearCommunicationDevice();
+                        } else {
+                            //noinspection deprecation
+                            am.setSpeakerphoneOn(false);
+                        }
+                        am.setMode(AudioManager.MODE_NORMAL);
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean isNativeScreenShareSupported() {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP;
+        }
+
+        @JavascriptInterface
+        public void startNativeScreenShare() {
+            runOnUiThread(() -> {
+                try {
+                    stopMediaProjectionPipeline();
+                    Intent svc = new Intent(MainActivity.this, ScreenCaptureService.class);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(svc);
+                    } else {
+                        startService(svc);
+                    }
+                    MediaProjectionManager mpm =
+                            (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                    if (mpm == null) {
+                        stopMediaProjectionPipeline();
+                        notifyWebScreenShareState("error");
+                        return;
+                    }
+                    startActivityForResult(mpm.createScreenCaptureIntent(), MEDIA_PROJECTION_REQUEST_CODE);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    stopMediaProjectionPipeline();
+                    notifyWebScreenShareState("error");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopNativeScreenShare() {
+            runOnUiThread(() -> {
+                stopMediaProjectionPipeline();
+                notifyWebScreenShareState("stopped");
             });
         }
 

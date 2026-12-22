@@ -5,13 +5,12 @@
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https",
-    "hostname": "teachmelearn.netlify.app",
+    "hostname": "teach-me-web.vercel.app",
     "allowNavigation": [
       "*.supabase.co",
       "*.supabase.in",
-      "meet.jit.si",
-      "*.jit.si",
-      "teachmelearn.netlify.app",
+      "www.teachme.cv",
+      "teachme.cv",
       "teach-me-app-one.vercel.app",
       "teach-me-web.vercel.app",
       "accounts.google.com",
