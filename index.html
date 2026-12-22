@@ -1,94 +1,107 @@
 <!doctype html>
 <html lang="ar" dir="rtl" class="h-full">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#2563EB" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="format-detection" content="telephone=no" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/svg+xml" href="/brand/teach-me-favicon.svg" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
 
-    <title>علمني - Teach Me | المنصة التعليمية الجزائرية الأولى للدروس الخصوصية</title>
-    <meta name="description" content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساتذة المعتمدين." />
-    <meta name="keywords" content="علمني, دروس خصوصية, الجزائر, تعليم مباشر, أساتذة, بكالوريا, بيام, رياضيات, فيزياء" />
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563EB" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="format-detection" content="telephone=no" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/icon.png" />
+  <link rel="apple-touch-icon" href="/icon.png" />
+  <title>علمني - Teach Me | المنصة التعليمية الجزائرية الأولى للدروس الخصوصية</title>
+  <meta name="description"
+    content="منصة علمني للتعليم الإلكتروني والدروس الخصوصية المباشرة في الجزائر. احجز حصتك الآن مع أفضل الأساتذة المعتمدين." />
+  <meta name="keywords" content="علمني, دروس خصوصية, الجزائر, تعليم مباشر, أساتذة, بكالوريا, بيام, رياضيات, فيزياء" />
 
-    <!-- Open Graph / Facebook / WhatsApp -->
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://teach-me-web.vercel.app" />
-    <meta property="og:title" content="علمني - Teach Me | المنصة التعليمية الأولى" />
-    <meta property="og:description" content="احجز دروسك الخصوصية المباشرة عبر الإنترنت مع أفضل الأساتذة المعتمدين في الجزائر." />
-    <meta property="og:image" content="https://teach-me-web.vercel.app/brand/teach-me-stacked-reversed.svg" />
+  <!-- Open Graph / Facebook / WhatsApp -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://teach-me-web.vercel.app" />
+  <meta property="og:title" content="علمني - Teach Me | المنصة التعليمية الأولى" />
+  <meta property="og:description"
+    content="احجز دروسك الخصوصية المباشرة عبر الإنترنت مع أفضل الأساتذة المعتمدين في الجزائر." />
+  <meta property="og:image" content="https://teach-me-web.vercel.app/og-image.png" />
 
-    <!-- Immediate zero-FOUC white splash styles (rendered before JS/CSS bundles execute) -->
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        height: 100%;
-        background-color: #ffffff;
-      }
-      #tm-initial-splash {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100dvh;
-        min-height: 100dvh;
-        padding-top: env(safe-area-inset-top);
-        padding-bottom: env(safe-area-inset-bottom);
-        padding-left: env(safe-area-inset-left);
-        padding-right: env(safe-area-inset-right);
-        box-sizing: border-box;
-        z-index: 99999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        background-color: #2563EB;
-        color: #ffffff;
-        font-family: 'Alexandria', -apple-system, BlinkMacSystemFont, sans-serif;
-        transition: opacity 220ms ease-out, visibility 220ms ease-out;
-        opacity: 1;
-        visibility: visible;
-      }
-      #tm-initial-splash.tm-splash-hidden {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-      }
-      .tm-splash-logo {
-        width: 164px;
-        height: auto;
-        margin-bottom: 24px;
-      }
-      .tm-splash-spinner {
-        width: 24px;
-        height: 24px;
-        border-radius: 9999px;
-        border: 2.5px solid rgba(191, 211, 255, 0.35);
-        border-top-color: #ffffff;
-        animation: tmSpin 0.75s linear infinite;
-      }
-      @keyframes tmSpin {
-        to { transform: rotate(360deg); }
-      }
-    </style>
+  <!-- Immediate zero-FOUC white splash styles (rendered before JS/CSS bundles execute) -->
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #ffffff;
+    }
 
-    <!-- Self-hosted Variable Font: Alexandria (Arabic + Latin + Latin-Ext via fontpool) -->
-    <link rel="preload" href="/fonts/alexandria-100-900-normal-arabic-fbc8a2cf.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/alexandria-100-900-normal-latin-a5d4f37a.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" as="image" href="/images/welcome-free-lesson.webp" fetchpriority="high" />
-  </head>
-  <body class="h-full text-slate-900 antialiased selection:bg-blue-500 selection:text-white">
-    <div id="tm-initial-splash" role="status" aria-label="Loading Teach Me">
-      <img src="/brand/teach-me-stacked-reversed.svg" alt="Teach Me" class="tm-splash-logo" />
-      <div class="tm-splash-spinner"></div>
-      <script src="/splash-failsafe.js" defer></script>
-    </div>
-    <div id="root" class="h-full flex flex-col"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+    #tm-initial-splash {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      min-height: 100dvh;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+      box-sizing: border-box;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background-color: #2563EB;
+      color: #ffffff;
+      font-family: 'Alexandria', -apple-system, BlinkMacSystemFont, sans-serif;
+      transition: opacity 220ms ease-out, visibility 220ms ease-out;
+      opacity: 1;
+      visibility: visible;
+    }
+
+    #tm-initial-splash.tm-splash-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .tm-splash-logo {
+      width: 164px;
+      height: auto;
+      margin-bottom: 24px;
+    }
+
+    .tm-splash-spinner {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      border: 2.5px solid rgba(191, 211, 255, 0.35);
+      border-top-color: #ffffff;
+      animation: tmSpin 0.75s linear infinite;
+    }
+
+    @keyframes tmSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
+
+  <!-- Self-hosted Variable Font: Alexandria (Arabic + Latin + Latin-Ext via fontpool) -->
+  <link rel="preload" href="/fonts/alexandria-100-900-normal-arabic-fbc8a2cf.woff2" as="font" type="font/woff2"
+    crossorigin />
+  <link rel="preload" href="/fonts/alexandria-100-900-normal-latin-a5d4f37a.woff2" as="font" type="font/woff2"
+    crossorigin />
+  <link rel="preload" as="image" href="/images/welcome-free-lesson.webp" fetchpriority="high" />
+</head>
+
+<body class="h-full text-slate-900 antialiased selection:bg-blue-500 selection:text-white">
+  <div id="tm-initial-splash" role="status" aria-label="Loading Teach Me">
+    <img src="/brand/teach-me-stacked-reversed.svg" alt="Teach Me" class="tm-splash-logo" />
+    <div class="tm-splash-spinner"></div>
+    <script src="/splash-failsafe.js" defer></script>
+  </div>
+  <div id="root" class="h-full flex flex-col"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+
 </html>
