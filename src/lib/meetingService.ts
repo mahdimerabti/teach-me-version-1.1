@@ -578,6 +578,7 @@ export class LiveRoomController {
   private customVideoTrack: MediaStreamTrack | null = null;
   private isCustomVideoScreenShare = false;
   private pendingCandidates = new Map<string, RTCIceCandidateInit[]>();
+  private signalQueues = new Map<string, Promise<void>>();
   private iceRestartCounts = new Map<string, number>();
   private iceRestartTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private peerOffererFlags = new Map<string, boolean>();
@@ -755,11 +756,11 @@ export class LiveRoomController {
           this.applyAdaptiveVideoToAllPeers();
         }
       })
-      .on('broadcast', { event: 'webrtc-signal' }, async ({ payload }) => {
+      .on('broadcast', { event: 'webrtc-signal' }, ({ payload }) => {
         if (this.isDestroyed || !payload) return;
         const { from, to, signalType, sdp, candidate } = payload;
         if (to && to !== this.localUser.userId) return;
-        await this.handleSignal(from, signalType, sdp, candidate);
+        this.enqueueSignal(from, signalType, sdp, candidate);
       })
       .on('broadcast', { event: 'chat-message' }, ({ payload }) => {
         if (this.isDestroyed || !payload) return;
@@ -1284,10 +1285,19 @@ export class LiveRoomController {
     this.peerOffererFlags.set(peerId, isOfferer);
     this.iceRestartCounts.set(peerId, 0);
 
-    // Attach local audio tracks if localStream exists
+    // Attach local audio tracks if localStream exists; otherwise pre-add recvonly transceiver
+    let hasAddedAudio = false;
     if (this.localStream) {
       const audioTracks = this.localStream.getAudioTracks().filter((t) => t.readyState === 'live');
-      audioTracks.forEach((track) => pc.addTrack(track, this.localStream!));
+      audioTracks.forEach((track) => {
+        pc.addTrack(track, this.localStream!);
+        hasAddedAudio = true;
+      });
+    }
+    if (!hasAddedAudio && typeof pc.addTransceiver === 'function') {
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch (_) {}
     }
 
     // Attach local video track (supports customVideoTrack/screen-share even when localStream is null)
@@ -1298,6 +1308,10 @@ export class LiveRoomController {
     if (videoTrack) {
       const videoStream = this.localStream || new MediaStream([videoTrack]);
       pc.addTrack(videoTrack, videoStream);
+    } else if (typeof pc.addTransceiver === 'function') {
+      try {
+        pc.addTransceiver('video', { direction: 'recvonly' });
+      } catch (_) {}
     }
 
     pc.onicecandidate = (event) => {
@@ -1326,7 +1340,8 @@ export class LiveRoomController {
           remoteStream.removeTrack(existing);
         }
       }
-      if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
+      const alreadyPresent = remoteStream.getTracks().some((t) => t.id === event.track.id);
+      if (!alreadyPresent) {
         remoteStream.addTrack(event.track);
       }
       this.callbacks.onRemoteStreamChanged(peerId, new MediaStream(remoteStream.getTracks()));
@@ -1389,6 +1404,22 @@ export class LiveRoomController {
     }
 
     return pc;
+  }
+
+  private enqueueSignal(
+    fromPeerId: string,
+    signalType: 'offer' | 'answer' | 'candidate' | 'ice-restart-request',
+    sdp?: RTCSessionDescriptionInit,
+    candidate?: RTCIceCandidateInit
+  ): void {
+    const prev = this.signalQueues.get(fromPeerId) || Promise.resolve();
+    const next = prev
+      .then(() => {
+        if (this.isDestroyed) return;
+        return this.handleSignal(fromPeerId, signalType, sdp, candidate);
+      })
+      .catch(() => {});
+    this.signalQueues.set(fromPeerId, next);
   }
 
   private async handleSignal(
@@ -2152,6 +2183,7 @@ export class LiveRoomController {
     }
     this.remoteStreams.delete(peerId);
     this.pendingCandidates.delete(peerId);
+    this.signalQueues.delete(peerId);
     this.iceRestartCounts.delete(peerId);
     this.peerOffererFlags.delete(peerId);
     this.pendingRenegotiations.delete(peerId);
@@ -2191,6 +2223,7 @@ export class LiveRoomController {
 
     this.peers.clear();
     this.remoteStreams.clear();
+    this.signalQueues.clear();
     this.pendingCandidates.clear();
     this.iceRestartCounts.clear();
     this.peerOffererFlags.clear();

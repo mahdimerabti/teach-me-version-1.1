@@ -56,6 +56,25 @@ import {
   type WhiteboardSyncEvent
 } from '../lib/meetingService';
 
+interface AndroidLiveBridge {
+  setLiveAudioMode?: (active: boolean, speakerOn: boolean) => void;
+  isNativeScreenShareSupported?: () => boolean;
+  startNativeScreenShare?: () => void;
+  stopNativeScreenShare?: () => void;
+}
+
+function getAndroidLiveBridge(): AndroidLiveBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { TeachMeDownload?: AndroidLiveBridge }).TeachMeDownload;
+  return bridge || null;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: string }).name || '';
+  return name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError';
+}
+
 function withMediaTimeout(
   promise: Promise<MediaStream>,
   timeoutMs = 25000
@@ -356,19 +375,40 @@ function RemoteAudioPlayer({
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    if (el.srcObject !== stream) {
+    el.muted = false;
+    el.volume = 1;
+
+    // Avoid reassigning srcObject when the live audio track IDs are unchanged (prevents AbortError dropouts)
+    const prevStream = el.srcObject as MediaStream | null;
+    const prevAudioIds = prevStream ? prevStream.getAudioTracks().map((t) => t.id).sort().join(',') : '';
+    const nextAudioIds = stream.getAudioTracks().map((t) => t.id).sort().join(',');
+    if (!prevStream || prevAudioIds !== nextAudioIds) {
       el.srcObject = stream;
     }
+
+    let cancelled = false;
+    let retryTimer: number | undefined;
     const tryPlay = () => {
+      if (cancelled) return;
       el.play().catch((err: unknown) => {
-        if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
+        if (cancelled) return;
+        const errName = err && typeof err === 'object' ? (err as { name?: string }).name : '';
+        if (errName === 'NotAllowedError') {
           onAudioBlocked();
+        } else if (errName === 'AbortError') {
+          retryTimer = window.setTimeout(() => {
+            if (!cancelled) {
+              el.play().catch(() => {});
+            }
+          }, 180);
         }
       });
     };
     tryPlay();
     stream.addEventListener?.('addtrack', tryPlay);
     return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       stream.removeEventListener?.('addtrack', tryPlay);
     };
   }, [stream, onAudioBlocked]);
@@ -871,7 +911,16 @@ export default function LiveMeetingRoom({
         );
         setMediaNotice(null);
         return stream;
-      } catch (_err1) {
+      } catch (err1) {
+        if (isPermissionDeniedError(err1)) {
+          setMediaNotice(
+            t(
+              'Camera & microphone permission denied. Tap the mic or camera icon after granting permission in device settings.',
+              'تم رفض صلاحية الكاميرا والميكروفون. فعّل الصلاحية من إعدادات الجهاز ثم اضغط على زر الميكروفون أو الكاميرا.'
+            )
+          );
+          return null;
+        }
         // Attempt 2: Generic constraints fallback (handles OverconstrainedError)
         try {
           const fallbackStream = await withMediaTimeout(
@@ -880,7 +929,16 @@ export default function LiveMeetingRoom({
           );
           setMediaNotice(null);
           return fallbackStream;
-        } catch (_err2) {
+        } catch (err2) {
+          if (isPermissionDeniedError(err2)) {
+            setMediaNotice(
+              t(
+                'Camera & microphone permission denied. Grant permission in settings to speak.',
+                'تم رفض صلاحية الكاميرا والميكروفون. يرجى منح الصلاحية من إعدادات الجهاز للتحدث.'
+              )
+            );
+            return null;
+          }
           // Attempt 3: Audio-only fallback (camera busy/denied)
           try {
             const audioOnlyStream = await withMediaTimeout(
@@ -935,6 +993,9 @@ export default function LiveMeetingRoom({
   useEffect(() => {
     let mounted = true;
     startTimeMsRef.current = Date.now();
+    try {
+      getAndroidLiveBridge()?.setLiveAudioMode?.(true, true);
+    } catch (_) {}
 
     if (userId) {
       logMeetingStart(roomId, userId, isTutor ? 'tutor' : 'student')
@@ -1145,7 +1206,7 @@ export default function LiveMeetingRoom({
 
     // Acquire local camera/mic in parallel and attach tracks as soon as hardware is ready
     acquireMediaStream('user').then((stream) => {
-      if (!mounted) {
+      if (!mounted || isLeavingRef.current) {
         stream?.getTracks().forEach((tr) => tr.stop());
         return;
       }
@@ -1158,6 +1219,11 @@ export default function LiveMeetingRoom({
         stream?.getVideoTracks().forEach((tr) => {
           tr.enabled = false;
         });
+      }
+      // If user already acquired a live stream manually (via toggleMute/toggleCamera), don't clobber it
+      if (localStreamRef.current && localStreamRef.current.getTracks().some((tr) => tr.readyState === 'live')) {
+        stream?.getTracks().forEach((tr) => tr.stop());
+        return;
       }
       localStreamRef.current = stream;
       setLocalStream(stream);
@@ -1175,6 +1241,9 @@ export default function LiveMeetingRoom({
 
     return () => {
       mounted = false;
+      try {
+        getAndroidLiveBridge()?.setLiveAudioMode?.(false, false);
+      } catch (_) {}
       controller.disconnect();
       stopAllMediaTracks();
     };
@@ -1223,16 +1292,29 @@ export default function LiveMeetingRoom({
     }
 
     try {
-      const micStream = await withMediaTimeout(
-        navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        }),
-        25000
-      );
+      let micStream: MediaStream;
+      try {
+        micStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          }),
+          25000
+        );
+      } catch (errConstraints) {
+        if (isPermissionDeniedError(errConstraints)) throw errConstraints;
+        micStream = await withMediaTimeout(
+          navigator.mediaDevices.getUserMedia({ audio: true }),
+          25000
+        );
+      }
+      if (isLeavingRef.current) {
+        micStream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       const newAudioTrack = micStream.getAudioTracks().find((tr) => tr.readyState === 'live');
       if (!newAudioTrack) {
         micStream.getTracks().forEach((tr) => tr.stop());
