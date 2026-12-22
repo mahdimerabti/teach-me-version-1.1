@@ -10,6 +10,7 @@ const JPEG_QUALITY = 0.86;
 
 export interface RenderedPdfPage {
   pageNumber: number;
+  blob: Blob;
   file: File;
   width: number;
   height: number;
@@ -43,24 +44,47 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
   });
 }
 
+function hasPdfMagicHeader(buffer: ArrayBuffer): boolean {
+  if (buffer.byteLength < 5) return false;
+  const bytes = new Uint8Array(buffer, 0, Math.min(1024, buffer.byteLength));
+  // %PDF- may appear at byte 0 or after a small BOM/whitespace prefix
+  for (let i = 0; i <= bytes.length - 5; i++) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 && // F
+      bytes[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function renderPdfFileToPageImages(
   pdfFile: File,
   options?: {
     maxPages?: number;
     maxWidthPx?: number;
+    signal?: AbortSignal;
     onProgress?: (current: number, total: number) => void;
+    onPageRendered?: (page: RenderedPdfPage, index: number, total: number) => void | Promise<void>;
   }
 ): Promise<PdfImportResult> {
-  const isPdf =
-    pdfFile.type === 'application/pdf' || pdfFile.name.toLowerCase().endsWith('.pdf');
-  if (!isPdf) {
-    throw new Error('Please select a valid PDF file (.pdf).');
-  }
   if (pdfFile.size <= 0) {
     throw new Error('The selected PDF file is empty.');
   }
   if (pdfFile.size > MAX_PDF_BYTES) {
     throw new Error('PDF file is too large (maximum supported size is 25 MB).');
+  }
+
+  const arrayBuffer = await pdfFile.arrayBuffer();
+  const isPdfByMeta =
+    pdfFile.type === 'application/pdf' || pdfFile.name.toLowerCase().endsWith('.pdf');
+  const isPdf = isPdfByMeta || hasPdfMagicHeader(arrayBuffer);
+  if (!isPdf) {
+    throw new Error('Please select a valid PDF file (.pdf).');
   }
 
   const maxPages = Math.max(1, Math.floor(options?.maxPages ?? DEFAULT_MAX_PAGES));
@@ -73,7 +97,10 @@ export async function renderPdfFileToPageImages(
   ]);
   pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
 
-  const arrayBuffer = await pdfFile.arrayBuffer();
+  if (options?.signal?.aborted) {
+    throw new DOMException('PDF import cancelled', 'AbortError');
+  }
+
   const loadingTask = pdfjs.getDocument({
     data: arrayBuffer,
   });
@@ -86,6 +113,9 @@ export async function renderPdfFileToPageImages(
     const pages: RenderedPdfPage[] = [];
 
     for (let i = 1; i <= count; i++) {
+      if (options?.signal?.aborted) {
+        throw new DOMException('PDF import cancelled', 'AbortError');
+      }
       const page = await pdf.getPage(i);
       const canvas = document.createElement('canvas');
       try {
@@ -120,8 +150,12 @@ export async function renderPdfFileToPageImages(
           type: 'image/jpeg',
         });
 
-        pages.push({ pageNumber: i, file, width, height });
+        const rendered: RenderedPdfPage = { pageNumber: i, blob, file, width, height };
+        pages.push(rendered);
         options?.onProgress?.(i, count);
+        if (options?.onPageRendered) {
+          await options.onPageRendered(rendered, i - 1, count);
+        }
       } finally {
         page.cleanup?.();
         canvas.width = 0;
