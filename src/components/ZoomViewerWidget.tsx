@@ -58,6 +58,7 @@ import {
 } from 'lucide-react';
 import {
   compressAndUploadWhiteboardImage,
+  uploadWhiteboardJpegBlob,
   getWhiteboardMediaSignedUrl,
   invalidateWhiteboardMediaSignedUrl,
   type WhiteboardObjectPayload,
@@ -339,6 +340,7 @@ export default function ZoomViewerWidget({
   const compositeCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+  const pdfImportAbortRef = useRef<AbortController | null>(null);
   const customColorInputRef = useRef<HTMLInputElement>(null);
 
   // Active tool & styling
@@ -821,12 +823,17 @@ export default function ZoomViewerWidget({
     laserRafIdRef.current = window.requestAnimationFrame(tick);
   }, [redrawCanvas]);
 
-  // Preload image elements whenever objects change (never cancelled by unrelated objects updates)
+  // Lazy-load image elements only for currentPage ± 1 and evict distant/removed entries to bound RAM
   useEffect(() => {
+    const activeSignedUrls = new Set<string>();
     objects.forEach((obj) => {
       if (obj.kind !== 'image') return;
+      const objPage = getObjectPageIndex(obj);
+      if (Math.abs(objPage - currentPage) > 1) return;
+
       if (obj.signedUrl) {
         const signedUrl = obj.signedUrl;
+        activeSignedUrls.add(signedUrl);
         if (!imageCacheRef.current.has(signedUrl)) {
           const img = new Image();
           img.crossOrigin = 'anonymous';
@@ -869,7 +876,31 @@ export default function ZoomViewerWidget({
         });
       }
     });
-  }, [objects, scheduleRedraw]);
+
+    // Evict cached images outside currentPage ± 1 (keep at most 12 entries)
+    for (const [cachedUrl, cachedImg] of Array.from(imageCacheRef.current.entries())) {
+      if (!activeSignedUrls.has(cachedUrl)) {
+        cachedImg.onload = null;
+        cachedImg.onerror = null;
+        cachedImg.src = '';
+        imageCacheRef.current.delete(cachedUrl);
+      }
+    }
+  }, [objects, currentPage, scheduleRedraw]);
+
+  // Abort any in-flight PDF import and release cached images on unmount
+  useEffect(() => {
+    return () => {
+      pdfImportAbortRef.current?.abort();
+      pdfImportAbortRef.current = null;
+      for (const img of imageCacheRef.current.values()) {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      }
+      imageCacheRef.current.clear();
+    };
+  }, []);
 
   // ResizeObserver keeps infinite canvas sharp on phone rotation / window resize
   useEffect(() => {
@@ -1563,7 +1594,23 @@ export default function ZoomViewerWidget({
 
   const insertImageFile = useCallback(
     async (file: File, dropClientX?: number, dropClientY?: number) => {
-      if (!canDraw || !file.type.startsWith('image/')) return;
+      if (!canDraw) return;
+      const lowerName = (file.name || '').toLowerCase();
+      const looksLikeImage =
+        !file.type ||
+        file.type === 'application/octet-stream' ||
+        file.type.startsWith('image/') ||
+        /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(lowerName);
+      if (!looksLikeImage) {
+        setUploadError(
+          t(
+            'Please select a valid image file.',
+            'يرجى اختيار ملف صورة صالح.',
+            'Veuillez sélectionner une image valide.'
+          )
+        );
+        return;
+      }
       setUploadingImage(true);
       setUploadError(null);
       try {
@@ -1612,8 +1659,15 @@ export default function ZoomViewerWidget({
             t('Permission denied to add image.', 'لا تملك صلاحية إضافة صور.', 'Autorisation refusée.')
           );
         }
+      } catch (err: any) {
+        if (isMountedRef.current) {
+          setUploadError(
+            err?.message ||
+              t('Failed to attach image.', 'تعذر إرفاق الصورة.', "Échec de l'envoi de l'image.")
+          );
+        }
       } finally {
-        setUploadingImage(false);
+        if (isMountedRef.current) setUploadingImage(false);
       }
     },
     [canDraw, roomId, screenToWorld, currentUserId, onBroadcastEvent, t]
@@ -1622,103 +1676,167 @@ export default function ZoomViewerWidget({
   const handleImportPdfFile = useCallback(
     async (file: File) => {
       if (!canDraw) return;
+      pdfImportAbortRef.current?.abort();
+      const abortController = new AbortController();
+      pdfImportAbortRef.current = abortController;
       setImportingPdfProgress('...');
       setUploadError(null);
+
+      const curPage = currentPageRef.current;
+      const curPageHasContent =
+        objectsRef.current.some((o) => getObjectPageIndex(o) === curPage) ||
+        strokesRef.current.some((s) => getStrokePageIndex(s) === curPage);
+
+      let maxExistingPage = Math.max(explicitPageCount - 1, curPage);
+      for (const o of objectsRef.current) {
+        const p = getObjectPageIndex(o);
+        if (p > maxExistingPage) maxExistingPage = p;
+      }
+      for (const s of strokesRef.current) {
+        const p = getStrokePageIndex(s);
+        if (p > maxExistingPage) maxExistingPage = p;
+      }
+      const startPage = curPageHasContent ? maxExistingPage + 1 : curPage;
+
+      let importedCount = 0;
+      let totalToImport = 0;
+      let firstError: string | null = null;
+      let permissionDenied = false;
+
+      const uploadAndInsertPage = async (
+        renderedPage: { blob: Blob; width: number; height: number },
+        idx: number,
+        total: number
+      ) => {
+        if (!isMountedRef.current || abortController.signal.aborted || permissionDenied) return;
+        const uploaded = await uploadWhiteboardJpegBlob(
+          roomId,
+          renderedPage.blob,
+          renderedPage.width,
+          renderedPage.height
+        );
+        if (!isMountedRef.current || abortController.signal.aborted) return;
+        if ('error' in uploaded) {
+          if (!firstError) firstError = uploaded.error;
+          return;
+        }
+
+        const targetPage = startPage + idx;
+        const originX = getPageOriginX(targetPage);
+        const maxW = 760;
+        const aspect = Math.max(1, renderedPage.width) / Math.max(1, renderedPage.height);
+        const w = Math.max(16, Math.round(Math.min(maxW, renderedPage.width)));
+        const h = Math.max(16, Math.round(w / aspect));
+
+        const newObj: WhiteboardObjectPayload = {
+          id: genId('pdf'),
+          kind: 'image',
+          storagePath: uploaded.storagePath,
+          signedUrl: uploaded.signedUrl,
+          color: setObjectLocked(undefined, true),
+          x: originX + 40,
+          y: 40,
+          width: w,
+          height: h,
+          rotation: 0,
+          zIndex: 1,
+          senderId: currentUserId
+        };
+
+        const nextObjs = [...objectsRef.current, newObj];
+        objectsRef.current = nextObjs;
+        setObjects(nextObjs);
+
+        const ok = await Promise.resolve(
+          onBroadcastEvent?.({ type: 'object-upsert', object: newObj })
+        );
+        if (ok === false) {
+          permissionDenied = true;
+          const rolledBack = objectsRef.current.filter((o) => o.id !== newObj.id);
+          objectsRef.current = rolledBack;
+          setObjects(rolledBack);
+          setUploadError(
+            t(
+              'Permission denied to import PDF.',
+              'لا تملك صلاحية استيراد PDF.',
+              'Autorisation refusée.'
+            )
+          );
+          abortController.abort();
+          return;
+        }
+
+        importedCount += 1;
+        setExplicitPageCount((c) => Math.max(c, targetPage + 1));
+        if (idx === 0) {
+          // Show Page 1 immediately without waiting for pages 2..N
+          goToPage(startPage, true);
+        }
+        if (isMountedRef.current) {
+          setImportingPdfProgress(`${importedCount}/${total}`);
+        }
+      };
+
+      const MAX_UPLOAD_CONCURRENCY = 3;
+      const inFlightUploads = new Set<Promise<void>>();
+
       try {
         const result = await renderPdfFileToPageImages(file, {
           maxPages: 15,
           maxWidthPx: 1400,
+          signal: abortController.signal,
           onProgress: (cur, tot) => {
-            if (isMountedRef.current) setImportingPdfProgress(`${cur}/${tot}`);
+            totalToImport = tot;
+            if (isMountedRef.current && importedCount === 0) {
+              setImportingPdfProgress(`${cur}/${tot}`);
+            }
+          },
+          onPageRendered: async (renderedPage, idx, total) => {
+            totalToImport = total;
+            if (idx === 0) {
+              // Upload and display Page 1 immediately before rendering pages 2..N
+              await uploadAndInsertPage(renderedPage, 0, total);
+              return;
+            }
+            const task = uploadAndInsertPage(renderedPage, idx, total).finally(() => {
+              inFlightUploads.delete(task);
+            });
+            inFlightUploads.add(task);
+            if (inFlightUploads.size >= MAX_UPLOAD_CONCURRENCY) {
+              await Promise.race(inFlightUploads);
+            }
           }
         });
-        if (!isMountedRef.current || result.pages.length === 0) return;
 
-        const curPage = currentPageRef.current;
-        const curPageHasContent =
-          objectsRef.current.some((o) => getObjectPageIndex(o) === curPage) ||
-          strokesRef.current.some((s) => getStrokePageIndex(s) === curPage);
+        await Promise.allSettled(Array.from(inFlightUploads));
 
-        let maxExistingPage = Math.max(explicitPageCount - 1, curPage);
-        for (const o of objectsRef.current) {
-          const p = getObjectPageIndex(o);
-          if (p > maxExistingPage) maxExistingPage = p;
+        if (!isMountedRef.current || abortController.signal.aborted) return;
+        if (firstError) {
+          setUploadError(firstError);
         }
-        for (const s of strokesRef.current) {
-          const p = getStrokePageIndex(s);
-          if (p > maxExistingPage) maxExistingPage = p;
-        }
-        const startPage = curPageHasContent ? maxExistingPage + 1 : curPage;
-
-        let importedCount = 0;
-        for (let idx = 0; idx < result.pages.length; idx++) {
-          if (!isMountedRef.current) break;
-          const renderedPage = result.pages[idx];
-          setImportingPdfProgress(`${idx + 1}/${result.pages.length}`);
-          const uploaded = await compressAndUploadWhiteboardImage(roomId, renderedPage.file);
-          if (!isMountedRef.current) break;
-          if ('error' in uploaded) {
-            setUploadError(uploaded.error);
-            break;
-          }
-
-          const targetPage = startPage + idx;
-          const originX = getPageOriginX(targetPage);
-          const maxW = 760;
-          const aspect = Math.max(1, renderedPage.width) / Math.max(1, renderedPage.height);
-          const w = Math.max(16, Math.round(Math.min(maxW, renderedPage.width)));
-          const h = Math.max(16, Math.round(w / aspect));
-
-          const newObj: WhiteboardObjectPayload = {
-            id: genId('pdf'),
-            kind: 'image',
-            storagePath: uploaded.storagePath,
-            signedUrl: uploaded.signedUrl,
-            color: setObjectLocked(undefined, true),
-            x: originX + 40,
-            y: 40,
-            width: w,
-            height: h,
-            rotation: 0,
-            zIndex: 1,
-            senderId: currentUserId
-          };
-
-          const nextObjs = [...objectsRef.current, newObj];
-          objectsRef.current = nextObjs;
-          setObjects(nextObjs);
-
-          const ok = await Promise.resolve(
-            onBroadcastEvent?.({ type: 'object-upsert', object: newObj })
-          );
-          if (ok === false) {
-            const rolledBack = objectsRef.current.filter((o) => o.id !== newObj.id);
-            objectsRef.current = rolledBack;
-            setObjects(rolledBack);
-            setUploadError(
+        if (importedCount > 0) {
+          setExplicitPageCount((c) => Math.max(c, startPage + Math.max(importedCount, totalToImport)));
+          if (result.truncated) {
+            showBoardNotice(
               t(
-                'Permission denied to import PDF.',
-                'لا تملك صلاحية استيراد PDF.',
-                'Autorisation refusée.'
+                `Imported first ${importedCount} of ${result.totalPagesInPdf} PDF pages (15-page limit)`,
+                `تم استيراد أول ${importedCount} من أصل ${result.totalPagesInPdf} صفحة (الحد الأقصى 15 صفحة)`,
+                `${importedCount} premières pages sur ${result.totalPagesInPdf} importées (limite 15)`
               )
             );
-            break;
+          } else {
+            showBoardNotice(
+              t(
+                `Imported ${importedCount} PDF page${importedCount > 1 ? 's' : ''}`,
+                `تم استيراد ${importedCount} صفحات PDF`,
+                `${importedCount} page${importedCount > 1 ? 's' : ''} PDF importée${importedCount > 1 ? 's' : ''}`
+              )
+            );
           }
-          importedCount += 1;
-        }
-
-        if (importedCount > 0 && isMountedRef.current) {
-          setExplicitPageCount((c) => Math.max(c, startPage + importedCount));
-          goToPage(startPage, true);
-          showBoardNotice(
-            t(
-              `Imported ${importedCount} PDF page${importedCount > 1 ? 's' : ''}`,
-              `تم استيراد ${importedCount} صفحات PDF`,
-              `${importedCount} page${importedCount > 1 ? 's' : ''} PDF importée${importedCount > 1 ? 's' : ''}`
-            )
-          );
         }
       } catch (err: any) {
+        await Promise.allSettled(Array.from(inFlightUploads));
+        if (err?.name === 'AbortError') return;
         if (isMountedRef.current) {
           setUploadError(
             err?.message ||
@@ -1726,6 +1844,9 @@ export default function ZoomViewerWidget({
           );
         }
       } finally {
+        if (pdfImportAbortRef.current === abortController) {
+          pdfImportAbortRef.current = null;
+        }
         if (isMountedRef.current) setImportingPdfProgress(null);
         if (pdfInputRef.current) pdfInputRef.current.value = '';
       }
@@ -3573,6 +3694,7 @@ export default function ZoomViewerWidget({
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
+          e.target.value = '';
           if (file) void handleImportPdfFile(file);
         }}
       />
@@ -4459,6 +4581,14 @@ export default function ZoomViewerWidget({
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 h-8 rounded-xl shadow-sm tabular-nums">
               <Loader2 className="w-3 h-3 animate-spin" />
               {t(`PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`)}
+              <button
+                type="button"
+                onClick={() => pdfImportAbortRef.current?.abort()}
+                className="ml-0.5 p-0.5 rounded-full hover:bg-white/20 transition-colors"
+                title={t('Cancel PDF import', 'إلغاء استيراد PDF', 'Annuler')}
+              >
+                <X className="w-3 h-3" />
+              </button>
             </span>
           )}
         </div>

@@ -209,55 +209,36 @@ export async function getWhiteboardMediaSignedUrlsBatch(
   return result;
 }
 
+const activeRoomRegistrationPromises = new Map<string, Promise<void>>();
+
 /**
- * Compresses and resizes an image client-side (max 1600px, JPEG 0.82)
- * and uploads it to the private `whiteboard-media` bucket under `<roomId>/<uuid>.jpg`.
+ * Uploads an already-encoded JPEG Blob to the private `whiteboard-media` bucket
+ * under `<roomId>/<uuid>.jpg` and returns its storage path + signed URL.
  */
-export async function compressAndUploadWhiteboardImage(
+export async function uploadWhiteboardJpegBlob(
   roomId: string,
-  file: File
+  blob: Blob,
+  width: number,
+  height: number
 ): Promise<{ storagePath: string; signedUrl: string; width: number; height: number } | { error: string }> {
   try {
-    if (file.size > 10 * 1024 * 1024) {
-      return { error: 'Image size exceeds 10MB limit' };
+    if (blob.size <= 0) {
+      return { error: 'Image data is empty' };
     }
-    const imgUrl = URL.createObjectURL(file);
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not decode image file'));
-      el.src = imgUrl;
-    });
-    URL.revokeObjectURL(imgUrl);
-
-    const MAX_DIM = 1600;
-    let targetW = img.naturalWidth || 800;
-    let targetH = img.naturalHeight || 600;
-    if (targetW > MAX_DIM || targetH > MAX_DIM) {
-      const ratio = Math.min(MAX_DIM / targetW, MAX_DIM / targetH);
-      targetW = Math.round(targetW * ratio);
-      targetH = Math.round(targetH * ratio);
+    if (blob.size > 10 * 1024 * 1024) {
+      return { error: 'Compressed image exceeds 10MB limit' };
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return { error: 'Canvas unavailable' };
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.82)
-    );
-    if (!blob) return { error: 'Failed to compress image' };
+    const normalizedRoomId = generateSecureRoomName(roomId);
+    const pendingReg = activeRoomRegistrationPromises.get(normalizedRoomId);
+    if (pendingReg) {
+      await pendingReg.catch(() => {});
+    }
 
     const uid =
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const normalizedRoomId = generateSecureRoomName(roomId);
     const storagePath = `${normalizedRoomId}/${uid}.jpg`;
 
     const { error: uploadErr } = await supabase.storage
@@ -277,9 +258,72 @@ export async function compressAndUploadWhiteboardImage(
       return { error: 'Uploaded image could not be signed for viewing' };
     }
 
-    return { storagePath, signedUrl, width: targetW, height: targetH };
+    return { storagePath, signedUrl, width, height };
   } catch (err: any) {
     return { error: err?.message || 'Image upload failed' };
+  }
+}
+
+/**
+ * Compresses and resizes an image client-side (max 1600px, JPEG 0.82)
+ * and uploads it to the private `whiteboard-media` bucket under `<roomId>/<uuid>.jpg`.
+ */
+export async function compressAndUploadWhiteboardImage(
+  roomId: string,
+  file: File
+): Promise<{ storagePath: string; signedUrl: string; width: number; height: number } | { error: string }> {
+  let imgUrl: string | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    if (file.size <= 0) {
+      return { error: 'Selected image file is empty' };
+    }
+    // Allow large phone camera photos (up to 40MB raw) and enforce the 10MB cap after JPEG compression
+    if (file.size > 40 * 1024 * 1024) {
+      return { error: 'Image size exceeds 40MB raw limit' };
+    }
+    imgUrl = URL.createObjectURL(file);
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode image file'));
+      el.src = imgUrl!;
+    });
+
+    const MAX_DIM = 1600;
+    let targetW = img.naturalWidth || 800;
+    let targetH = img.naturalHeight || 600;
+    if (targetW > MAX_DIM || targetH > MAX_DIM) {
+      const ratio = Math.min(MAX_DIM / targetW, MAX_DIM / targetH);
+      targetW = Math.round(targetW * ratio);
+      targetH = Math.round(targetH * ratio);
+    }
+
+    canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { error: 'Canvas unavailable' };
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas!.toBlob(resolve, 'image/jpeg', 0.82)
+    );
+    if (!blob) return { error: 'Failed to compress image' };
+
+    return await uploadWhiteboardJpegBlob(roomId, blob, targetW, targetH);
+  } catch (err: any) {
+    return { error: err?.message || 'Image upload failed' };
+  } finally {
+    if (imgUrl) {
+      URL.revokeObjectURL(imgUrl);
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   }
 }
 
@@ -633,6 +677,12 @@ export class LiveRoomController {
       )
     ).then(() => undefined, () => undefined);
     this.ensureRoomPromise = ensureRoomPromise;
+    activeRoomRegistrationPromises.set(this.roomId, ensureRoomPromise);
+    ensureRoomPromise.finally(() => {
+      if (activeRoomRegistrationPromises.get(this.roomId) === ensureRoomPromise) {
+        activeRoomRegistrationPromises.delete(this.roomId);
+      }
+    });
 
     this.iceServers = await fetchIceServers();
     if (this.isDestroyed) return;
