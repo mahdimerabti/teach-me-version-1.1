@@ -1405,6 +1405,10 @@ export default function LiveMeetingRoom({
           25000
         );
       }
+      if (isLeavingRef.current) {
+        camStream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       const newVideoTrack = camStream.getVideoTracks().find((tr) => tr.readyState === 'live');
       if (!newVideoTrack) {
         camStream.getTracks().forEach((tr) => tr.stop());
@@ -1443,38 +1447,81 @@ export default function LiveMeetingRoom({
     if (isFlippingCameraRef.current) return;
     isFlippingCameraRef.current = true;
 
+    // Stop screen share first if active so camera track cleanly becomes the outgoing video
+    if (isSharingScreenRef.current || screenStreamRef.current) {
+      await stopScreenSharingRef.current();
+    }
+
     const prevFacing = facingMode;
     const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
     const audioTracks = localStreamRef.current
       ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
       : [];
+    const currentDeviceId = localStreamRef.current?.getVideoTracks()[0]?.getSettings?.()?.deviceId;
 
-    // Android Camera2 requires releasing the active video track before opening the opposite lens
+    // Android Camera2 HAL requires detaching and stopping the active lens + brief settle delay before opening the opposite lens
+    await replaceOutgoingVideoTrack(null, false).catch(() => {});
     localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+    await new Promise((resolve) => window.setTimeout(resolve, 200));
 
     try {
-      let newStream: MediaStream;
-      try {
-        newStream = await withMediaTimeout(
-          navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: { exact: nextFacing },
-              width: { ideal: 640, max: 1280 },
-              height: { ideal: 480, max: 720 }
-            },
-            audio: false
-          }),
-          25000
-        );
-      } catch (_exactConstraintsErr) {
-        newStream = await withMediaTimeout(
-          navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { exact: nextFacing } },
-            audio: false
-          }),
-          25000
-        );
+      let newStream: MediaStream | null = null;
+      const tryAcquire = async (videoConstraint: MediaTrackConstraints | boolean): Promise<MediaStream | null> => {
+        try {
+          return await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false }),
+            20000
+          );
+        } catch (err) {
+          if (isPermissionDeniedError(err)) throw err;
+          return null;
+        }
+      };
+
+      // Tier 1: Exact facingMode with mobile-friendly dimensions, then bare exact facingMode
+      newStream =
+        (await tryAcquire({
+          facingMode: { exact: nextFacing },
+          width: { ideal: 640, max: 1280 },
+          height: { ideal: 480, max: 720 }
+        })) || (await tryAcquire({ facingMode: { exact: nextFacing } }));
+
+      // Tier 2: Enumerate videoinput devices and pick matching rear/front label or alternate deviceId
+      if (!newStream && navigator.mediaDevices.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
+          const rearPattern = /back|rear|environment|world|خلفي/i;
+          const frontPattern = /front|user|selfie|face|أمامي/i;
+          const targetPattern = nextFacing === 'environment' ? rearPattern : frontPattern;
+          const candidate =
+            videoInputs.find((d) => d.deviceId !== currentDeviceId && targetPattern.test(d.label || '')) ||
+            videoInputs.find((d) => d.deviceId !== currentDeviceId);
+          if (candidate) {
+            newStream =
+              (await tryAcquire({
+                deviceId: { exact: candidate.deviceId },
+                width: { ideal: 640, max: 1280 },
+                height: { ideal: 480, max: 720 }
+              })) || (await tryAcquire({ deviceId: { exact: candidate.deviceId } }));
+          }
+        } catch (_) {}
       }
+
+      // Tier 3: Non-exact facingMode hint fallback
+      if (!newStream) {
+        newStream = await tryAcquire({ facingMode: nextFacing });
+      }
+
+      if (!newStream) {
+        throw new Error('No camera stream returned');
+      }
+
+      if (isLeavingRef.current) {
+        newStream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
       const newVideoTrack = newStream.getVideoTracks().find((tr) => tr.readyState === 'live');
       if (!newVideoTrack) {
         newStream.getTracks().forEach((tr) => tr.stop());
