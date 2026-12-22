@@ -601,6 +601,8 @@ export default function LiveMeetingRoom({
   const controllerRef = useRef<LiveRoomController | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const nativeScreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isNativeAndroidSharingRef = useRef<boolean>(false);
   const canvasStreamRef = useRef<MediaStream | null>(null);
   const pendingCanvasStreamRef = useRef<boolean>(false);
   const isFlippingCameraRef = useRef<boolean>(false);
@@ -1240,6 +1242,18 @@ export default function LiveMeetingRoom({
     return () => {
       mounted = false;
       try {
+        if (isNativeAndroidSharingRef.current) {
+          isNativeAndroidSharingRef.current = false;
+          getAndroidLiveBridge()?.stopNativeScreenShare?.();
+        }
+        const win = window as unknown as Record<string, unknown>;
+        delete win.__tmOnNativeScreenFrame;
+        delete win.__tmOnNativeScreenState;
+        if (nativeScreenCanvasRef.current) {
+          nativeScreenCanvasRef.current.width = 0;
+          nativeScreenCanvasRef.current.height = 0;
+          nativeScreenCanvasRef.current = null;
+        }
         getAndroidLiveBridge()?.setLiveAudioMode?.(false, false);
       } catch (_) {}
       controller.disconnect();
@@ -1589,6 +1603,20 @@ export default function LiveMeetingRoom({
 
   const stopScreenSharing = useCallback(async () => {
     pendingCanvasStreamRef.current = false;
+    if (isNativeAndroidSharingRef.current) {
+      isNativeAndroidSharingRef.current = false;
+      try {
+        getAndroidLiveBridge()?.stopNativeScreenShare?.();
+      } catch (_) {}
+    }
+    const win = window as unknown as Record<string, unknown>;
+    delete win.__tmOnNativeScreenFrame;
+    delete win.__tmOnNativeScreenState;
+    if (nativeScreenCanvasRef.current) {
+      nativeScreenCanvasRef.current.width = 0;
+      nativeScreenCanvasRef.current.height = 0;
+      nativeScreenCanvasRef.current = null;
+    }
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
@@ -1626,6 +1654,114 @@ export default function LiveMeetingRoom({
     controllerRef.current?.updateLocalState({ isSharingScreen: true });
   }, [isTutor, replaceOutgoingVideoTrack]);
 
+  const startNativeAndroidScreenShare = useCallback(() => {
+    const bridge = getAndroidLiveBridge();
+    if (!bridge?.startNativeScreenShare) return false;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 1280;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return false;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    nativeScreenCanvasRef.current = canvas;
+    isNativeAndroidSharingRef.current = true;
+
+    let decodingFrame = false;
+    const win = window as unknown as {
+      __tmOnNativeScreenFrame?: (dataUrl: string, w: number, h: number) => void;
+      __tmOnNativeScreenState?: (state: string) => void;
+    };
+
+    win.__tmOnNativeScreenFrame = (dataUrl: string, w: number, h: number) => {
+      if (!isNativeAndroidSharingRef.current || decodingFrame || !nativeScreenCanvasRef.current) return;
+      decodingFrame = true;
+      const img = new Image();
+      img.onload = () => {
+        decodingFrame = false;
+        const c = nativeScreenCanvasRef.current;
+        if (!c || !isNativeAndroidSharingRef.current) return;
+        const targetW = w > 0 ? w : img.naturalWidth || 720;
+        const targetH = h > 0 ? h : img.naturalHeight || 1280;
+        if (c.width !== targetW || c.height !== targetH) {
+          c.width = targetW;
+          c.height = targetH;
+        }
+        const drawCtx = c.getContext('2d', { alpha: false });
+        drawCtx?.drawImage(img, 0, 0, targetW, targetH);
+      };
+      img.onerror = () => {
+        decodingFrame = false;
+      };
+      img.src = dataUrl;
+    };
+
+    win.__tmOnNativeScreenState = (state: string) => {
+      if (state === 'started') {
+        const c = nativeScreenCanvasRef.current;
+        if (!c || typeof c.captureStream !== 'function') {
+          void stopScreenSharingRef.current();
+          return;
+        }
+        const captured = c.captureStream(12);
+        const track = captured.getVideoTracks()[0];
+        if (!track) {
+          captured.getTracks().forEach((tr) => tr.stop());
+          void stopScreenSharingRef.current();
+          return;
+        }
+        if ('contentHint' in track) {
+          track.contentHint = 'detail';
+        }
+        screenStreamRef.current = captured;
+        setScreenStream(captured);
+        setIsSharingScreen(true);
+        track.onended = () => {
+          void stopScreenSharingRef.current();
+        };
+        void replaceOutgoingVideoTrack(track, true);
+        controllerRef.current?.updateLocalState({ isSharingScreen: true });
+        if (isTutor) {
+          controllerRef.current?.broadcastActiveMode('screenshare');
+        }
+      } else if (state === 'stopped') {
+        if (isNativeAndroidSharingRef.current || isSharingScreenRef.current) {
+          void stopScreenSharingRef.current();
+        }
+      } else if (state === 'denied') {
+        isNativeAndroidSharingRef.current = false;
+        void stopScreenSharingRef.current();
+        showToast(
+          t(
+            'Screen sharing permission was denied.',
+            'تم رفض إذن مشاركة الشاشة.',
+            "Autorisation de partage d'écran refusée."
+          )
+        );
+      } else if (state === 'error') {
+        isNativeAndroidSharingRef.current = false;
+        void stopScreenSharingRef.current();
+        showToast(
+          t(
+            'Could not start screen sharing on this device.',
+            'تعذر بدء مشاركة الشاشة على هذا الجهاز.',
+            "Impossible de démarrer le partage d'écran."
+          )
+        );
+      }
+    };
+
+    try {
+      bridge.startNativeScreenShare();
+      return true;
+    } catch (_) {
+      isNativeAndroidSharingRef.current = false;
+      void stopScreenSharingRef.current();
+      return false;
+    }
+  }, [isTutor, replaceOutgoingVideoTrack, showToast, t]);
+
   const toggleScreenShare = async () => {
     if (isSharingScreen) {
       await stopScreenSharing();
@@ -1643,42 +1779,78 @@ export default function LiveMeetingRoom({
       return;
     }
 
+    // 1. Native Android MediaProjection screen sharing (Teacher/Mobile APK)
+    const bridge = getAndroidLiveBridge();
+    if (bridge?.isNativeScreenShareSupported?.()) {
+      startNativeAndroidScreenShare();
+      return;
+    }
+
+    // 2. Standard Web getDisplayMedia screen sharing
     if (isNativeDisplayMediaSupported()) {
       try {
-        const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            width: { ideal: 1920, max: 1920 },
-            height: { ideal: 1080, max: 1080 },
-            frameRate: { ideal: 15, max: 20 }
-          },
-          audio: true
-        });
-        const screenTrack = displayStream.getVideoTracks()[0];
-        if (screenTrack) {
-          if ('contentHint' in screenTrack) {
-            screenTrack.contentHint = 'detail';
+        let displayStream: MediaStream;
+        try {
+          displayStream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              width: { ideal: 1920, max: 1920 },
+              height: { ideal: 1080, max: 1080 },
+              frameRate: { ideal: 15, max: 20 }
+            },
+            audio: false
+          });
+        } catch (errConstraints: any) {
+          if (errConstraints?.name === 'NotAllowedError' || errConstraints?.name === 'AbortError') {
+            return;
           }
-          screenStreamRef.current = displayStream;
-          setScreenStream(displayStream);
-          setIsSharingScreen(true);
-          screenTrack.onended = () => {
-            stopScreenSharing();
-          };
-          await replaceOutgoingVideoTrack(screenTrack, true);
-          controllerRef.current?.updateLocalState({ isSharingScreen: true });
-          if (isTutor) {
-            controllerRef.current?.broadcastActiveMode('screenshare');
-          }
-          return;
+          displayStream = await navigator.mediaDevices.getDisplayMedia({
+            video: true,
+            audio: false
+          });
         }
+        const screenTrack = displayStream.getVideoTracks()[0];
+        if (!screenTrack) {
+          displayStream.getTracks().forEach((tr) => tr.stop());
+          throw new Error('No screen track');
+        }
+        if ('contentHint' in screenTrack) {
+          screenTrack.contentHint = 'detail';
+        }
+        screenStreamRef.current = displayStream;
+        setScreenStream(displayStream);
+        setIsSharingScreen(true);
+        screenTrack.onended = () => {
+          void stopScreenSharingRef.current();
+        };
+        await replaceOutgoingVideoTrack(screenTrack, true);
+        controllerRef.current?.updateLocalState({ isSharingScreen: true });
+        if (isTutor) {
+          controllerRef.current?.broadcastActiveMode('screenshare');
+        }
+        return;
       } catch (err: any) {
         if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
           return;
         }
+        showToast(
+          t(
+            'Could not start screen sharing. Please check browser permissions.',
+            'تعذر بدء مشاركة الشاشة. يرجى التحقق من صلاحيات المتصفح.',
+            "Impossible de démarrer le partage d'écran. Vérifiez les autorisations."
+          )
+        );
+        return;
       }
     }
 
-    await startCanvasBoardStream();
+    // 3. Unsupported browser context (e.g., iOS mobile browser)
+    showToast(
+      t(
+        'Screen sharing is not supported in this browser. Use the Whiteboard tab to present.',
+        'مشاركة الشاشة غير مدعومة في هذا المتصفح. يمكنك استخدام السبورة للشرح.',
+        "Le partage d'écran n'est pas pris en charge ici. Utilisez le tableau blanc."
+      )
+    );
   };
 
   const toggleRaiseHand = () => {
