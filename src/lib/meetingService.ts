@@ -632,6 +632,9 @@ export class LiveRoomController {
   private ensureRoomPromise: Promise<void> | null = null;
   private permissionsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   private whiteboardDeleteReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempt = 0;
+  private onlineHandler: (() => void) | null = null;
   private iceServers: RTCIceServer[] = ICE_SERVERS;
   private hasConnectedOnce = false;
   private needsReconnectResync = false;
@@ -694,6 +697,27 @@ export class LiveRoomController {
         supabase.removeChannel(this.channel);
       } catch (_) {}
       this.channel = null;
+    }
+
+    if (typeof window !== 'undefined') {
+      if (this.onlineHandler) {
+        window.removeEventListener('online', this.onlineHandler);
+      }
+      this.onlineHandler = () => {
+        if (this.isDestroyed) return;
+        this.reconnectAttempt = 0;
+        this.iceRestartCounts.clear();
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        if (this.needsReconnectResync) {
+          this.resubscribeChannel();
+        } else {
+          this.recoverDegradedPeers();
+        }
+      };
+      window.addEventListener('online', this.onlineHandler);
     }
 
     const channel = supabase.channel(`room:${this.roomId}`, {
@@ -1063,6 +1087,11 @@ export class LiveRoomController {
         const isReconnect = this.hasConnectedOnce || this.needsReconnectResync;
         this.hasConnectedOnce = true;
         this.needsReconnectResync = false;
+        this.reconnectAttempt = 0;
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
         this.callbacks.onConnectionStateChanged('connected');
         try {
           await channel.track(this.localUser);
@@ -1070,49 +1099,19 @@ export class LiveRoomController {
           console.warn('Presence re-track warning:', err);
         }
         if (isReconnect && !this.isDestroyed) {
-          this.iceRestartCounts.clear();
-          for (const [peerId, pc] of Array.from(this.peers.entries())) {
-            const iceState = pc.iceConnectionState;
-            const connState = pc.connectionState;
-            if (
-              iceState === 'failed' ||
-              iceState === 'disconnected' ||
-              iceState === 'closed' ||
-              connState === 'failed' ||
-              connState === 'disconnected' ||
-              connState === 'closed'
-            ) {
-              if (iceState === 'closed' || connState === 'closed') {
-                const participant = this.participantsMap.get(peerId);
-                if (this.shouldConnectToPeer(peerId, participant?.role)) {
-                  const isOfferer = this.isOffererForPeer(peerId);
-                  this.createPeerConnection(peerId, isOfferer);
-                  if (!isOfferer && this.channel) {
-                    this.channel.send({
-                      type: 'broadcast',
-                      event: 'webrtc-signal',
-                      payload: {
-                        from: this.localUser.userId,
-                        to: peerId,
-                        signalType: 'ice-restart-request'
-                      }
-                    });
-                  }
-                }
-              } else {
-                this.attemptIceRestart(peerId, pc);
-              }
-            }
-          }
+          this.recoverDegradedPeers();
           this.loadInitialWhiteboardState().catch(() => {});
           this.loadExistingMessages().catch(() => {});
           this.loadActiveMode().catch(() => {});
         }
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        if (this.isDestroyed) {
+          this.callbacks.onConnectionStateChanged('disconnected');
+          return;
+        }
         this.needsReconnectResync = true;
         this.callbacks.onConnectionStateChanged('reconnecting');
-      } else if (status === 'CLOSED') {
-        this.callbacks.onConnectionStateChanged('disconnected');
+        this.scheduleChannelReconnect();
       }
     });
 
@@ -1243,9 +1242,77 @@ export class LiveRoomController {
     }
   }
 
+  private scheduleChannelReconnect(): void {
+    if (this.isDestroyed || this.reconnectTimer) return;
+    const delayMs = Math.min(15000, 2000 * Math.pow(2, this.reconnectAttempt));
+    this.reconnectAttempt = Math.min(this.reconnectAttempt + 1, 4);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.isDestroyed) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        this.scheduleChannelReconnect();
+        return;
+      }
+      this.resubscribeChannel();
+    }, delayMs);
+  }
+
+  private resubscribeChannel(): void {
+    if (this.isDestroyed || !this.channel) return;
+    try {
+      this.channel.subscribe();
+    } catch (_) {
+      this.scheduleChannelReconnect();
+    }
+  }
+
+  private recoverDegradedPeers(): void {
+    if (this.isDestroyed) return;
+    this.iceRestartCounts.clear();
+    for (const [peerId, pc] of Array.from(this.peers.entries())) {
+      const iceState = pc.iceConnectionState;
+      const connState = pc.connectionState;
+      if (
+        iceState === 'failed' ||
+        iceState === 'disconnected' ||
+        iceState === 'closed' ||
+        connState === 'failed' ||
+        connState === 'disconnected' ||
+        connState === 'closed'
+      ) {
+        if (iceState === 'closed' || connState === 'closed') {
+          const participant = this.participantsMap.get(peerId);
+          if (this.shouldConnectToPeer(peerId, participant?.role)) {
+            const isOfferer = this.isOffererForPeer(peerId);
+            this.createPeerConnection(peerId, isOfferer);
+            if (!isOfferer && this.channel) {
+              this.channel.send({
+                type: 'broadcast',
+                event: 'webrtc-signal',
+                payload: {
+                  from: this.localUser.userId,
+                  to: peerId,
+                  signalType: 'ice-restart-request'
+                }
+              });
+            }
+          }
+        } else {
+          this.attemptIceRestart(peerId, pc);
+        }
+      }
+    }
+  }
+
   private attemptIceRestart(peerId: string, pc: RTCPeerConnection): void {
     if (this.isDestroyed || this.peers.get(peerId) !== pc || pc.connectionState === 'closed') return;
     this.clearIceRestartTimer(peerId);
+
+    // Do not burn ICE restart attempts while the device is offline; wait for 'online' event
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.callbacks.onConnectionStateChanged('reconnecting');
+      return;
+    }
 
     const attempts = this.iceRestartCounts.get(peerId) || 0;
     if (attempts >= 2) {
@@ -2305,6 +2372,14 @@ export class LiveRoomController {
     if (this.whiteboardDeleteReloadTimer) {
       clearTimeout(this.whiteboardDeleteReloadTimer);
       this.whiteboardDeleteReloadTimer = null;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (typeof window !== 'undefined' && this.onlineHandler) {
+      window.removeEventListener('online', this.onlineHandler);
+      this.onlineHandler = null;
     }
     this.permissionsLoadedPromise = null;
     this.hasConnectedOnce = false;

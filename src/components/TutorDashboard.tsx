@@ -141,7 +141,23 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   const [newSlotEnd, setNewSlotEnd] = useState('10:00');
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [scheduleSuccessMsg, setScheduleSuccessMsg] = useState<string | null>(null);
-  const [activeMeetingRoomId, setActiveMeetingRoomId] = useState<string | null>(null);
+  const [activeMeetingRoomId, setActiveMeetingRoomIdState] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem('tm_active_tutor_room_id') || null;
+    } catch {
+      return null;
+    }
+  });
+  const setActiveMeetingRoomId = useCallback((roomId: string | null) => {
+    try {
+      if (roomId) {
+        sessionStorage.setItem('tm_active_tutor_room_id', roomId);
+      } else {
+        sessionStorage.removeItem('tm_active_tutor_room_id');
+      }
+    } catch {}
+    setActiveMeetingRoomIdState(roomId);
+  }, []);
 
   const createFreshLiveRoomId = (seed: string) => {
     const shortSeed = (seed || 'class').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'class';
@@ -150,8 +166,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     return `teachme-live-${shortSeed}-${stamp}-${rand}`;
   };
 
-  const endTutorLiveBroadcast = useCallback(async () => {
+  const endTutorLiveBroadcast = useCallback(async (endedForAll: boolean = true) => {
     setActiveMeetingRoomId(null);
+    if (!endedForAll) return;
     setSessions(prev => prev.map(s => (s.status === 'live' ? { ...s, status: 'completed' } : s)));
 
     try {
@@ -188,7 +205,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
   useBackHandler(() => {
     if (activeMeetingRoomId) {
-      void endTutorLiveBroadcast();
+      // Let LiveMeetingRoom's own back handler open the safe leave confirmation modal
       return true;
     }
     if (isVideoModalOpen) {

@@ -28,10 +28,10 @@ export interface StartSessionRecorderOptions {
 function pickBestRecorderMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = [
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp9,opus',
     'video/webm',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/mp4;codecs=h264,aac',
     'video/mp4'
   ];
@@ -404,6 +404,31 @@ export function startSessionRecorder(
     }
   };
 
+  const cleanupResources = () => {
+    window.clearInterval(frameInterval);
+    window.clearInterval(tickInterval);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    }
+    releaseWakeLock();
+    canvasStream.getTracks().forEach((t) => t.stop());
+    connectedNodes.forEach((n) => {
+      try {
+        n.disconnect();
+      } catch {
+        // ignore
+      }
+    });
+    audioCtx?.close().catch(() => {});
+  };
+
+  recorder.onerror = () => {
+    if (stopped) return;
+    stopped = true;
+    cleanupResources();
+    options.onError?.('Recording stopped due to a device encoder error.');
+  };
+
   // 5-second timeslice reduces chunk count 5x for reliable 60-120 min full-lesson recordings
   const TIMESLICE_MS = 5000;
   if (audioCtx && audioCtx.state === 'suspended') {
@@ -415,11 +440,20 @@ export function startSessionRecorder(
       try {
         recorder.start(TIMESLICE_MS);
       } catch {
-        // ignore if stopped or recorder failed to start after resume
+        stopped = true;
+        cleanupResources();
+        options.onError?.('Could not start recording on this device.');
       }
     })();
   } else {
-    recorder.start(TIMESLICE_MS);
+    try {
+      recorder.start(TIMESLICE_MS);
+    } catch {
+      stopped = true;
+      cleanupResources();
+      options.onError?.('Could not start recording on this device.');
+      return null;
+    }
   }
 
   const stop = (): Promise<SessionRecordingOutput | null> => {

@@ -352,6 +352,13 @@ export default function App() {
       authLog(`onAuthStateChange event fired: "${event}", userId: "${session?.user?.id || 'none'}"`);
 
       if (event === 'SIGNED_OUT') {
+        // Protect active live classroom from transient offline / token-refresh network blips
+        const hasActiveTutorRoom = Boolean(sessionStorage.getItem('tm_active_tutor_room_id'));
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (hasActiveTutorRoom && (isOffline || appStateRef.current === 'tutor-dashboard')) {
+          authLog('Ignoring transient SIGNED_OUT while teacher live classroom is active.');
+          return;
+        }
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
@@ -541,12 +548,28 @@ export default function App() {
         isAdminRpc === true ||
         authUser.app_metadata?.role === 'admin';
 
+      const cachedSession = (() => {
+        try {
+          const raw = localStorage.getItem('tm_user_session');
+          const parsed = raw ? JSON.parse(raw) : null;
+          return parsed && parsed.id === authUser.id ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
+      const wasActiveTutor =
+        appStateRef.current === 'tutor-dashboard' ||
+        cachedSession?.role === 'tutor' ||
+        localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true';
+
       let resolvedRole: 'student' | 'tutor' | 'admin';
       if (isServerAdmin) {
         resolvedRole = 'admin';
       } else if (tutorRow?.id || profile?.role === 'tutor') {
         resolvedRole = 'tutor';
       } else if (pendingRole === 'tutor' || authUser.user_metadata?.role === 'tutor') {
+        resolvedRole = 'tutor';
+      } else if ((profErr || tutErr) && wasActiveTutor) {
         resolvedRole = 'tutor';
       } else {
         resolvedRole = 'student';
@@ -641,14 +664,21 @@ export default function App() {
       requestNotificationPermission().catch(() => {});
     } catch (err: any) {
       authLog(`handleSessionUser unexpected error: ${err?.message || err}`);
-      const fallbackUser: User = {
-        id: authUser.id,
-        name: defaultName,
-        email: authUser.email || '',
-        role: 'student'
-      };
-      setUser(fallbackUser);
-      setAppState('student-app');
+      const keepTutor =
+        appStateRef.current === 'tutor-dashboard' ||
+        localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true';
+      if (keepTutor) {
+        setAppState('tutor-dashboard');
+      } else {
+        const fallbackUser: User = {
+          id: authUser.id,
+          name: defaultName,
+          email: authUser.email || '',
+          role: 'student'
+        };
+        setUser(fallbackUser);
+        setAppState('student-app');
+      }
     } finally {
       setIsAuthLoading(false);
     }
