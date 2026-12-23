@@ -2861,7 +2861,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </section>
 
           {/* Account Information — Clean Grouped Native Settings List */}
-          <section className="lg:col-span-4">
+          <section className="lg:col-span-4 lg:pt-7">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-extrabold tm-ink text-[17px]">
               {t('Account', 'الحساب', 'Compte')}
@@ -2959,7 +2959,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
           {/* Settings — Clean Grouped Native List */}
-          <section className="lg:col-span-4">
+          <section className="lg:col-span-4 lg:pt-7">
           <h3 className="font-extrabold tm-ink text-[17px] mb-3 text-start">
             {t('Settings', 'الإعدادات', 'Paramètres')}
           </h3>

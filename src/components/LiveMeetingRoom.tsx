@@ -37,7 +37,7 @@ import {
 import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
 import { sanitizeExternalUrl } from '../lib/security';
-import { useBackHandler } from '../lib/backNavigation';
+import { pushBackHistoryState, useBackHandler } from '../lib/backNavigation';
 import {
   isSessionRecordingSupported,
   startSessionRecorder,
@@ -93,7 +93,7 @@ interface Props {
   userId?: string;
   isTutor: boolean;
   language: 'en' | 'ar' | 'fr';
-  onClose: () => void;
+  onClose: (endedForAll?: boolean) => void;
 }
 
 const REACTION_ITEMS = [
@@ -1859,7 +1859,7 @@ export default function LiveMeetingRoom({
       }
     } finally {
       stopAllMediaTracks();
-      onCloseRef.current();
+      onCloseRef.current(true);
     }
   }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
@@ -1878,21 +1878,29 @@ export default function LiveMeetingRoom({
       await controllerRef.current?.disconnect();
     } finally {
       stopAllMediaTracks();
-      onCloseRef.current();
+      onCloseRef.current(false);
     }
   }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  // Android hardware Back opens safe confirmation dialog instead of abruptly leaving/ending
+  // Push a history guard entry on mount so browser swipe-back/hardware Back never exits the SPA directly
+  useEffect(() => {
+    pushBackHistoryState('live-meeting');
+  }, []);
+
+  // Android hardware Back & browser swipe-back open safe confirmation dialog instead of abruptly leaving/ending
   useBackHandler(() => {
     if (showLeaveConfirm) {
       setShowLeaveConfirm(false);
+      pushBackHistoryState('live-meeting');
       return true;
     }
     if (isStageFullscreen) {
       exitStageFullscreen();
+      pushBackHistoryState('live-meeting');
       return true;
     }
     setShowLeaveConfirm(true);
+    pushBackHistoryState('live-meeting');
     return true;
   }, true);
 

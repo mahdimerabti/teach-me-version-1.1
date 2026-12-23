@@ -1624,108 +1624,210 @@ export default function ZoomViewerWidget({
       if (!canDraw) return;
       setImportingPdfProgress('...');
       setUploadError(null);
+
+      const curPage = currentPageRef.current;
+      const curPageHasContent =
+        objectsRef.current.some((o) => getObjectPageIndex(o) === curPage) ||
+        strokesRef.current.some((s) => getStrokePageIndex(s) === curPage);
+
+      let maxExistingPage = Math.max(explicitPageCount - 1, curPage);
+      for (const o of objectsRef.current) {
+        const p = getObjectPageIndex(o);
+        if (p > maxExistingPage) maxExistingPage = p;
+      }
+      for (const s of strokesRef.current) {
+        const p = getStrokePageIndex(s);
+        if (p > maxExistingPage) maxExistingPage = p;
+      }
+      const startPage = curPageHasContent ? maxExistingPage + 1 : curPage;
+
+      const abortController = new AbortController();
+      const CONCURRENCY = 3;
+      const pendingUploads: Array<{
+        objId: string;
+        renderedPage: { pageNumber: number; file: File; width: number; height: number };
+        localUrl: string;
+        total: number;
+      }> = [];
+      let activeUploads = 0;
+      let uploadedCount = 0;
+      let totalCount = 0;
+      let aborted = false;
+      let firstError: string | null = null;
+      const inflightPromises = new Set<Promise<void>>();
+
+      const runUploadWorker = async (item: (typeof pendingUploads)[number]) => {
+        if (!isMountedRef.current || aborted) {
+          URL.revokeObjectURL(item.localUrl);
+          return;
+        }
+        const uploaded = await compressAndUploadWhiteboardImage(roomId, item.renderedPage.file);
+        if (!isMountedRef.current || aborted) {
+          URL.revokeObjectURL(item.localUrl);
+          return;
+        }
+        if ('error' in uploaded) {
+          firstError = firstError || uploaded.error;
+          aborted = true;
+          abortController.abort();
+          const rolledBack = objectsRef.current.filter((o) => o.id !== item.objId);
+          objectsRef.current = rolledBack;
+          setObjects(rolledBack);
+          URL.revokeObjectURL(item.localUrl);
+          return;
+        }
+
+        // Alias already-decoded local Image under the new signedUrl so swapping has ZERO flicker
+        const cachedImg = imageCacheRef.current.get(item.localUrl);
+        if (cachedImg && !imageCacheRef.current.has(uploaded.signedUrl)) {
+          imageCacheRef.current.set(uploaded.signedUrl, cachedImg);
+        }
+
+        let finalObj: WhiteboardObjectPayload | null = null;
+        const updatedList = objectsRef.current.map((o) => {
+          if (o.id !== item.objId) return o;
+          finalObj = {
+            ...o,
+            storagePath: uploaded.storagePath,
+            signedUrl: uploaded.signedUrl
+          };
+          return finalObj;
+        });
+        objectsRef.current = updatedList;
+        setObjects(updatedList);
+
+        if (finalObj) {
+          const ok = await Promise.resolve(
+            onBroadcastEvent?.({ type: 'object-upsert', object: finalObj })
+          );
+          if (ok === false) {
+            aborted = true;
+            abortController.abort();
+            const rolledBack = objectsRef.current.filter((o) => o.id !== item.objId);
+            objectsRef.current = rolledBack;
+            setObjects(rolledBack);
+            firstError = t(
+              'Permission denied to import PDF.',
+              'لا تملك صلاحية استيراد PDF.',
+              'Autorisation refusée.'
+            );
+            URL.revokeObjectURL(item.localUrl);
+            return;
+          }
+        }
+
+        uploadedCount += 1;
+        if (isMountedRef.current) {
+          setImportingPdfProgress(`${uploadedCount}/${item.total}`);
+        }
+        // Delay revoking local blob URL slightly so any in-flight paint completes cleanly
+        window.setTimeout(() => URL.revokeObjectURL(item.localUrl), 1500);
+      };
+
+      const pumpQueue = () => {
+        while (!aborted && activeUploads < CONCURRENCY && pendingUploads.length > 0) {
+          const nextItem = pendingUploads.shift()!;
+          activeUploads += 1;
+          const p = runUploadWorker(nextItem)
+            .catch(() => {})
+            .finally(() => {
+              activeUploads -= 1;
+              inflightPromises.delete(p);
+              pumpQueue();
+            });
+          inflightPromises.add(p);
+        }
+      };
+
       try {
         const result = await renderPdfFileToPageImages(file, {
           maxPages: 15,
           maxWidthPx: 1400,
-          onProgress: (cur, tot) => {
-            if (isMountedRef.current) setImportingPdfProgress(`${cur}/${tot}`);
+          signal: abortController.signal,
+          onPageRendered: (renderedPage, total) => {
+            if (!isMountedRef.current || aborted) return;
+            totalCount = total;
+            const idx = renderedPage.pageNumber - 1;
+            const targetPage = startPage + idx;
+            const originX = getPageOriginX(targetPage);
+            const maxW = 760;
+            const aspect = Math.max(1, renderedPage.width) / Math.max(1, renderedPage.height);
+            const w = Math.max(16, Math.round(Math.min(maxW, renderedPage.width)));
+            const h = Math.max(16, Math.round(w / aspect));
+
+            // Display page locally IMMEDIATELY via blob URL while uploading in background
+            const localUrl = URL.createObjectURL(renderedPage.file);
+            const localObj: WhiteboardObjectPayload = {
+              id: genId('pdf'),
+              kind: 'image',
+              storagePath: undefined,
+              signedUrl: localUrl,
+              color: setObjectLocked(undefined, true),
+              x: originX + 40,
+              y: 40,
+              width: w,
+              height: h,
+              rotation: 0,
+              zIndex: 1,
+              senderId: currentUserId
+            };
+
+            const nextObjs = [...objectsRef.current, localObj];
+            objectsRef.current = nextObjs;
+            setObjects(nextObjs);
+            setExplicitPageCount((c) => Math.max(c, targetPage + 1));
+
+            // Jump to Page 1 immediately as soon as Page 1 is rendered (< 0.5s!)
+            if (renderedPage.pageNumber === 1) {
+              goToPage(startPage, true);
+              setImportingPdfProgress(`1/${total}`);
+            }
+
+            pendingUploads.push({ objId: localObj.id, renderedPage, localUrl, total });
+            pumpQueue();
           }
         });
-        if (!isMountedRef.current || result.pages.length === 0) return;
 
-        const curPage = currentPageRef.current;
-        const curPageHasContent =
-          objectsRef.current.some((o) => getObjectPageIndex(o) === curPage) ||
-          strokesRef.current.some((s) => getStrokePageIndex(s) === curPage);
-
-        let maxExistingPage = Math.max(explicitPageCount - 1, curPage);
-        for (const o of objectsRef.current) {
-          const p = getObjectPageIndex(o);
-          if (p > maxExistingPage) maxExistingPage = p;
-        }
-        for (const s of strokesRef.current) {
-          const p = getStrokePageIndex(s);
-          if (p > maxExistingPage) maxExistingPage = p;
-        }
-        const startPage = curPageHasContent ? maxExistingPage + 1 : curPage;
-
-        let importedCount = 0;
-        for (let idx = 0; idx < result.pages.length; idx++) {
-          if (!isMountedRef.current) break;
-          const renderedPage = result.pages[idx];
-          setImportingPdfProgress(`${idx + 1}/${result.pages.length}`);
-          const uploaded = await compressAndUploadWhiteboardImage(roomId, renderedPage.file);
-          if (!isMountedRef.current) break;
-          if ('error' in uploaded) {
-            setUploadError(uploaded.error);
-            break;
+        // Drain remaining background uploads
+        while (inflightPromises.size > 0 || (pendingUploads.length > 0 && !aborted)) {
+          pumpQueue();
+          if (inflightPromises.size > 0) {
+            await Promise.allSettled(Array.from(inflightPromises));
           }
-
-          const targetPage = startPage + idx;
-          const originX = getPageOriginX(targetPage);
-          const maxW = 760;
-          const aspect = Math.max(1, renderedPage.width) / Math.max(1, renderedPage.height);
-          const w = Math.max(16, Math.round(Math.min(maxW, renderedPage.width)));
-          const h = Math.max(16, Math.round(w / aspect));
-
-          const newObj: WhiteboardObjectPayload = {
-            id: genId('pdf'),
-            kind: 'image',
-            storagePath: uploaded.storagePath,
-            signedUrl: uploaded.signedUrl,
-            color: setObjectLocked(undefined, true),
-            x: originX + 40,
-            y: 40,
-            width: w,
-            height: h,
-            rotation: 0,
-            zIndex: 1,
-            senderId: currentUserId
-          };
-
-          const nextObjs = [...objectsRef.current, newObj];
-          objectsRef.current = nextObjs;
-          setObjects(nextObjs);
-
-          const ok = await Promise.resolve(
-            onBroadcastEvent?.({ type: 'object-upsert', object: newObj })
-          );
-          if (ok === false) {
-            const rolledBack = objectsRef.current.filter((o) => o.id !== newObj.id);
-            objectsRef.current = rolledBack;
-            setObjects(rolledBack);
-            setUploadError(
-              t(
-                'Permission denied to import PDF.',
-                'لا تملك صلاحية استيراد PDF.',
-                'Autorisation refusée.'
-              )
-            );
-            break;
-          }
-          importedCount += 1;
         }
 
-        if (importedCount > 0 && isMountedRef.current) {
-          setExplicitPageCount((c) => Math.max(c, startPage + importedCount));
-          goToPage(startPage, true);
+        if (!isMountedRef.current) return;
+        if (firstError) {
+          setUploadError(firstError);
+        } else if (uploadedCount > 0) {
+          setExplicitPageCount((c) => Math.max(c, startPage + Math.max(uploadedCount, totalCount)));
           showBoardNotice(
-            t(
-              `Imported ${importedCount} PDF page${importedCount > 1 ? 's' : ''}`,
-              `تم استيراد ${importedCount} صفحات PDF`,
-              `${importedCount} page${importedCount > 1 ? 's' : ''} PDF importée${importedCount > 1 ? 's' : ''}`
-            )
+            result.truncated
+              ? t(
+                  `Imported first ${uploadedCount} of ${result.totalPagesInPdf} PDF pages`,
+                  `تم استيراد أول ${uploadedCount} من أصل ${result.totalPagesInPdf} صفحة`,
+                  `${uploadedCount} premières pages sur ${result.totalPagesInPdf} importées`
+                )
+              : t(
+                  `Imported ${uploadedCount} PDF page${uploadedCount > 1 ? 's' : ''}`,
+                  `تم استيراد ${uploadedCount} صفحات PDF`,
+                  `${uploadedCount} page${uploadedCount > 1 ? 's' : ''} PDF importée${uploadedCount > 1 ? 's' : ''}`
+                )
           );
         }
       } catch (err: any) {
-        if (isMountedRef.current) {
+        if (err?.name !== 'AbortError' && isMountedRef.current) {
           setUploadError(
             err?.message ||
               t('Failed to import PDF.', 'تعذر استيراد ملف PDF.', "Échec de l'import PDF.")
           );
         }
       } finally {
+        // Revoke any queued unstarted local URLs on error/abort
+        while (pendingUploads.length > 0) {
+          const item = pendingUploads.shift();
+          if (item) URL.revokeObjectURL(item.localUrl);
+        }
         if (isMountedRef.current) setImportingPdfProgress(null);
         if (pdfInputRef.current) pdfInputRef.current.value = '';
       }
