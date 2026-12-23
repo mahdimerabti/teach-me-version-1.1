@@ -402,7 +402,31 @@ public class MainActivity extends BridgeActivity {
 
         if (requestCode == MEDIA_PROJECTION_REQUEST_CODE) {
             if (resultCode == Activity.RESULT_OK && data != null) {
-                startMediaProjectionPipeline(resultCode, data);
+                final int grantedCode = resultCode;
+                final Intent grantedData = data;
+                // Android 14-16 (targetSdk 36): start mediaProjection FGS AFTER user consent
+                // and wait for startForeground() to complete before calling getMediaProjection().
+                ScreenCaptureService.setReadyCallback((ok) -> {
+                    if (ok && !isFinishing() && !isDestroyed()) {
+                        startMediaProjectionPipeline(grantedCode, grantedData);
+                    } else {
+                        stopMediaProjectionPipeline();
+                        notifyWebScreenShareState("error");
+                    }
+                });
+                try {
+                    Intent svc = new Intent(MainActivity.this, ScreenCaptureService.class);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(svc);
+                    } else {
+                        startService(svc);
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    ScreenCaptureService.setReadyCallback(null);
+                    stopMediaProjectionPipeline();
+                    notifyWebScreenShareState("error");
+                }
             } else {
                 stopMediaProjectionPipeline();
                 notifyWebScreenShareState("denied");
@@ -873,12 +897,6 @@ public class MainActivity extends BridgeActivity {
             runOnUiThread(() -> {
                 try {
                     stopMediaProjectionPipeline();
-                    Intent svc = new Intent(MainActivity.this, ScreenCaptureService.class);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        startForegroundService(svc);
-                    } else {
-                        startService(svc);
-                    }
                     MediaProjectionManager mpm =
                             (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                     if (mpm == null) {
@@ -886,6 +904,7 @@ public class MainActivity extends BridgeActivity {
                         notifyWebScreenShareState("error");
                         return;
                     }
+                    // Request user consent FIRST; ScreenCaptureService starts in onActivityResult
                     startActivityForResult(mpm.createScreenCaptureIntent(), MEDIA_PROJECTION_REQUEST_CODE);
                 } catch (Exception e) {
                     e.printStackTrace();

@@ -7,7 +7,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
@@ -16,8 +18,25 @@ import androidx.core.app.NotificationCompat;
  * for native live screen sharing inside Teach Me.
  */
 public class ScreenCaptureService extends Service {
+    public interface ReadyCallback {
+        void onReady(boolean ok);
+    }
+
     public static final String CHANNEL_ID = "teachme_screen_share";
     private static final int NOTIFICATION_ID = 4102;
+    private static volatile ReadyCallback pendingCallback;
+
+    public static void setReadyCallback(@Nullable ReadyCallback callback) {
+        pendingCallback = callback;
+    }
+
+    private static void dispatchReady(final boolean ok) {
+        final ReadyCallback cb = pendingCallback;
+        pendingCallback = null;
+        if (cb != null) {
+            new Handler(Looper.getMainLooper()).post(() -> cb.onReady(ok));
+        }
+    }
 
     @Override
     public void onCreate() {
@@ -27,24 +46,32 @@ public class ScreenCaptureService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Teach Me")
-                .setContentText("Screen sharing is active")
-                .setSmallIcon(R.mipmap.appteachme)
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build();
+        try {
+            Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setContentTitle("Teach Me")
+                    .setContentText("Screen sharing is active")
+                    .setSmallIcon(R.mipmap.appteachme)
+                    .setOngoing(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .build();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            );
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                );
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            dispatchReady(true);
+            return START_NOT_STICKY;
+        } catch (Exception e) {
+            e.printStackTrace();
+            dispatchReady(false);
+            stopSelf();
+            return START_NOT_STICKY;
         }
-        return START_NOT_STICKY;
     }
 
     @Override
