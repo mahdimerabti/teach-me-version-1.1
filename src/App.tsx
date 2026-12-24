@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, lazy, Suspense, type ReactNode } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import AuthScreen from './components/AuthScreen';
 import type { TutorProfile } from './components/TutorRegisterScreen';
-import { PetalLoader } from './components/motion';
+import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
 import { handleOAuthDeepLink, ALLOWED_REDIRECT_ORIGINS } from './lib/androidAuth';
 import { runBackNavigation } from './lib/backNavigation';
@@ -13,7 +13,6 @@ const StudentApp = lazy(() => import('./components/StudentApp'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const AdminOtpGate = lazy(() => import('./components/AdminOtpGate'));
 const SetPasswordModal = lazy(() => import('./components/SetPasswordModal'));
-const StudentWelcomeIntro = lazy(() => import('./components/StudentWelcomeIntro'));
 
 const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
 
@@ -31,7 +30,7 @@ function RouteFallback({ language }: { language: 'en' | 'ar' | 'fr' }) {
         >
           {language === 'ar' ? 'علمني' : 'Teach Me'}
         </span>
-        <PetalLoader size={48} />
+        <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
       </div>
     </div>
   );
@@ -47,7 +46,14 @@ type User = {
 
 type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
 
-export default function App() {
+type AppProps = {
+  /** Set when the URL is `/signup`, `/login` or `/forgot-password`. */
+  initialAuthMode?: 'login' | 'register' | 'forgot';
+  /** Set when the URL carried an explicit language segment (`/ar/login`). */
+  initialLang?: 'en' | 'ar' | 'fr';
+};
+
+export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
   const [user, setUser] = useState<User | null>(null);
   const [appState, setAppState] = useState<AppState>('auth');
   const activeUserIdRef = useRef<string | null>(null);
@@ -56,19 +62,10 @@ export default function App() {
   appStateRef.current = appState;
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
-  const [previewIntroOverlay, setPreviewIntroOverlay] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('previewIntro') === '1';
-  });
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('previewIntro') === '1') {
-      setPreviewIntroOverlay(true);
-    }
-  }, []);
   const consumedOAuthCodesRef = useRef<Set<string>>(new Set());
   const [tutorProfile, setTutorProfile] = useState<TutorProfile | null>(null);
   const [language, setLanguage] = useState<'en' | 'ar' | 'fr'>(() => {
+    if (initialLang) return initialLang;
     const stored = localStorage.getItem('tm_lang');
     return stored === 'ar' || stored === 'fr' ? stored : 'en';
   });
@@ -121,6 +118,21 @@ export default function App() {
     document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = language;
   }, [language]);
+
+  // A signed-in visitor on /login or /ar/signup is already inside the app: keep
+  // the address bar honest so a refresh re-opens the app instead of a signup form.
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const segments = window.location.pathname.split('/').filter(Boolean);
+      const last = segments[segments.length - 1];
+      if (last !== 'login' && last !== 'signup' && last !== 'forgot-password') return;
+      const langPrefix = segments[0] === 'ar' || segments[0] === 'en' || segments[0] === 'fr' ? `/${segments[0]}` : '';
+      window.history.replaceState(window.history.state, '', `${langPrefix}/app`);
+    } catch {
+      /* restricted history context (webview) */
+    }
+  }, [user]);
 
   // Sync native Android status/nav bar icon contrast with current screen & Dark Mode
   useEffect(() => {
@@ -854,18 +866,18 @@ export default function App() {
           <span className={`text-4xl font-black tracking-tight bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent mb-4 ${language === 'ar' ? 'font-cairo py-1' : ''}`}>
             {language === 'ar' ? 'علمني' : 'Teach Me'}
           </span>
-          <PetalLoader size={48} />
+          <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
         </div>
       </div>
     );
   }
 
-  let screen: ReactNode;
-
   if (appState === 'auth') {
-    screen = <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
-  } else if (appState === 'tutor-register' && user) {
-    screen = (
+    return <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} initialMode={initialAuthMode} />;
+  }
+
+  if (appState === 'tutor-register' && user) {
+    return (
       <Suspense fallback={<RouteFallback language={language} />}>
         <TutorRegisterScreen
           user={user}
@@ -875,8 +887,10 @@ export default function App() {
         />
       </Suspense>
     );
-  } else if (appState === 'tutor-dashboard' && user) {
-    screen = (
+  }
+
+  if (appState === 'tutor-dashboard' && user) {
+    return (
       <Suspense fallback={<RouteFallback language={language} />}>
         <TutorDashboard
           user={user}
@@ -888,28 +902,43 @@ export default function App() {
         />
       </Suspense>
     );
-  } else if (appState === 'student-app' && user) {
-    screen = (
-      <Suspense fallback={<RouteFallback language={language} />}>
-        <StudentApp
-          user={user}
-          onLogout={handleLogout}
-          language={language}
-          onChangeLanguage={setLanguage}
-          onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-          initialRoomId={pendingRoomId}
-          onConsumeInitialRoom={() => {
-            setPendingRoomId(null);
-            sessionStorage.removeItem('tm_pending_room_id');
-            if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
-              window.history.replaceState(null, '', window.location.pathname);
-            }
-          }}
-        />
-      </Suspense>
+  }
+
+  if (appState === 'student-app' && user) {
+    return (
+      <>
+        <Suspense fallback={<RouteFallback language={language} />}>
+          <StudentApp
+            user={user}
+            onLogout={handleLogout}
+            language={language}
+            onChangeLanguage={setLanguage}
+            onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+            initialRoomId={pendingRoomId}
+            onConsumeInitialRoom={() => {
+              setPendingRoomId(null);
+              sessionStorage.removeItem('tm_pending_room_id');
+              if (typeof window !== 'undefined' && window.location.search.includes('room=')) {
+                window.history.replaceState(null, '', window.location.pathname);
+              }
+            }}
+          />
+        </Suspense>
+        {isSetPasswordOpen ? (
+          <Suspense fallback={null}>
+            <SetPasswordModal
+              isOpen={isSetPasswordOpen}
+              onClose={() => setIsSetPasswordOpen(false)}
+              language={language}
+            />
+          </Suspense>
+        ) : null}
+      </>
     );
-  } else if (appState === 'admin-verify' && user && user.role === 'admin') {
-    screen = (
+  }
+ 
+  if (appState === 'admin-verify' && user && user.role === 'admin') {
+    return (
       <Suspense fallback={<RouteFallback language={language} />}>
         <AdminOtpGate
           user={user}
@@ -919,53 +948,59 @@ export default function App() {
         />
       </Suspense>
     );
-  } else if (appState === 'admin-dashboard' && user) {
-    screen = user.role !== 'admin' ? (
-      <Suspense fallback={<RouteFallback language={language} />}>
-        <StudentApp
-          user={user}
-          onLogout={handleLogout}
-          language={language}
-          onChangeLanguage={setLanguage}
-          onOpenSetPassword={() => setIsSetPasswordOpen(true)}
-        />
-      </Suspense>
-    ) : (
-      <Suspense fallback={<RouteFallback language={language} />}>
-        <AdminDashboard
-          user={user}
-          onLogout={handleLogout}
-          language={language}
-          onChangeLanguage={setLanguage}
-        />
-      </Suspense>
+  }
+
+  if (appState === 'admin-dashboard' && user) {
+    if (user.role !== 'admin') {
+      return (
+        <>
+          <Suspense fallback={<RouteFallback language={language} />}>
+            <StudentApp
+              user={user}
+              onLogout={handleLogout}
+              language={language}
+              onChangeLanguage={setLanguage}
+              onOpenSetPassword={() => setIsSetPasswordOpen(true)}
+            />
+          </Suspense>
+          {isSetPasswordOpen ? (
+            <Suspense fallback={null}>
+              <SetPasswordModal
+                isOpen={isSetPasswordOpen}
+                onClose={() => setIsSetPasswordOpen(false)}
+                language={language}
+              />
+            </Suspense>
+          ) : null}
+        </>
+      );
+    }
+    return (
+      <>
+        <Suspense fallback={<RouteFallback language={language} />}>
+          <AdminDashboard
+            user={user}
+            onLogout={handleLogout}
+            language={language}
+            onChangeLanguage={setLanguage}
+          />
+        </Suspense>
+        {isSetPasswordOpen ? (
+          <Suspense fallback={null}>
+            <SetPasswordModal
+              isOpen={isSetPasswordOpen}
+              onClose={() => setIsSetPasswordOpen(false)}
+              language={language}
+            />
+          </Suspense>
+        ) : null}
+      </>
     );
-  } else {
-    screen = <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
   }
 
   return (
     <>
-      <div key={appState} className="animate-fade-in">
-        {screen}
-      </div>
-      {previewIntroOverlay && appState !== 'student-app' ? (
-        <Suspense fallback={null}>
-          <StudentWelcomeIntro
-            tutors={[]}
-            language={language}
-            onChangeLanguage={setLanguage}
-            onContinue={() => {
-              setPreviewIntroOverlay(false);
-              try {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('previewIntro');
-                window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-              } catch {}
-            }}
-          />
-        </Suspense>
-      ) : null}
+      <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} initialMode={initialAuthMode} />
       {isSetPasswordOpen ? (
         <Suspense fallback={null}>
           <SetPasswordModal

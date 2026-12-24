@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { makeT } from '../../i18n';
 import { CalendarClock, X } from 'lucide-react';
-import { CountUpText, SelectChip } from '../motion';
 import type { ScheduleSlot } from '../../lib/db';
 import { PAID_PLANS_ENABLED } from '../../lib/config';
 import {
@@ -138,9 +137,9 @@ export default function MultiSlotCalendar({
                     const past = d.isToday && slot.start <= nowMinutes;
                     const isSelected = selected.some(s => s.key === key);
                     return (
-                      <SelectChip
+                      <button
                         key={key}
-                        selected={isSelected}
+                        type="button"
                         onClick={() => toggle(d.iso, d.label, slot)}
                         disabled={taken || past}
                         className={`py-2.5 rounded-xl text-xs font-semibold ${
@@ -152,7 +151,7 @@ export default function MultiSlotCalendar({
                         }`}
                       >
                         {formatMinutes(slot.start)}
-                      </SelectChip>
+                      </button>
                     );
                   })}
                 </div>
@@ -183,7 +182,7 @@ export default function MultiSlotCalendar({
               <CalendarClock className="w-4 h-4 text-blue-600" /> {t('Selected Sessions', 'الحصص المختارة')}
             </h3>
             <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">
-              <CountUpText value={selected.length} />
+              {selected.length}
             </span>
           </div>
           <div className="space-y-2">

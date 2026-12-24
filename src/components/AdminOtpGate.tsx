@@ -9,7 +9,6 @@ import {
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
-import { MorphButton, Shake } from './motion';
 
 interface AdminOtpGateProps {
   user: { id: string; name: string; email: string };
@@ -47,7 +46,6 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
     return rem > 0 ? rem : 0;
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [sentOnce, setSentOnce] = useState(() => Boolean(sessionStorage.getItem(`${ADMIN_OTP_SENT_AT_KEY}${user.id}`)));
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
@@ -116,12 +114,6 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
       void sendEmailCode();
     }
   }, [user.id]);
-
-  useEffect(() => {
-    if (errorMsg) {
-      setErrorShakeKey((k) => k + 1);
-    }
-  }, [errorMsg]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -390,18 +382,15 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
           )}
 
           {errorMsg && (
-            <Shake triggerKey={errorShakeKey}>
               <div className="mb-4 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2 text-start">
                 <WarningCircle size={17} weight="fill" className="shrink-0 mt-0.5" />
                 <span className="leading-relaxed">{errorMsg}</span>
               </div>
-            </Shake>
           )}
 
           {mode === 'otp' ? (
             /* 8-Digit OTP Input + Primary Pill CTA */
             <form onSubmit={handleVerify} className="space-y-5">
-              <Shake triggerKey={errorShakeKey}>
                 <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5">
                   {digits.map((digit, idx) => (
                     <input
@@ -423,17 +412,14 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                     />
                   ))}
                 </div>
-              </Shake>
 
-              <MorphButton
+              <button
                 type="submit"
-                state={verifying ? 'loading' : 'idle'}
-                disabled={code.length !== OTP_LENGTH}
-                heightClass="h-13"
-                className="text-[15px]"
+                disabled={verifying || code.length !== OTP_LENGTH}
+                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[15px] font-bold tm-pressable disabled:opacity-60"
               >
-                <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
-              </MorphButton>
+                <span>{verifying ? '...' : t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
+              </button>
             </form>
           ) : (
             /* Password Verification Form */
@@ -462,15 +448,13 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                 </button>
               </div>
 
-              <MorphButton
+              <button
                 type="submit"
-                state={verifying ? 'loading' : 'idle'}
-                disabled={!password}
-                heightClass="h-13"
-                className="text-[15px]"
+                disabled={verifying || !password}
+                className="w-full h-13 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[15px] font-bold tm-pressable disabled:opacity-60"
               >
-                <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
-              </MorphButton>
+                <span>{verifying ? '...' : t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
+              </button>
             </form>
           )}
 

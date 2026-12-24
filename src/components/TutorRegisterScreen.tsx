@@ -1,7 +1,6 @@
 import { useState, useRef } from 'react';
 import { makeT } from '../i18n';
 import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen } from 'lucide-react';
-import { MorphButton } from './motion';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
 import { getSafeUploadExtension } from '../lib/security';
@@ -742,9 +741,9 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               <Clock className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
               <p className="text-sm text-blue-700">
                 {t(
-                  'Configure meeting preferences for Jitsi Meet classrooms.',
-                  'ضبط تفضيلات الاجتماع للفصول الدراسية عبر Jitsi Meet.',
-                  'Configurez vos préférences de réunion pour la classe Jitsi Meet.'
+                  'Configure the preferences for your live classroom.',
+                  'اضبط تفضيلات حصتك المباشرة.',
+                  'Configurez les préférences de votre classe en direct.'
                 )}
               </p>
             </div>
@@ -1056,15 +1055,14 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
           </button>
         ) : (
           <div className="flex-1">
-            <MorphButton
+            <button
               type="button"
-              state={saving ? 'loading' : 'idle'}
+              disabled={saving}
               onClick={handleSubmit}
-              loadingLabel={t('Submitting...', 'جاري التقديم...', 'Envoi en cours...')}
-              className="text-sm"
+              className="w-full h-11 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-bold tm-pressable disabled:opacity-60"
             >
-              {t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
-            </MorphButton>
+              {saving ? t('Submitting...', 'جاري التقديم...', 'Envoi en cours...') : t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
+            </button>
           </div>
         )}
       </div>

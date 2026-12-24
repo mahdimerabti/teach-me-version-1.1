@@ -34,7 +34,7 @@ import {
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
 import VideoUploader from './VideoUploader';
-import { PetalLoader, CountUpText } from './motion';
+import { Loader2 } from 'lucide-react';
 
 const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import TutorVideoIntro from './TutorVideoIntro';
@@ -1052,7 +1052,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       <Suspense
         fallback={
           <div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas">
-            <PetalLoader size={44} />
+            <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
           </div>
         }
       >
@@ -1116,7 +1116,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         </div>
       </header>
 
-      <main key={tab} className="flex-1 overflow-y-auto pb-28 tm-stagger">
+      <main key={tab} className="flex-1 overflow-y-auto pb-28">
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-5">
             {/* Direct Greeting + Compact Quick Action Pills */}
@@ -1776,7 +1776,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <div className="px-2">
                   <PhUsers size={16} weight="regular" className="tm-brand-text mx-auto mb-1" />
                   <p className="tabular-nums text-[15px] font-extrabold tm-ink">
-                    <CountUpText value={totalStudents} />
+                    {totalStudents}
                   </p>
                   <p className="text-[11px] tm-ink-muted mt-0.5">{t('Students', 'الطلاب', 'Élèves')}</p>
                 </div>
@@ -1785,7 +1785,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <p className="tabular-nums text-[15px] font-extrabold tm-ink truncate">
                     {editHourlyRate > 0 ? (
                       <>
-                        <CountUpText value={editHourlyRate} />{' '}
+                        {editHourlyRate}{' '}
                         <span className="text-xs font-bold">{CURRENCY_CODE}</span>
                       </>
                     ) : (
@@ -1849,7 +1849,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       </span>
                     </div>
                     <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
-                      <CountUpText value={totalStudents} />
+                      {totalStudents}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-4 py-3.5">
@@ -1860,7 +1860,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       </span>
                     </div>
                     <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
-                      <CountUpText value={completedSessions} />
+                      {completedSessions}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3 px-4 py-3.5">
@@ -1884,7 +1884,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       </span>
                     </div>
                     <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
-                      <CountUpText value={totalEarnings} suffix={` ${CURRENCY_CODE}`} />
+                      {totalEarnings} {CURRENCY_CODE}
                     </span>
                   </div>
                 </div>

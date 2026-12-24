@@ -1,8 +1,8 @@
 import {
-  ArrowCounterClockwise,
   ArrowLeft,
   Clock,
   Gift,
+  ArrowCounterClockwise,
   ShoppingBag,
   UserPlus,
   VideoCamera,
@@ -10,7 +10,6 @@ import {
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { useCreditBalance, useCreditHistory, type CreditEntryType } from '../lib/credits';
-import { StaggeredEntrance } from './motion';
 
 type Props = {
   language: 'en' | 'ar' | 'fr';
@@ -26,21 +25,20 @@ const ICONS: Record<CreditEntryType, typeof Gift> = {
   expiry: Clock,
 };
 
-const ICON_WELL_STYLES: Record<CreditEntryType, string> = {
-  purchase: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  bonus: 'bg-[#2563EB]/10 tm-brand-text',
-  spend: 'bg-slate-500/10 tm-ink-muted',
-  refund: 'bg-[#2563EB]/10 tm-brand-text',
-  referral: 'bg-[#2563EB]/10 tm-brand-text',
-  expiry: 'bg-slate-500/10 tm-ink-muted',
+const STYLES: Record<CreditEntryType, string> = {
+  purchase: 'text-emerald-600 dark:text-emerald-400',
+  bonus: 'text-amber-600 dark:text-amber-400',
+  spend: 'text-red-600 dark:text-red-400',
+  refund: 'tm-brand-text',
+  referral: 'tm-brand-text',
+  expiry: 'tm-ink-muted',
 };
 
 export default function CreditHistoryScreen({ language, onBack }: Props) {
   const t = makeT(language);
-  const isRtl = language === 'ar';
   const history = useCreditHistory();
   const balance = useCreditBalance();
-  const dateLocale = isRtl ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US';
+  const dateLocale = language === 'ar' ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US';
 
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
@@ -49,50 +47,40 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
           type="button"
           onClick={onBack}
           aria-label={t('Back', 'رجوع', 'Retour')}
-          className="w-9 h-9 rounded-full tm-soft-pill flex items-center justify-center shrink-0 tm-ink"
+          className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
         >
-          <ArrowLeft size={18} weight="regular" className={isRtl ? 'rotate-180' : ''} />
+          <ArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
         </button>
         <h1 className="font-extrabold tm-ink text-[18px] leading-tight flex-1 text-start truncate">
           {t('Credit History', 'سجل الرصيد', 'Historique des crédits')}
         </h1>
-        <span className="h-9 px-3 rounded-full tm-soft-pill tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0 tabular-nums">
-          <Wallet size={15} weight="regular" />
-          <span>{balance}</span>
+        <span className="h-9 px-3 rounded-full tm-surface-subtle border tm-border tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0 tabular-nums">
+          <Wallet size={15} weight="regular" /> {balance}
         </span>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 pb-10">
         {history.length === 0 ? (
-          <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100">
-            <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center mb-3.5">
-              <Wallet size={26} weight="regular" />
-            </div>
-            <p className="text-sm font-extrabold tm-ink">
+          <div className="tm-surface rounded-[20px] border p-8 text-center flex flex-col items-center">
+            <Wallet size={32} weight="regular" className="tm-brand-text mb-3" />
+            <p className="text-sm font-bold tm-ink">
               {t('No credit activity yet', 'لا يوجد نشاط للرصيد بعد', 'Aucune activité de crédit')}
             </p>
-            <p className="text-xs tm-ink-muted mt-1.5 max-w-[260px] leading-relaxed">
-              {t(
-                'Claim free trial credits or purchase a package to get started',
-                'استلم أرصدتك المجانية أو اشتر باقة للبدء',
-                'Réclamez des crédits gratuits ou achetez un forfait pour commencer'
-              )}
+            <p className="text-xs tm-ink-muted mt-1 max-w-[240px]">
+              {t('Claim free trial credits or purchase a package to get started.', 'استلم أرصدتك المجانية أو اشترِ باقة للبدء.', 'Réclamez des crédits gratuits pour commencer.')}
             </p>
           </div>
         ) : (
-          <div className="tm-soft-card rounded-[24px] overflow-hidden tm-divider hover:translate-y-0 active:scale-100">
-            {history.map((entry, i) => {
+          <div className="tm-surface rounded-[20px] border overflow-hidden tm-divider">
+            {history.map(entry => {
               const Icon = ICONS[entry.type];
-              const iconWellStyle = ICON_WELL_STYLES[entry.type];
-              const isCredit = entry.amount > 0;
+              const style = STYLES[entry.type];
               return (
-                <StaggeredEntrance key={entry.id} index={i} className="p-4 flex items-center gap-3.5 text-start">
-                  <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconWellStyle}`}>
-                    <Icon size={20} weight="regular" />
-                  </div>
+                <div key={entry.id} className="p-4 flex items-center gap-3.5 text-start">
+                  <Icon size={22} weight="regular" className={`${style} shrink-0`} />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold tm-ink truncate">
-                      {isRtl ? entry.labelAr : entry.label}
+                      {language === 'ar' ? entry.labelAr : entry.label}
                     </p>
                     <p className="text-xs tm-ink-muted mt-0.5 tabular-nums">
                       {new Date(entry.createdAt).toLocaleDateString(dateLocale, {
@@ -103,9 +91,9 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
                         minute: '2-digit',
                       })}
                     </p>
-                    {entry.expiresAt && isCredit && (
-                      <p className="text-[11px] tm-ink-muted font-medium mt-0.5 tabular-nums">
-                        {t('Valid until', 'صالح حتى', "Valable jusqu'au")}{' '}
+                    {entry.expiresAt && entry.amount > 0 && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 font-medium mt-0.5">
+                        {t('Valid until', 'صالح حتى', 'Valable jusqu\'au')}{' '}
                         {new Date(entry.expiresAt).toLocaleDateString(dateLocale, {
                           day: 'numeric',
                           month: 'short',
@@ -116,16 +104,14 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
                   </div>
                   <span
                     dir="ltr"
-                    className={`px-2.5 py-1 rounded-full font-extrabold text-xs shrink-0 tabular-nums ${
-                      isCredit
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-slate-500/10 tm-ink-muted'
+                    className={`font-extrabold text-sm shrink-0 tabular-nums ${
+                      entry.amount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                     }`}
                   >
-                    {isCredit ? '+' : ''}
+                    {entry.amount > 0 ? '+' : ''}
                     {entry.amount}
                   </span>
-                </StaggeredEntrance>
+                </div>
               );
             })}
           </div>

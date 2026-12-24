@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { makeT } from '../i18n';
-import { Key, Eye, EyeSlash, Warning, X } from '@phosphor-icons/react';
+import { Key, Eye, EyeSlash, Warning, X, CheckCircle } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { validatePasswordStrength } from '../lib/security';
 import { useBackHandler } from '../lib/backNavigation';
-import { MorphButton, Shake, SuccessCheck } from './motion';
 
 interface SetPasswordModalProps {
   isOpen: boolean;
@@ -26,14 +25,7 @@ export default function SetPasswordModal({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [success, setSuccess] = useState('');
-
-  useEffect(() => {
-    if (error) {
-      setErrorShakeKey((k) => k + 1);
-    }
-  }, [error]);
 
   useBackHandler(() => {
     onClose();
@@ -174,18 +166,16 @@ export default function SetPasswordModal({
 
           {success && (
             <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-semibold flex flex-col items-center text-center gap-2.5">
-              <SuccessCheck size={48} />
+              <CheckCircle size={48} weight="fill" className="text-emerald-500" />
               <p>{success}</p>
             </div>
           )}
 
           {error && (
-            <Shake triggerKey={errorShakeKey}>
               <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-medium flex items-center gap-2">
                 <Warning size={18} weight="fill" className="text-red-600 shrink-0" />
                 <p>{error}</p>
               </div>
-            </Shake>
           )}
 
           <div className="flex gap-2.5 pt-2">
@@ -197,15 +187,13 @@ export default function SetPasswordModal({
               {t('Cancel', 'إلغاء', 'Annuler')}
             </button>
             <div className="flex-1">
-              <MorphButton
+              <button
                 type="submit"
-                state={loading ? 'loading' : success ? 'success' : 'idle'}
-                loadingLabel={t('Updating...', 'جاري التحديث...')}
-                heightClass="h-[48px]"
-                className="rounded-xl text-sm font-semibold"
+                disabled={loading}
+                className="flex-1 min-h-[48px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold rounded-xl text-sm tm-pressable disabled:opacity-60 select-none"
               >
-                {t('Save Password', 'حفظ كلمة المرور', 'Enregistrer')}
-              </MorphButton>
+                {loading ? '...' : t('Save Password', 'حفظ كلمة المرور', 'Enregistrer')}
+              </button>
             </div>
           </div>
         </form>

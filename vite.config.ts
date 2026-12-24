@@ -38,12 +38,9 @@ export default defineConfig({
           if (normalized.includes("/node_modules/@supabase/")) {
             return "vendor-supabase";
           }
-          if (
-            normalized.includes("/node_modules/@phosphor-icons/") ||
-            normalized.includes("/node_modules/lucide-react/")
-          ) {
-            return "vendor-icons";
-          }
+          // Icons are intentionally left to Rollup's default splitting: each
+          // lazy screen keeps the icons it uses in its own chunk instead of
+          // forcing every icon in the app into the initial download.
         },
       },
     },

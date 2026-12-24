@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle, Warning, EnvelopeSimple, ArrowCounterClockwise } from '@phosphor-icons/react';
+import { CheckCircle, Warning, EnvelopeSimple, ArrowCounterClockwise, CircleNotch } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
-import { PetalLoader } from './motion';
 
 interface OtpVerifyStepProps {
   email: string;
@@ -243,12 +242,9 @@ export default function OtpVerifyStep({
         <div
           role="status"
           aria-live="polite"
-          className="py-5 flex flex-col items-center justify-center gap-3 tm-motion-enter"
+          className="py-5 flex flex-col items-center justify-center gap-3"
         >
-          <PetalLoader
-            size={56}
-            label={t('Verifying code...', 'جاري التحقق من الرمز...', 'Vérification...')}
-          />
+          <CircleNotch size={36} weight="bold" className="animate-spin text-[#2563EB]" />
           <p className="text-sm font-bold text-[#0F172A]">
             {t('Verifying code...', 'جاري التحقق من الرمز...', 'Vérification...')}
           </p>

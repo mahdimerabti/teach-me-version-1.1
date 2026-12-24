@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { makeT, tr as trL, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate, formatDateTime as fmtDateTime, formatTime as fmtTime, formatNumber as fmtNumber } from '../i18n';
-import { BookOpen, Bell, ChevronRight, Video, X, BellRing, Camera, Loader2 } from 'lucide-react';
+import { BookOpen, Bell, ChevronRight, Video, X, BellRing } from 'lucide-react';
 import {
   GraduationCap as PhGraduationCap,
   Books as PhBooks,
@@ -20,6 +20,8 @@ import {
   MoonStars as PhMoonStars,
   SunDim as PhSunDim,
   MagnifyingGlass as PhMagnifyingGlass,
+  CalendarDots as PhCalendarDots,
+  ChartLineUp as PhChartLineUp,
   ChatCircleDots as PhChatCircleDots,
   VideoCamera as PhVideoCamera,
   Star as PhStar,
@@ -38,7 +40,6 @@ import {
   Users as PhUsers,
   SignOut as PhSignOut,
   ArrowLeft as PhArrowLeft,
-  ArrowRight as PhArrowRight,
   Heart as PhHeart,
   Globe as PhGlobe,
   UserPlus as PhUserPlus,
@@ -53,29 +54,19 @@ import {
   Plus as PhPlus
 } from '@phosphor-icons/react';
 import { categories, subjects, tutors, getSubjectsByCategory, getLevelsBySubject, type Category, type Subject, type Level, type Tutor } from '../lib/db';
-import { getSubjectIcon, getSubject3DIcon, getLevelIcon, getLevel3DIcon } from '../lib/subjectIcons';
+import { getSubjectIcon, getLevelIcon } from '../lib/subjectIcons';
 import MultiSlotCalendar, { dayToNumber } from './booking/MultiSlotCalendar';
 import TutorVideoIntro from './TutorVideoIntro';
-import { LazyAvatar } from './LazyAvatar';
 import PackagesScreen from './PackagesScreen';
 import CreditHistoryScreen from './CreditHistoryScreen';
 import JoinSessionButton from './JoinSessionButton';
 import LiveClassCard from './LiveClassCard';
-import StudentWelcomeIntro from './StudentWelcomeIntro';
-import {
-  CountUpText,
-  MorphButton,
-  PetalLoader,
-  SelectChip,
-  SuccessCheck,
-} from './motion';
-
-const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
+import StudentSidebar from './StudentSidebar';
 import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTimeToMinutes, type BookedSession, type SelectedSlot } from '../lib/bookingsStore';
-import { claimFreeTrialCredits, spendTrialCreditForLiveJoin, useCreditBalance } from '../lib/credits';
+import { claimFreeTrialCredits, spendTrialCreditForLiveJoin } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
-import { sanitizeExternalUrl, isValidUuid, getSafeUploadExtension } from '../lib/security';
+import { sanitizeExternalUrl, isValidUuid } from '../lib/security';
 import { useBackHandler } from '../lib/backNavigation';
 import {
   enableWebPushNotifications,
@@ -84,18 +75,19 @@ import {
 } from '../lib/pushNotifications';
 import {
   getOrCreateConversation,
-  fetchUserConversations,
   fetchMessages,
   sendChatMessage,
   markMessagesAsRead,
   subscribeToConversationMessages,
-  subscribeToUserInbox,
-  type ConversationSummary,
   type DBMessage
 } from '../lib/messagingService';
 
+// The live video room pulls in the whiteboard and WebRTC code; keep it out of
+// the student bundle until someone actually joins a class.
+const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
+
 interface StudentAppProps {
-  user: { name: string; email: string; id: string; avatarUrl?: string | null };
+  user: { name: string; email: string; id: string };
   onLogout: () => void;
   language: 'en' | 'ar' | 'fr';
   onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
@@ -114,7 +106,6 @@ type Screen =
   | 'booking'
   | 'payment'
   | 'success'
-  | 'messages'
   | 'chat'
   | 'dashboard'
   | 'schedule'
@@ -145,17 +136,7 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<any>> = {
   health: PhHeartbeat,
 };
 
-const CATEGORY_3D_ICON_MAP: Record<string, string> = {
-  school: '/images/icons/school.webp',
-  university: '/images/icons/university.webp',
-  digital: '/images/icons/digital.webp',
-  technology: '/images/icons/technology.webp',
-  languages: '/images/icons/languages.webp',
-  personal: '/images/icons/personal.webp',
-};
-
 export default function StudentApp({ user, onLogout, language, onChangeLanguage, onOpenSetPassword, initialRoomId, onConsumeInitialRoom }: StudentAppProps) {
-  const creditBalance = useCreditBalance();
   const [screen, setScreen] = useState<Screen>('home');
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -170,164 +151,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [tutorBookedSessions, setTutorBookedSessions] = useState<any[]>([]);
   const [liveRoomId, setLiveRoomId] = useState<string | null>(null);
   const [selectedScheduleDayIdx, setSelectedScheduleDayIdx] = useState<number>(() => new Date().getDay());
-  const [showWelcomeIntro, setShowWelcomeIntro] = useState<boolean>(() => {
-    if (initialRoomId) return false;
-    try {
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('previewIntro') === '1') return true;
-      }
-      if (!user?.id) return false;
-      return !localStorage.getItem(`tm_student_intro_seen_${user.id}`);
-    } catch {
-      return false;
-    }
-  });
-
-  const handleDismissWelcomeIntro = useCallback(() => {
-    try {
-      if (user?.id) {
-        localStorage.setItem(`tm_student_intro_seen_${user.id}`, '1');
-      }
-      if (typeof window !== 'undefined' && window.location.search.includes('previewIntro=')) {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('previewIntro');
-        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
-      }
-    } catch {}
-    setShowWelcomeIntro(false);
-  }, [user?.id]);
 
   const [studentName, setStudentName] = useState(user.name);
-  const [studentAvatarUrl, setStudentAvatarUrl] = useState<string>(user.avatarUrl || '');
-  const [avatarUploading, setAvatarUploading] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
-  const [studentBannerUrl, setStudentBannerUrl] = useState<string>(() => {
-    try {
-      return user?.id ? (localStorage.getItem(`tm_banner_${user.id}`) || '') : '';
-    } catch {
-      return '';
-    }
-  });
-  const [uploadingBanner, setUploadingBanner] = useState(false);
-  const bannerInputRef = useRef<HTMLInputElement | null>(null);
-  const [selectedTutorBannerUrl, setSelectedTutorBannerUrl] = useState<string | null>(null);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
-
-  useEffect(() => {
-    if (user.avatarUrl) {
-      setStudentAvatarUrl(user.avatarUrl);
-      return;
-    }
-    if (!user?.id) return;
-    let active = true;
-    supabase
-      .from('profiles')
-      .select('avatar_url')
-      .eq('user_id', user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (active && data?.avatar_url) {
-          setStudentAvatarUrl(data.avatar_url);
-        }
-      });
-    return () => { active = false; };
-  }, [user.id, user.avatarUrl]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    let active = true;
-    try {
-      const cached = localStorage.getItem(`tm_banner_${user.id}`);
-      if (cached) setStudentBannerUrl(cached);
-    } catch (_) {}
-    supabase.auth.getUser().then(({ data }) => {
-      const metaUrl = data?.user?.user_metadata?.banner_url;
-      if (active && typeof metaUrl === 'string' && metaUrl) {
-        setStudentBannerUrl(metaUrl);
-        try { localStorage.setItem(`tm_banner_${user.id}`, metaUrl); } catch (_) {}
-      }
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [user.id]);
-
-  const handleStudentBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !user?.id) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert(trL(language, 'File size exceeds 5MB', 'حجم الصورة يتجاوز 5 ميغابايت', 'La taille dépasse 5 Mo'));
-      return;
-    }
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!file.type.startsWith('image/') || !allowedMimes.includes(file.type)) {
-      alert(trL(language, 'Only JPG, PNG, WEBP, or GIF images are allowed', 'يسمح بصور JPG و PNG و WEBP و GIF فقط', 'Seules les images JPG, PNG, WEBP ou GIF sont autorisées'));
-      return;
-    }
-    setUploadingBanner(true);
-    try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/banner-${Date.now()}.${fileExt}`;
-      const { error: uploadErr } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
-      if (uploadErr) throw uploadErr;
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
-      await supabase.auth.updateUser({ data: { banner_url: publicUrl } });
-      setStudentBannerUrl(publicUrl);
-      try {
-        localStorage.setItem(`tm_banner_${user.id}`, publicUrl);
-      } catch (_) {}
-    } catch (err: any) {
-      alert(trL(language, 'Cover upload failed: ', 'فشل رفع صورة الغلاف: ', 'Échec du téléversement : ') + (err?.message || err));
-    } finally {
-      setUploadingBanner(false);
-    }
-  };
-
-  const handleStudentAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !user?.id) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert(trL(language, 'File size exceeds 5MB', 'حجم الصورة يتجاوز 5 ميغابايت', 'La taille dépasse 5 Mo'));
-      return;
-    }
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedMimes.includes(file.type)) {
-      alert(trL(language, 'Only JPG, PNG, WEBP, or GIF images are allowed', 'يسمح بصور JPG و PNG و WEBP و GIF فقط', 'Seules les images JPG, PNG, WEBP ou GIF sont autorisées'));
-      return;
-    }
-    setAvatarUploading(true);
-    try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
-      const { error: uploadErr } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
-      if (uploadErr) throw uploadErr;
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
-      const { error: profileErr } = await supabase
-        .from('profiles')
-        .update({ avatar_url: publicUrl })
-        .eq('user_id', user.id);
-      if (profileErr) throw profileErr;
-      setStudentAvatarUrl(publicUrl);
-      try {
-        const raw = localStorage.getItem('tm_user_session');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          localStorage.setItem('tm_user_session', JSON.stringify({ ...parsed, avatarUrl: publicUrl }));
-        }
-      } catch (_) {}
-    } catch (err: any) {
-      alert(trL(language, 'Photo upload failed: ', 'فشل رفع الصورة: ', 'Échec du téléversement : ') + (err?.message || err));
-    } finally {
-      setAvatarUploading(false);
-    }
-  };
 
   const saveProfileName = async () => {
     if (!editedName.trim()) return;
@@ -508,7 +336,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   title: trL(
                     lang,
                     `${tutorDisplayName} is LIVE now!`,
-                    `${tutorDisplayName} في بث مباشر الآن!`,
+                    `${tutorDisplayName} فاتح بث مباشر الآن!`,
                     `${tutorDisplayName} est EN DIRECT !`
                   ),
                   body: trL(
@@ -616,29 +444,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   useEffect(() => {
     if (!selectedTutor) return;
-    let active = true;
     setTutorSchedule([]);
     setTutorBookedSessions([]);
     setTutorReviews([]);
     setCanReviewSelectedTutor(false);
-    setSelectedTutorBannerUrl((selectedTutor as Tutor & { bannerUrl?: string }).bannerUrl || null);
 
     loadSelectedTutorReviews(selectedTutor.id);
-
-    if (isValidUuid(selectedTutor.id)) {
-      supabase
-        .from('tutors')
-        .select('meeting_settings')
-        .eq('id', selectedTutor.id)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (!active || error || !data) return;
-          const ms = (data as { meeting_settings?: { bannerUrl?: string } }).meeting_settings;
-          if (typeof ms?.bannerUrl === 'string' && ms.bannerUrl) {
-            setSelectedTutorBannerUrl(ms.bannerUrl);
-          }
-        });
-    }
 
     supabase
       .from('schedules')
@@ -676,41 +487,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           setTutorBookedSessions(mapped);
         }
       });
-    return () => { active = false; };
   }, [selectedTutor?.id]);
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [studentConversations, setStudentConversations] = useState<ConversationSummary[]>([]);
-  const [loadingConversations, setLoadingConversations] = useState(false);
-  const [chatBackScreen, setChatBackScreen] = useState<Screen>('tutor-profile');
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [realMessages, setRealMessages] = useState<DBMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [chatViewportHeight, setChatViewportHeight] = useState<number | null>(null);
-
-  const loadStudentConversations = useCallback(async (showLoader = false) => {
-    if (!user?.id) return;
-    if (showLoader) setLoadingConversations(true);
-    try {
-      const convs = await fetchUserConversations(user.id);
-      setStudentConversations(convs);
-    } finally {
-      if (showLoader) setLoadingConversations(false);
-    }
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    void loadStudentConversations(true);
-    const unsubInbox = subscribeToUserInbox(user.id, () => {
-      void loadStudentConversations(false);
-    });
-    return () => {
-      unsubInbox();
-    };
-  }, [user?.id, loadStudentConversations]);
-
-  const totalUnreadMessages = studentConversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
   // Auto-scroll chat to newest message
   useEffect(() => {
@@ -771,16 +554,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         setRealMessages(msgs);
         await markMessagesAsRead(convId, user.id);
         if (cancelled) return;
-        void loadStudentConversations(false);
 
         const sub = subscribeToConversationMessages(convId, (newMsg) => {
           setRealMessages(prev => {
             if (prev.some(m => m.id === newMsg.id)) return prev;
             return [...prev, newMsg];
           });
-          markMessagesAsRead(convId, user.id).then(() => {
-            void loadStudentConversations(false);
-          });
+          markMessagesAsRead(convId, user.id);
         });
         if (cancelled) {
           sub();
@@ -800,8 +580,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const [selectedSlots, setSelectedSlots] = useState<SelectedSlot[]>([]);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [lastBooking, setLastBooking] = useState<BookedSession[]>([]);
-  const [isBooking, setIsBooking] = useState(false);
-  const bookingInFlightRef = useRef(false);
   const storeBookedSessions = useBookedSessions();
   const [realtimeBookedSessions, setRealtimeBookedSessions] = useState<BookedSession[] | null>(null);
   const bookedSessions = realtimeBookedSessions ?? storeBookedSessions;
@@ -912,7 +690,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   title: trL(
                     lang,
                     `${tutorDisplayName} started your live class!`,
-                    `${tutorDisplayName} بدأ بث حصتك الآن!`,
+                    `${tutorDisplayName} فتح بث حصتك الآن!`,
                     `${tutorDisplayName} a lancé votre cours en direct !`
                   ),
                   body: trL(
@@ -946,35 +724,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   }, [user?.id, refreshStudentBookings]);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'paypal' | 'apple'>('card');
   const [activeNav, setActiveNav] = useState<'home' | 'dashboard' | 'schedule' | 'profile'>('home');
-  const [dashboardAnimated, setDashboardAnimated] = useState(false);
-  useEffect(() => {
-    if (activeNav !== 'dashboard') {
-      setDashboardAnimated(false);
-      return;
-    }
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setDashboardAnimated(true));
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [activeNav]);
-  const getRatingLabel = (n: number) => {
-    if (n === 1) return t('Poor', 'ضعيف', 'Faible');
-    if (n === 2) return t('Fair', 'مقبول', 'Passable');
-    if (n === 3) return t('Good', 'جيد', 'Bien');
-    if (n === 4) return t('Very Good', 'جيد جداً', 'Très bien');
-    if (n === 5) return t('Excellent', 'ممتاز', 'Excellent');
-    return '';
-  };
-  const visitedTabsRef = useRef<Set<string>>(new Set());
-  const currentTabKey = activeNav === 'home' ? `home:${screen}` : activeNav;
-  const isFirstTabVisit = !visitedTabsRef.current.has(currentTabKey);
-  useEffect(() => {
-    visitedTabsRef.current.add(currentTabKey);
-  }, [currentTabKey]);
   const [activeCategoryCard, setActiveCategoryCard] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
   const [notificationsList, setNotificationsList] = useState<Array<{
@@ -1106,7 +855,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         if (found.isLive && found.activeSessionUrl) {
           handleJoinLiveTutorSession(found);
         } else {
-          setActiveNav('home');
           openTutorProfile(found, 'home');
         }
       }
@@ -1205,7 +953,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const t = makeT(language);
 
   const formatCurrency = (val: number) => {
-    const amountDzd = Math.round(val);
+    const amountDzd = val > 200 ? Math.round(val) : Math.round(val * 200);
     return `${fmtNumber(language, amountDzd)} ${t('DZD', 'د.ج', 'DA')}`;
   };
 
@@ -1257,13 +1005,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       setScreen('packages');
       return true;
     }
-    if (screen === 'packages' || screen === 'success' || screen === 'dashboard' || screen === 'schedule' || screen === 'messages') {
+    if (screen === 'packages' || screen === 'success' || screen === 'dashboard' || screen === 'schedule') {
       setScreen('home');
       return true;
     }
     if (screen === 'chat') {
-      if (chatBackScreen === 'messages') void loadStudentConversations(false);
-      setScreen(chatBackScreen);
+      setScreen(selectedTutor ? 'tutor-profile' : 'home');
       return true;
     }
     if (screen === 'payment') {
@@ -1302,18 +1049,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
     return false;
   }, true);
-
-  useEffect(() => {
-    if (!selectedAchievementId && !reviewTarget && !showNotifications) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (selectedAchievementId) setSelectedAchievementId(null);
-      else if (reviewTarget) setReviewTarget(null);
-      else if (showNotifications) setShowNotifications(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [selectedAchievementId, reviewTarget, showNotifications]);
   
   const calculateStreak = () => {
     const uniqueDates = Array.from(new Set(completedActivityRecords.map(r => r.date)))
@@ -1464,7 +1199,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       label: t('10 Sessions', '10 حصص', '10 Cours'),
       description: t(
         'Reach 10 attended or completed sessions to earn your first Teach Me certificate.',
-        'أتم 10 حصص تعليمية لتحصل على أول شهادة إنجاز من علمني.',
+        'أتمّ 10 حصص تعليمية لتحصل على أول شهادة إنجاز من علمني.',
         'Complétez 10 cours pour obtenir votre premier certificat.'
       ),
       current: Math.min(completedSessionsCount, 10),
@@ -1492,74 +1227,55 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     return ids;
   };
 
-  const normalizeMatchText = (text: string): string =>
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/ة/g, 'ه')
-      .replace(/[ًٌٍَُِّْ]/g, '');
-
-  const isDirectSubjectNameMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
+  const isSubjectMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
     if (!tutorSubject || !targetSubject) return false;
-    const s = normalizeMatchText(tutorSubject);
-    const subName = normalizeMatchText(targetSubject.name);
-    const subNameAr = normalizeMatchText(targetSubject.nameAr || '');
+    const s = tutorSubject.trim().toLowerCase();
+    const subName = targetSubject.name.trim().toLowerCase();
+    const subNameAr = targetSubject.nameAr ? targetSubject.nameAr.trim().toLowerCase() : '';
 
-    const cleanS = s.replace(/language|لغه|اللغه/gi, '').trim();
+    const cleanS = s.replace(/language|لغة|اللغة/gi, '').replace(/[أإآ]/g, 'ا').trim();
     const cleanSubName = subName.replace(/language/gi, '').trim();
-    const cleanSubNameAr = subNameAr.replace(/لغه|اللغه/gi, '').trim();
+    const cleanSubNameAr = subNameAr.replace(/لغة|اللغة/gi, '').replace(/[أإآ]/g, 'ا').trim();
 
-    return (
+    if (
       s === subName ||
-      (subNameAr !== '' && s === subNameAr) ||
+      s === subNameAr ||
       s.includes(subName) ||
       subName.includes(s) ||
       (subNameAr !== '' && (s.includes(subNameAr) || subNameAr.includes(s))) ||
       (cleanS.length >= 3 && (cleanSubName.includes(cleanS) || cleanS.includes(cleanSubName))) ||
       (cleanS.length >= 3 && cleanSubNameAr.length >= 3 && (cleanSubNameAr.includes(cleanS) || cleanS.includes(cleanSubNameAr)))
-    );
-  };
-
-  const isLevelMatch = (tutorSubject: string, targetLevel: Level): boolean => {
-    if (!tutorSubject || !targetLevel) return false;
-    const s = normalizeMatchText(tutorSubject);
-    const lName = normalizeMatchText(targetLevel.name);
-    const lNameAr = normalizeMatchText(targetLevel.nameAr || '');
-    if (s.length < 2) return false;
-    return (
-      s === lName ||
-      (lNameAr !== '' && s === lNameAr) ||
-      lName.includes(s) ||
-      s.includes(lName) ||
-      (lNameAr !== '' && (lNameAr.includes(s) || s.includes(lNameAr)))
-    );
-  };
-
-  const isGenericLevel = (levelId: string): boolean =>
-    /^(elementary|middle)-grade-\d+$/.test(levelId) ||
-    /-(beginner|intermediate|advanced|pro|expert|general|a1|a2|b1|b2|c1|c2)$/.test(levelId);
-
-  const isSubjectMatch = (tutorSubject: string, targetSubject: Subject): boolean => {
-    if (!tutorSubject || !targetSubject) return false;
-    if (isDirectSubjectNameMatch(tutorSubject, targetSubject)) return true;
-
-    // Match if tutorSubject matches any specific level/course under this targetSubject (e.g. "Python" -> Programming & Development)
-    const subLevels = getLevelsBySubject(targetSubject.id);
-    if (subLevels.some(lvl => isLevelMatch(tutorSubject, lvl))) {
+    ) {
       return true;
     }
 
-    const s = normalizeMatchText(tutorSubject);
+    // Also check if tutorSubject matches any level/course under this targetSubject
+    // (e.g. teacher registered with "Mathematics" or "Python" or "Graphic Design" or "Accounting")
+    const subLevels = getLevelsBySubject(targetSubject.id);
+    if (
+      subLevels.some(lvl => {
+        const lName = lvl.name.trim().toLowerCase();
+        const lNameAr = (lvl.nameAr || '').trim().toLowerCase();
+        return (
+          s === lName ||
+          lName.includes(s) ||
+          s.includes(lName) ||
+          (lNameAr !== '' && (s.includes(lNameAr) || lNameAr.includes(s)))
+        );
+      })
+    ) {
+      return true;
+    }
+
     // School-stage curriculum subjects (Mathematics, Physics, Chemistry, Biology, Arabic, French, English, History, Computer Science)
     if (targetSubject.categoryId === 'school') {
-      const schoolCore = ['math', 'physics', 'chemistry', 'biology', 'arabic', 'french', 'english', 'history', 'geography', 'computer', 'islamic', 'philosophy', 'calculus', 'algebra', 'geometry', 'رياضيات', 'فيزياء', 'كيمياء', 'علوم', 'عربيه', 'فرنسيه', 'انجليزيه', 'تاريخ', 'جغرافيا', 'فلسفه'];
+      const schoolCore = ['math', 'physics', 'chemistry', 'biology', 'arabic', 'french', 'english', 'history', 'geography', 'computer', 'islamic', 'philosophy', 'calculus', 'algebra', 'geometry'];
       if (schoolCore.some(k => s.includes(k))) return true;
     }
 
-    // Technology & Finance subjects (Finance, Accounting, Economics, FinTech)
+    // Technology & Finance subjects (Finance, Accounting, Economics, Mathematics, Business)
     if (targetSubject.categoryId === 'technology') {
-      const techFinCore = ['finance', 'accounting', 'economics', 'fintech', 'blockchain', 'trading', 'banking', 'ماليه', 'محاسبه', 'اقتصاد', 'تداول'];
+      const techFinCore = ['finance', 'accounting', 'economics', 'fintech', 'blockchain', 'trading', 'banking'];
       if (techFinCore.some(k => s.includes(k))) return true;
     }
 
@@ -1568,31 +1284,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   const doesTutorMatchSubject = (tutor: Tutor, targetSubject: Subject): boolean => {
     const tutorSubjects = parseSubjects(tutor.subjects);
-    if (tutorSubjects.length > 0) {
-      return tutorSubjects.some(ts => isSubjectMatch(ts, targetSubject));
-    }
-    // Only fall back to parent category when the tutor has not listed any specific subjects
+    if (tutorSubjects.some(ts => isSubjectMatch(ts, targetSubject))) return true;
+    // Also match if the teacher registered directly under this subject's parent category
     const catIds = normalizeTutorCategoryToId(tutor.category);
-    return catIds.includes(targetSubject.categoryId);
-  };
-
-  const doesTutorMatchLevel = (tutor: Tutor, targetLevel: Level, parentSubject?: Subject | null): boolean => {
-    const tutorSubjects = parseSubjects(tutor.subjects);
-    if (tutorSubjects.length === 0) {
-      return parentSubject ? doesTutorMatchSubject(tutor, parentSubject) : true;
-    }
-    // 1. Direct match on this specific level/course (e.g. "Python" matches "Python Programming")
-    if (tutorSubjects.some(ts => isLevelMatch(ts, targetLevel))) {
-      return true;
-    }
-    // 2. For generic grades/proficiency levels (Grade 1-5, A1-C2, Beginner-Pro), parent subject match applies
-    if (parentSubject && isGenericLevel(targetLevel.id)) {
-      return doesTutorMatchSubject(tutor, parentSubject);
-    }
-    // 3. If the tutor registered the broad parent subject itself (e.g. "Programming & Development"), match its courses
-    if (parentSubject && tutorSubjects.some(ts => isDirectSubjectNameMatch(ts, parentSubject))) {
-      return true;
-    }
+    if (catIds.includes(targetSubject.categoryId)) return true;
     return false;
   };
 
@@ -1606,14 +1301,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     return Math.min(...matched.map(tut => tut.hourlyRate));
   };
 
-  const getLevelTutorCount = (level: Level): number => {
-    return tutorsList.filter(tut => doesTutorMatchLevel(tut, level, selectedSubject)).length;
+  const getLevelTutorCount = (_level: Level): number => {
+    if (selectedSubject) {
+      return tutorsList.filter(tut => doesTutorMatchSubject(tut, selectedSubject)).length;
+    }
+    return 0;
   };
 
   const getLevelPrice = (level: Level): number => {
-    const matched = tutorsList.filter(tut => doesTutorMatchLevel(tut, level, selectedSubject));
-    if (matched.length > 0) {
-      return Math.min(...matched.map(tut => tut.hourlyRate));
+    if (selectedSubject) {
+      const matched = tutorsList.filter(tut => doesTutorMatchSubject(tut, selectedSubject));
+      if (matched.length > 0) {
+        return Math.min(...matched.map(tut => tut.hourlyRate));
+      }
     }
     return level.price;
   };
@@ -1629,33 +1329,25 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const nav = (s: Screen) => setScreen(s);
 
   const confirmBooking = async () => {
-    if (bookingInFlightRef.current) return;
     if (!selectedTutor || selectedSlots.length === 0) return;
-    bookingInFlightRef.current = true;
-    setIsBooking(true);
-    try {
-      const subjectName = selectedLevel
-        ? (trL(language, selectedLevel.name, selectedLevel.nameAr))
-        : (selectedTutor.subjects[0] || t('Private lesson', 'حصة خصوصية'));
-      
-      const result = await addSessionsRemote(selectedTutor.id, subjectName, selectedSlots);
-      if (!result.ok) {
-        setBookingError(t(
-          `Schedule conflict or insufficient credits. Please review your balance and booking slots.`,
-          `تعارض في المواعيد أو رصيد غير كاف. يرجى مراجعة رصيدك والمواعيد المحددة.`
-        ));
-        nav('booking');
-        return;
-      }
-      setLastBooking(result.sessions);
-      setSelectedSlots([]);
-      setBookingError(null);
-      void refreshStudentBookings();
-      nav('success');
-    } finally {
-      bookingInFlightRef.current = false;
-      setIsBooking(false);
+    const subjectName = selectedLevel
+      ? (trL(language, selectedLevel.name, selectedLevel.nameAr))
+      : (selectedTutor.subjects[0] || t('Private lesson', 'حصة خصوصية'));
+    
+    const result = await addSessionsRemote(selectedTutor.id, subjectName, selectedSlots);
+    if (!result.ok) {
+      setBookingError(t(
+        `Schedule conflict or insufficient credits. Please review your balance and booking slots.`,
+        `تعارض في المواعيد أو رصيد غير كافٍ. يرجى مراجعة رصيدك والمواعيد المحددة.`
+      ));
+      nav('booking');
+      return;
     }
+    setLastBooking(result.sessions);
+    setSelectedSlots([]);
+    setBookingError(null);
+    void refreshStudentBookings();
+    nav('success');
   };
 
   const openReview = (session: { id: string; tutor: string; subject: string; date: string; time?: string }) => {
@@ -1683,26 +1375,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     if (resolvedTutorId && isValidUuid(resolvedTutorId) && isValidUuid(user.id)) {
       try {
-        const { error } = await supabase
-          .from('reviews')
-          .upsert(
-            {
-              tutor_id: resolvedTutorId,
-              student_id: user.id,
-              session_id: isValidUuid(reviewTarget.id) ? reviewTarget.id : null,
-              rating: Math.max(1, Math.min(5, Math.round(reviewStars))),
-              comment: reviewMessage.trim().slice(0, 1000) || null,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: 'tutor_id,student_id' }
-          );
-        if (error) {
-          console.error('Failed to save review:', error.message);
-        } else {
-          void fetchApprovedTutors();
-        }
-      } catch (err) {
-        console.error('Exception saving review:', err);
+        await supabase.from('reviews').insert({
+          tutor_id: resolvedTutorId,
+          student_id: user.id,
+          session_id: isValidUuid(reviewTarget.id) ? reviewTarget.id : null,
+          rating: Math.max(1, Math.min(5, Math.round(reviewStars))),
+          comment: reviewMessage.trim().slice(0, 1000)
+        });
+      } catch (_err) {
+        // Trigger recomputes aggregate rating server-side; ignore duplicate session review
       }
     }
 
@@ -1728,8 +1409,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   const openCategory = (cat: Category) => {
     setActiveCategoryCard(cat.id);
-    setSelectedCategory(cat);
-    nav('subjects');
+    setTimeout(() => {
+      setSelectedCategory(cat);
+      nav('subjects');
+    }, 180);
   };
 
   const getSubjectLevels = (subject: Subject): Level[] => {
@@ -1755,9 +1438,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     let list = activeList.filter(tut => {
       const tutorSubjects = parseSubjects(tut.subjects);
       const tutorCategory = (tut.category || '').trim().toLowerCase();
-      const matchesSubject = selectedLevel
-        ? doesTutorMatchLevel(tut, selectedLevel, selectedSubject)
-        : !selectedSubject || doesTutorMatchSubject(tut, selectedSubject);
+      const matchesSubject = !selectedSubject || doesTutorMatchSubject(tut, selectedSubject);
       const matchesCategoryOnly =
         selectedSubject || !selectedCategory
           ? true
@@ -1799,37 +1480,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   const toggleFav = (id: string) =>
     setFavorites(f => f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
 
-  const openConversationChat = (conv: ConversationSummary) => {
-    const matched = tutorsList.find(tut => tut.user_id === conv.tutor_id || tut.id === conv.tutor_id);
-    const tutorForChat: Tutor = matched || {
-      id: conv.tutor_id,
-      user_id: conv.tutor_id,
-      name: conv.participantName || t('Tutor', 'أستاذ', 'Professeur'),
-      nameAr: conv.participantName || t('Tutor', 'أستاذ', 'Professeur'),
-      bio: '',
-      bioAr: '',
-      subjects: [],
-      hourlyRate: 0,
-      rating: null,
-      reviewCount: 0,
-      studentsCount: 0,
-      experienceYears: 0,
-      languages: [],
-      avatarUrl: conv.participantAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(conv.participantName || 'Tutor')}&background=2563EB&color=fff&size=150`,
-      isOnline: false,
-      responseTime: null,
-      isVerified: false,
-      category: '',
-      levelId: '',
-      schedule: []
-    };
-    setRealMessages([]);
-    setActiveConversationId(conv.id);
-    setSelectedTutor(tutorForChat);
-    setChatBackScreen('messages');
-    nav('chat');
-  };
-
   const sendMessage = async () => {
     if (!chatInput.trim() || !selectedTutor || !user?.id) return;
     const text = chatInput.trim();
@@ -1845,21 +1495,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       tutorUserId = tData?.user_id;
     }
     const targetReceiverId = tutorUserId || selectedTutor.id;
-    if (!targetReceiverId) {
-      setChatInput(text);
-      return;
-    }
+    if (!targetReceiverId) return;
 
     const convId = activeConversationId || await getOrCreateConversation(user.id, targetReceiverId);
-    if (!convId) {
-      setChatInput(text);
-      alert(t(
-        'Failed to start conversation. Please try again.',
-        'تعذر بدء المحادثة. يرجى المحاولة مرة أخرى.',
-        'Impossible de démarrer la conversation. Veuillez réessayer.'
-      ));
-      return;
-    }
+    if (!convId) return;
 
     const tempId = `temp-${Date.now()}`;
     const tempMsg: DBMessage = {
@@ -1875,44 +1514,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     setRealMessages(prev => [...prev, tempMsg]);
 
-    const saved = await sendChatMessage({
+    const sent = await sendChatMessage({
       conversationId: convId,
       senderId: user.id,
       receiverId: targetReceiverId,
       content: text
     });
 
-    if (!saved) {
-      setRealMessages(prev => prev.filter(m => m.id !== tempId));
-      setChatInput(text);
-      alert(t(
-        'Failed to send message. Please check your connection and try again.',
-        'فشل إرسال الرسالة. يرجى التحقق من اتصالك والمحاولة مرة أخرى.',
-        'Échec de l\'envoi du message. Veuillez vérifier votre connexion et réessayer.'
-      ));
-      return;
+    if (sent) {
+      setRealMessages(prev => prev.map(m => m.id === tempId ? sent : m));
     }
-
-    setRealMessages(prev => {
-      if (prev.some(m => m.id === saved.id)) {
-        return prev.filter(m => m.id !== tempId);
-      }
-      return prev.map(m => (m.id === tempId ? saved : m));
-    });
-    void loadStudentConversations(false);
   };
 
-  const renderActiveScreen = () => {
+  const renderScreen = () => {
   if (activeNav === 'dashboard') {
     const earnedCount = achievements.filter(a => a.earned).length;
-    const overallProgressPct = achievements.length > 0
-      ? Math.round((earnedCount / achievements.length) * 100)
-      : 0;
-    const ringRadius = 36;
-    const ringCircumference = 2 * Math.PI * ringRadius;
-    const ringDashOffset = dashboardAnimated
-      ? ringCircumference * (1 - overallProgressPct / 100)
-      : ringCircumference;
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
         <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3">
@@ -1924,95 +1540,44 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </span>
         </header>
 
-        <div key="dashboard" className={`flex-1 overflow-y-auto pb-28 px-5 pt-6 space-y-7 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
-          {/* Top Progress Hero Card: Animated SVG Progress Ring + 2x2 / 1x4 Metrics */}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-28 px-5 pt-6 space-y-7 lg:mx-auto lg:w-full lg:max-w-[900px] lg:px-8 lg:pb-12">
+          {/* Interactive 2x2 (Phone) / 1x4 (Tablet) Connected Metrics Surface */}
           <section className="tm-surface rounded-[22px] border tm-border overflow-hidden">
-            <div className="p-5 flex items-center gap-4 border-b tm-border">
-              <div className="relative w-[88px] h-[88px] shrink-0 flex items-center justify-center">
-                <svg className="w-[88px] h-[88px] -rotate-90" viewBox="0 0 88 88" aria-hidden="true">
-                  <circle
-                    cx="44"
-                    cy="44"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#DBEAFE"
-                    strokeWidth="8"
-                    className="dark:stroke-blue-950/80"
-                  />
-                  <circle
-                    cx="44"
-                    cy="44"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="#2563EB"
-                    strokeWidth="8"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringDashOffset}
-                    className="tm-ring-progress"
-                  />
-                </svg>
-                <span className="absolute inset-0 flex items-center justify-center">
-                  <CountUpText
-                    value={overallProgressPct}
-                    suffix="%"
-                    className="text-[19px] font-extrabold tm-ink tabular-nums"
-                  />
-                </span>
-              </div>
-              <div className="min-w-0 flex-1 text-start">
-                <p className="text-xs font-bold tm-brand-text uppercase tracking-wide">
-                  {t('Learning Goal', 'هدف التعلم', 'Objectif d\'apprentissage')}
-                </p>
-                <h2 className="text-[18px] font-extrabold tm-ink leading-snug mt-0.5">
-                  {overallProgressPct >= 100
-                    ? t('All Milestones Completed!', 'أكملت جميع الإنجازات!', 'Tous les objectifs atteints !')
-                    : t('Keep Up Your Momentum', 'واصل تقدمك الدراسي', 'Gardez le rythme')}
-                </h2>
-                <p className="text-xs tm-ink-muted mt-1 leading-relaxed">
-                  {earnedCount}/{achievements.length} {t('achievements unlocked', 'إنجازات مكتملة', 'succès débloqués')} · {fmtNumber(language, completedSessionsCount)} {t('sessions', 'حصص', 'cours')}
-                </p>
-              </div>
-            </div>
             <div className="grid grid-cols-2 md:grid-cols-4">
               {[
                 {
                   label: t('Sessions Done', 'الحصص المنجزة', 'Cours suivis'),
-                  value: <CountUpText value={completedSessionsCount} format={(n) => fmtNumber(language, n)} />,
+                  value: String(completedSessionsCount),
                   Icon: PhBookOpenText,
                   active: completedSessionsCount > 0,
                   amber: false,
-                  flicker: false,
                   onClick: () => switchTab('schedule'),
                 },
                 {
                   label: t('Hours Learned', 'ساعات التعلم', 'Heures apprises'),
-                  value: <CountUpText value={hoursLearned} format={(n) => fmtUnit(language, n, 'hour')} />,
+                  value: fmtUnit(language, hoursLearned, 'hour'),
                   Icon: PhClock,
                   active: hoursLearned > 0,
                   amber: false,
-                  flicker: false,
                   onClick: () => setSelectedAchievementId('quick-learner'),
                 },
                 {
                   label: t('Daily Streak', 'السلسلة اليومية', 'Série active'),
-                  value: <CountUpText value={streakDays} format={(n) => fmtUnit(language, n, 'day')} />,
+                  value: fmtUnit(language, streakDays, 'day'),
                   Icon: PhFire,
                   active: streakDays > 0,
                   amber: true,
-                  flicker: streakDays > 0,
                   onClick: () => setSelectedAchievementId('daily-streak'),
                 },
                 {
                   label: t('Certificates', 'الشهادات', 'Certificats'),
-                  value: <CountUpText value={certificatesCount} format={(n) => fmtNumber(language, n)} />,
+                  value: String(certificatesCount),
                   Icon: PhCertificate,
                   active: certificatesCount > 0,
                   amber: true,
-                  flicker: false,
                   onClick: () => setSelectedAchievementId('ten-sessions'),
                 },
-              ].map(({ label, value, Icon, active, amber, flicker, onClick }, idx) => (
+              ].map(({ label, value, Icon, active, amber, onClick }, idx) => (
                 <button
                   key={label}
                   type="button"
@@ -2025,7 +1590,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     <Icon
                       size={22}
                       weight={active ? 'fill' : 'regular'}
-                      className={`${active ? (amber ? 'text-[#F59E0B]' : 'tm-brand-text') : 'tm-ink-muted'} ${flicker ? 'tm-flame-flicker' : ''}`}
+                      className={active ? (amber ? 'text-[#F59E0B]' : 'tm-brand-text') : 'tm-ink-muted'}
                     />
                     {active && <span className={`w-2 h-2 rounded-full ${amber ? 'bg-[#F59E0B]' : 'bg-[#2563EB]'}`} />}
                   </div>
@@ -2050,12 +1615,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <div className="py-4 text-center flex flex-col items-center">
                   <PhBookOpenText size={28} weight="regular" className="tm-brand-text mb-2.5" />
                   <p className="text-sm font-bold tm-ink">
-                    {t('No attended sessions yet', 'لا يوجد تقدم مسجل بعد', 'Aucun progrès enregistré')}
+                    {t('No attended sessions yet', 'لا يوجد تقدم مسجّل بعد', 'Aucun progrès enregistré')}
                   </p>
                   <p className="text-xs tm-ink-muted mt-1 max-w-[260px] leading-relaxed">
                     {t(
                       'Join or complete your first session to unlock subject progress and achievements automatically.',
-                      'ادخل أو أكمل حصتك الأولى لتتفعل إحصائيات المواد والإنجازات تلقائيا.',
+                      'ادخل أو أكمل حصتك الأولى لتتفعّل إحصائيات المواد والإنجازات تلقائياً.',
                       'Rejoignez votre premier cours pour débloquer votre progression.'
                     )}
                   </p>
@@ -2069,30 +1634,27 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {subjectProgressList.map(({ subject, count, progress }, idx) => (
+                  {subjectProgressList.map(({ subject, count, progress }) => (
                     <button
                       key={subject}
                       type="button"
                       onClick={() => {
                         setSearchQuery(subject);
                         switchTab('home');
-                        nav('tutors');
+                        setTimeout(() => nav('tutors'), 40);
                       }}
                       className="w-full text-start active:opacity-80 transition-opacity"
                     >
                       <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
                         <span className="font-bold tm-ink truncate">{subject}</span>
                         <span className="font-bold tm-brand-text tabular-nums shrink-0">
-                          {count}/10 · <CountUpText value={progress} suffix="%" />
+                          {count}/10 · {progress}%
                         </span>
                       </div>
                       <div className="h-2.5 tm-surface-subtle rounded-full overflow-hidden">
                         <div
-                          className="h-full w-full bg-[#2563EB] rounded-full origin-left rtl:origin-right transition-transform duration-[650ms] [transition-timing-function:var(--tm-ease-quint)]"
-                          style={{
-                            transform: `scaleX(${dashboardAnimated ? Math.max(0, Math.min(1, progress / 100)) : 0})`,
-                            transitionDelay: `${idx * 70}ms`,
-                          }}
+                          className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
+                          style={{ width: `${progress}%` }}
                         />
                       </div>
                     </button>
@@ -2115,7 +1677,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {achievements.map((ach, idx) => {
+              {achievements.map((ach) => {
                 const Icon = ach.icon;
                 const pct = Math.min(100, Math.round((ach.current / ach.target) * 100));
                 const isAmber = ach.accent === 'amber';
@@ -2124,12 +1686,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     key={ach.id}
                     type="button"
                     onClick={() => setSelectedAchievementId(ach.id)}
-                    style={ach.earned ? { animationDelay: `${idx * 90}ms` } : undefined}
-                    className={`tm-card-interactive relative rounded-[20px] p-4 text-center border flex flex-col items-center justify-center gap-2 transition-colors select-none ${
+                    className={`tm-card-interactive relative rounded-[20px] p-4 text-center border flex flex-col items-center justify-center gap-2 transition-all select-none ${
                       ach.earned
                         ? isAmber
-                          ? 'tm-surface border-amber-500/45 bg-amber-500/[0.04] tm-badge-pop'
-                          : 'tm-surface border-[#2563EB]/45 bg-[#2563EB]/[0.04] tm-badge-pop'
+                          ? 'tm-surface border-amber-500/45 bg-amber-500/[0.04]'
+                          : 'tm-surface border-[#2563EB]/45 bg-[#2563EB]/[0.04]'
                         : 'tm-surface tm-border opacity-90'
                     }`}
                   >
@@ -2162,8 +1723,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       <div className="w-full space-y-1 pt-0.5">
                         <div className="h-1.5 w-full tm-surface-subtle rounded-full overflow-hidden">
                           <div
-                            className="h-full w-full bg-[#2563EB] rounded-full origin-left rtl:origin-right transition-transform duration-[650ms] [transition-timing-function:var(--tm-ease-quint)]"
-                            style={{ transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})` }}
+                            className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
+                            style={{ width: `${pct}%` }}
                           />
                         </div>
                         <p className="text-[10px] font-bold tm-ink-muted tabular-nums">
@@ -2181,13 +1742,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Achievement Detail Interactive Sheet */}
         {selectedAchievement && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setSelectedAchievementId(null)} />
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={selectedAchievement.label}
-              className="relative w-full max-w-sm tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl text-center space-y-4 tm-sheet-rise"
-            >
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedAchievementId(null)} />
+            <div className="relative w-full max-w-sm tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-6 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 shadow-2xl text-center space-y-4 animate-slide-up">
               <div className="w-10 h-1 rounded-full bg-[var(--tm-border)] mx-auto" />
               <div className="flex justify-center pt-1">
                 {(() => {
@@ -2232,11 +1788,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 </div>
                 <div className="h-2.5 tm-surface rounded-full overflow-hidden">
                   <div
-                    className={`h-full w-full rounded-full origin-left rtl:origin-right transition-transform duration-[650ms] [transition-timing-function:var(--tm-ease-quint)] ${
+                    className={`h-full rounded-full transition-all duration-500 ${
                       selectedAchievement.earned ? 'bg-emerald-500' : 'bg-[#2563EB]'
                     }`}
                     style={{
-                      transform: `scaleX(${Math.max(0, Math.min(1, selectedAchievement.current / selectedAchievement.target))})`,
+                      width: `${Math.min(100, Math.round((selectedAchievement.current / selectedAchievement.target) * 100))}%`,
                     }}
                   />
                 </div>
@@ -2263,6 +1819,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           </div>
         )}
+
+        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
       </div>
     );
   }
@@ -2311,13 +1869,23 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
-        <div key="schedule" className={`flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
+        <div className="flex-1 min-h-0 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:mx-auto lg:w-full lg:max-w-[1000px] lg:px-8 lg:pb-12">
           {/* Minimal Editorial Top Header (Matches Reference 99%) */}
-          <header className="text-start">
-            <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
-            <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
-              {headerTitle}
-            </h1>
+          <header className="text-start lg:flex lg:items-end lg:justify-between lg:gap-4">
+            <div>
+              <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
+              <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
+                {headerTitle}
+              </h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
+              className="hidden lg:inline-flex h-11 px-5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white text-sm font-bold items-center gap-2 shrink-0 select-none"
+            >
+              <PhPlus size={17} weight="bold" />
+              {t('Book a session', 'احجز حصة', 'Réserver un cours')}
+            </button>
           </header>
 
           {/* Clean Borderless 7-Day Horizontal Strip */}
@@ -2326,11 +1894,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               {weekDays.map((d, i) => {
                 const isSelected = i === selectedScheduleDayIdx;
                 return (
-                  <SelectChip
+                  <button
                     key={d.iso}
-                    selected={isSelected}
+                    type="button"
                     onClick={() => setSelectedScheduleDayIdx(i)}
-                    className="flex flex-col items-center py-1 rounded-2xl select-none"
+                    className="flex flex-col items-center py-1 rounded-2xl active:scale-95 transition-transform select-none"
                   >
                     <span
                       className={`text-[11px] whitespace-nowrap transition-colors ${
@@ -2355,7 +1923,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                           : 'bg-transparent'
                       }`}
                     />
-                  </SelectChip>
+                  </button>
                 );
               })}
             </div>
@@ -2392,18 +1960,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     <div className="mt-4 flex items-center justify-between gap-3">
                       <div className="flex items-center -space-x-2 rtl:space-x-reverse">
                         {tutorsList.slice(0, 3).map(tut => (
-                          <LazyAvatar
+                          <img
                             key={tut.id}
                             src={tut.avatarUrl}
                             alt={tut.name}
                             className="w-8 h-8 rounded-full object-cover border-2 border-[#2563EB]"
-                            size={80}
+                            onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(tut.name)}&background=1D4ED8&color=fff&size=80`; }}
                           />
                         ))}
                       </div>
                       <button
                         type="button"
-                        onClick={() => { switchTab('home'); nav('tutors'); }}
+                        onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
                         aria-label={t('Book a session', 'حجز حصة', 'Réserver')}
                         className="w-10 h-10 rounded-[14px] bg-white text-[#2563EB] flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
                       >
@@ -2491,7 +2059,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                 session={s}
                                 language={language}
                                 variant="on-brand"
-                                onNeedCredits={() => { switchTab('home'); nav('packages'); }}
+                                onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
                                 onJoin={(roomId) => {
                                   enterLiveClassroom(roomId, { sessionId: s.id, subject: s.subject });
                                 }}
@@ -2533,7 +2101,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                   className="mt-2.5 text-xs font-bold tm-brand-text inline-flex items-center gap-1"
                                 >
                                   <PhStar size={14} weight="fill" className="text-amber-400" />
-                                  {t('Rate this Tutor', 'قيم هذا الأستاذ', 'Évaluer ce prof')}
+                                  {t('Rate this Tutor', 'قيّم هذا الأستاذ', 'Évaluer ce prof')}
                                 </button>
                               )
                             ) : (
@@ -2541,7 +2109,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                 <JoinSessionButton
                                   session={s}
                                   language={language}
-                                  onNeedCredits={() => { switchTab('home'); nav('packages'); }}
+                                  onNeedCredits={() => { switchTab('home'); setTimeout(() => nav('packages'), 50); }}
                                   onJoin={(roomId) => {
                                     enterLiveClassroom(roomId, { sessionId: s.id, subject: s.subject });
                                   }}
@@ -2560,10 +2128,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
 
         {/* Signature Floating Blue Rounded-Square "+" Action Button */}
-        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto lg:hidden">
           <button
             type="button"
-            onClick={() => { switchTab('home'); nav('tutors'); }}
+            onClick={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
             aria-label={t('Book a new session', 'حجز حصة جديدة', 'Réserver un cours')}
             className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
           >
@@ -2571,26 +2139,22 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </button>
         </div>
 
+        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
+
       {reviewTarget && (
         <div className="fixed inset-0 z-50 flex items-end justify-center">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm tm-scrim-fade" onClick={() => setReviewTarget(null)} />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('Rate Your Tutor', 'قيم أستاذك', 'Évaluer votre professeur')}
-            className="relative w-full max-w-lg tm-surface border-t tm-border rounded-t-[24px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] tm-sheet-rise shadow-2xl"
-          >
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setReviewTarget(null)} />
+          <div className="relative w-full max-w-lg tm-surface border-t tm-border rounded-t-[24px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up shadow-2xl">
             <div className="w-10 h-1 bg-[var(--tm-border)] rounded-full mx-auto mb-4" />
             <div className="text-center mb-4">
               <PhCertificate size={36} weight="regular" className="tm-brand-text mx-auto mb-2.5" />
-              <h3 className="text-lg font-extrabold tm-ink">{t('Rate Your Tutor', 'قيم أستاذك', 'Évaluer votre professeur')}</h3>
+              <h3 className="text-lg font-extrabold tm-ink">{t('Rate Your Tutor', 'قيّم أستاذك', 'Évaluer votre professeur')}</h3>
               <p className="text-xs tm-ink-muted mt-1">{reviewTarget.tutor} · {reviewTarget.subject}</p>
             </div>
-            <div className="flex items-center justify-center gap-2 mb-2">
-              {[1, 2, 3, 4, 5].map((value) => {
-                const displayRating = reviewHover || reviewStars;
-                const active = value <= displayRating;
-                const shouldPop = value <= reviewStars;
+            <div className="flex items-center justify-center gap-2 mb-4">
+              {Array.from({ length: 5 }).map((_, index) => {
+                const value = index + 1;
+                const active = value <= (reviewHover || reviewStars);
                 return (
                   <button
                     key={value}
@@ -2599,30 +2163,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     onMouseEnter={() => setReviewHover(value)}
                     onMouseLeave={() => setReviewHover(0)}
                     onClick={() => setReviewStars(value)}
-                    className={`tm-pressable w-11 h-11 rounded-2xl flex items-center justify-center transition-colors duration-150 ${
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform duration-150 active:scale-95 ${
                       active ? 'bg-[#2563EB] text-white' : 'tm-surface-subtle border tm-border tm-ink-muted'
                     }`}
                   >
-                    <span
-                      key={shouldPop ? `sheet-star-${value}-${reviewStars}` : `sheet-star-${value}-idle`}
-                      className={shouldPop ? 'inline-flex tm-star-pop' : 'inline-flex'}
-                      style={shouldPop ? { animationDelay: `${(value - 1) * 45}ms` } : undefined}
-                    >
-                      <PhStar size={22} weight={active ? 'fill' : 'regular'} className={active ? 'text-amber-300' : ''} />
-                    </span>
+                    <PhStar size={22} weight={active ? 'fill' : 'regular'} />
                   </button>
                 );
               })}
-            </div>
-            <div className="h-5 mb-3 flex items-center justify-center">
-              {(reviewHover || reviewStars) > 0 && (
-                <span
-                  key={`sheet-rating-label-${reviewHover || reviewStars}`}
-                  className="text-xs font-extrabold tm-brand-text tm-badge-pop"
-                >
-                  {getRatingLabel(reviewHover || reviewStars)}
-                </span>
-              )}
             </div>
             <textarea
               value={reviewMessage}
@@ -2657,150 +2205,35 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
   if (activeNav === 'profile') return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <div key="profile" className="flex-1 overflow-y-auto overflow-x-hidden pb-28">
-        <input
-          ref={bannerInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleStudentBannerUpload}
-          className="hidden"
-        />
-        <input
-          ref={avatarInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
-          onChange={handleStudentAvatarUpload}
-          className="hidden"
-        />
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+        <h1 className="text-[20px] font-extrabold tm-ink leading-tight text-start">
+          {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
+        </h1>
+      </header>
 
-        {/* Full-Bleed Edge-to-Edge Cover Banner */}
-        <div className="relative h-44 sm:h-52 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
-          {studentBannerUrl && (
-            <img
-              src={studentBannerUrl}
-              alt=""
-              onError={() => setStudentBannerUrl('')}
-              className="w-full h-full object-cover"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-black/15 pointer-events-none" />
-          <div className="absolute top-[max(0.85rem,env(safe-area-inset-top))] inset-x-4 flex items-center justify-between gap-2">
-            <h1 className="text-[17px] font-extrabold text-white drop-shadow-sm">
-              {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
-            </h1>
-            <button
-              type="button"
-              onClick={() => bannerInputRef.current?.click()}
-              disabled={uploadingBanner}
-              aria-label={t('Change cover image', 'تغيير صورة الغلاف', 'Changer la couverture')}
-              className="tm-pressable bg-black/35 backdrop-blur-md border border-white/20 text-white rounded-full px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-70"
-            >
-              {uploadingBanner ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Camera className="w-3.5 h-3.5" />
-              )}
-              <span>{uploadingBanner ? t('Uploading...', 'جاري الرفع...', 'Envoi...') : t('Cover', 'الغلاف', 'Couverture')}</span>
-            </button>
+      <div className="flex-1 min-h-0 overflow-y-auto pb-24 px-4 pt-5 lg:mx-auto lg:w-full lg:max-w-[920px] lg:px-8 lg:pb-10">
+        {/* Clean Identity Card (Zero Giant Blue Wall, Zero Nested Boxes) */}
+        <section className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
+          <div className="relative shrink-0">
+            <div className="w-15 h-15 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-extrabold select-none">
+              {studentName.charAt(0).toUpperCase()}
+            </div>
+            <span className="absolute -bottom-1 -end-1 w-5 h-5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center">
+              <PhSealCheck size={12} weight="fill" className="text-white" />
+            </span>
           </div>
-        </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">{studentName}</h2>
+            <p className="tm-ink-muted text-xs truncate mt-0.5"><span dir="ltr">{user.email}</span></p>
+            <p className="text-xs font-semibold tm-brand-text mt-1">
+              {t('Student · Verified account', 'طالب · حساب موثّق', 'Élève · Compte vérifié')}
+            </p>
+          </div>
+        </section>
 
-        {/* Profile Identity & Flow */}
-        <div className="px-5 space-y-6">
-          <section className="text-start">
-            {/* Overlapping Circular Avatar + Quick Edit Action */}
-            <div className="flex items-end justify-between gap-3 -mt-12">
-              <div className="relative w-24 h-24 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => avatarInputRef.current?.click()}
-                  disabled={avatarUploading}
-                  aria-label={t('Change profile photo', 'تغيير صورة الملف الشخصي', 'Changer la photo de profil')}
-                  className="tm-pressable relative w-full h-full group cursor-pointer disabled:opacity-70"
-                >
-                  <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF] flex items-center justify-center text-[#2563EB] text-3xl font-extrabold select-none">
-                    {studentAvatarUrl ? (
-                      <img
-                        src={studentAvatarUrl}
-                        alt={studentName}
-                        onError={() => setStudentAvatarUrl('')}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      studentName.charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  {avatarUploading && (
-                    <div className="absolute inset-0 rounded-full bg-slate-900/55 flex items-center justify-center">
-                      <Loader2 className="w-5 h-5 text-white animate-spin" />
-                    </div>
-                  )}
-                  <span className="absolute bottom-0.5 end-0.5 w-7 h-7 bg-[#2563EB] text-white border-2 border-[var(--tm-canvas)] rounded-full flex items-center justify-center shadow-sm">
-                    <Camera className="w-3.5 h-3.5" />
-                  </span>
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingName(true)}
-                className="tm-pressable h-9 px-3.5 mb-1 rounded-full tm-surface border tm-border tm-ink text-xs font-bold shrink-0 cursor-pointer"
-              >
-                {t('Edit profile', 'تعديل الملف', 'Modifier')}
-              </button>
-            </div>
-
-            {/* Inline Name + Email */}
-            <div className="mt-3">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-[21px] font-extrabold tm-ink leading-tight truncate">{studentName}</h2>
-                <PhSealCheck size={18} weight="fill" className="text-emerald-500 shrink-0" />
-              </div>
-              <p className="text-xs tm-ink-muted mt-1 truncate"><span dir="ltr">{user.email}</span></p>
-            </div>
-
-            {/* Full-Width Cohesive Stats Strip */}
-            <div className="mt-4 tm-surface rounded-[20px] border tm-border py-3.5 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhWallet size={15} weight="duotone" className="tm-brand-text shrink-0" />
-                  <CountUpText value={creditBalance} format={(n) => fmtNumber(language, n)} className="tabular-nums text-[16px] font-extrabold tm-ink" />
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Credits', 'الرصيد', 'Crédits')}</p>
-              </div>
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhCalendarBlank size={15} weight="duotone" className="tm-brand-text shrink-0" />
-                  <CountUpText value={bookedSessions.length} format={(n) => fmtNumber(language, n)} className="tabular-nums text-[16px] font-extrabold tm-ink" />
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Lessons', 'الحصص', 'Cours')}</p>
-              </div>
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhHeart size={15} weight="duotone" className="tm-brand-text shrink-0" />
-                  <CountUpText value={favorites.length} format={(n) => fmtNumber(language, n)} className="tabular-nums text-[16px] font-extrabold tm-ink" />
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Saved', 'المفضلة', 'Favoris')}</p>
-              </div>
-            </div>
-
-            {/* Full-Width Pill Primary CTA */}
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => { setActiveNav('home'); nav('packages'); }}
-                className="tm-pressable w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm px-2 flex items-center justify-between"
-              >
-                <span className="w-8 h-8 rounded-full bg-white text-[#2563EB] flex items-center justify-center shrink-0">
-                  {language === 'ar' ? <PhArrowLeft size={16} weight="bold" /> : <PhArrowRight size={16} weight="bold" />}
-                </span>
-                <span className="truncate px-2">{t('Credits & Packages', 'الرصيد والباقات', 'Crédits et forfaits')}</span>
-                <span className="w-8 shrink-0" aria-hidden="true" />
-              </button>
-            </div>
-          </section>
-
+        <div className="lg:mt-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
         {/* Account Information — Clean Grouped Native Settings List */}
-        <section>
+        <section className="mt-6 lg:mt-0">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-extrabold tm-ink text-[17px]">
               {t('Account', 'الحساب', 'Compte')}
@@ -2811,14 +2244,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   type="button"
                   onClick={saveProfileName}
                   disabled={savingName}
-                  className="h-9 px-3.5 rounded-full bg-[#2563EB] text-white text-xs font-bold active:scale-95 transition-transform duration-150 disabled:opacity-60"
+                  className="h-8 px-3.5 rounded-full bg-[#2563EB] text-white text-xs font-bold active:scale-95 transition-transform duration-150 disabled:opacity-60"
                 >
                   {savingName ? '...' : t('Save', 'حفظ', 'Enregistrer')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setIsEditingName(false); setEditedName(studentName); }}
-                  className="h-9 px-3.5 rounded-full tm-surface-subtle tm-ink-muted text-xs font-bold active:scale-95 transition-transform duration-150"
+                  className="h-8 px-3 rounded-full tm-surface-subtle tm-ink-muted text-xs font-bold active:scale-95 transition-transform duration-150"
                 >
                   {t('Cancel', 'إلغاء', 'Annuler')}
                 </button>
@@ -2849,7 +2282,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     className="w-full h-11 px-4 mt-1.5 text-[16px] tm-surface-subtle border rounded-full tm-ink focus:border-[#2563EB] focus:outline-none"
                   />
                 ) : (
-                  <p className="text-sm font-bold tm-ink truncate mt-1">{studentName}</p>
+                  <p className="text-sm font-bold tm-ink truncate mt-0.5">{studentName}</p>
                 )}
               </div>
             </div>
@@ -2860,7 +2293,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <p className="text-xs tm-ink-muted font-medium">
                   {t('Email Address', 'البريد الإلكتروني', 'Adresse e-mail')}
                 </p>
-                <p className="text-sm font-bold tm-ink truncate mt-1"><span dir="ltr">{user.email}</span></p>
+                <p className="text-sm font-bold tm-ink truncate mt-0.5">{user.email}</p>
               </div>
             </div>
 
@@ -2870,7 +2303,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <p className="text-xs tm-ink-muted font-medium">
                   {t('Account Status', 'حالة الحساب', 'Statut du compte')}
                 </p>
-                <p className="text-sm font-bold tm-ink truncate mt-1">
+                <p className="text-sm font-bold tm-ink truncate mt-0.5">
                   {t('Active Student Account', 'حساب طالب نشط', 'Compte élève actif')}
                 </p>
               </div>
@@ -2880,14 +2313,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <button
                 type="button"
                 onClick={onOpenSetPassword}
-                className="w-full min-h-[52px] flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
               >
                 <PhKey size={20} weight="regular" className="tm-brand-text shrink-0" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold tm-ink">
                     {t('Security & Password', 'الأمان وكلمة المرور', 'Sécurité et mot de passe')}
                   </p>
-                  <p className="text-xs tm-ink-muted mt-1">
+                  <p className="text-xs tm-ink-muted mt-0.5">
                     {t('Change or set your password', 'تغيير أو تعيين كلمة المرور', 'Modifier le mot de passe')}
                   </p>
                 </div>
@@ -2898,7 +2331,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Settings — Clean Grouped Native List */}
-        <section>
+        <section className="mt-6 lg:mt-0">
           <h3 className="font-extrabold tm-ink text-[17px] mb-3 text-start">
             {t('Settings', 'الإعدادات', 'Paramètres')}
           </h3>
@@ -2909,7 +2342,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 Icon: PhBell,
                 label: t('Notifications', 'الإشعارات', 'Notifications'),
                 value: t('Alerts & reminders', 'التنبيهات والتذكيرات', 'Alertes'),
-                onClick: () => { switchTab('home'); setShowNotifications(true); },
+                onClick: () => { switchTab('home'); setTimeout(() => setShowNotifications(true), 50); },
               },
               {
                 Icon: PhTranslate,
@@ -2924,23 +2357,17 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 onClick: () => setThemeMode(prev => prev === 'light' ? 'dark' : 'light'),
               },
               {
-                Icon: PhCreditCard,
-                label: t('Credit History', 'سجل الرصيد', 'Historique des crédits'),
-                value: t('View activity', 'عرض السجل', 'Voir'),
-                onClick: () => { setActiveNav('home'); nav('credit-history'); },
-              },
-              {
                 Icon: PhUsers,
                 label: t('My Tutors', 'أساتذتي', 'Mes professeurs'),
                 value: t('Browse all', 'عرض الكل', 'Voir tout'),
-                onClick: () => { switchTab('home'); nav('tutors'); },
+                onClick: () => { switchTab('home'); setTimeout(() => nav('tutors'), 50); },
               },
             ].map(({ Icon, label, value, onClick }) => (
               <button
                 key={label}
                 type="button"
                 onClick={onClick}
-                className="w-full min-h-[48px] flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
               >
                 <Icon size={20} weight="regular" className="tm-brand-text shrink-0" />
                 <span className="flex-1 text-sm font-bold tm-ink truncate">{label}</span>
@@ -2950,9 +2377,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             ))}
           </div>
         </section>
+        </div>
 
         {/* Sign Out */}
-        <section className="pb-4">
+        <section className="mt-6 pb-4 lg:max-w-[360px]">
           <button
             type="button"
             onClick={() => onLogout()}
@@ -2966,8 +2394,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             Teach Me · v2.0
           </p>
         </section>
-        </div>
       </div>
+
+      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
     </div>
   );
 
@@ -3028,31 +2457,53 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   })();
 
   if (screen === 'home' && activeNav === 'home') return (
-    <>
-    {showWelcomeIntro && (
-      <StudentWelcomeIntro
-        tutors={tutorsList}
-        language={language}
-        onChangeLanguage={onChangeLanguage}
-        isDark={themeMode === 'dark'}
-        onContinue={handleDismissWelcomeIntro}
-        onSelectTutor={(tutor) => {
-          handleDismissWelcomeIntro();
-          setSelectedTutor(tutor);
-          nav('tutor-profile');
-        }}
-      />
-    )}
-    <div
-      className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden transition-transform duration-500"
-      style={{
-        transform: showWelcomeIntro ? 'scale(0.975)' : 'scale(1)',
-        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      }}
-    >
-      {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Bell + Avatar only; Language & Dark Mode in Profile Settings) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20">
-        <div className="flex items-center justify-between gap-3">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+      {upcomingBanner && (
+        <div className="bg-[#2563EB] text-white px-4 pt-[max(0.625rem,calc(env(safe-area-inset-top,0px)+0.5rem))] pb-2.5 flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+              <Bell className="w-3.5 h-3.5 text-white" />
+            </div>
+            <div className="min-w-0 text-start">
+              <p className="text-xs font-bold truncate">
+                {upcomingBanner.session.status === 'live'
+                  ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
+                  : upcomingBanner.diffMinutes > 1
+                    ? t(
+                        `Class starts in ${upcomingBanner.diffMinutes} min`,
+                        `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
+                        `Cours dans ${upcomingBanner.diffMinutes} min`
+                      )
+                    : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
+              </p>
+              <p className="text-[11px] text-[#BFD3FF] truncate">
+                {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
+              </p>
+            </div>
+          </div>
+          {upcomingBanner.session.status === 'live' || Boolean(upcomingBanner.session.liveRoomId) ? (
+            <button
+              onClick={() => {
+                const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
+                enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
+              }}
+              className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
+            >
+              <Video className="w-3.5 h-3.5" />
+              {t('Join', 'انضمام', 'Rejoindre')}
+            </button>
+          ) : (
+            <span className="h-8 px-3.5 bg-white/15 text-white/90 text-xs font-bold rounded-full shrink-0 inline-flex items-center gap-1.5 select-none">
+              <PhClock size={14} weight="bold" />
+              {t('Waiting for tutor', 'تبدأ قريباً', 'Bientôt')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Clean Sticky Glass Header — phone only; the sidebar carries brand and actions on desktop. */}
+      <header className={`tm-glass-bar backdrop-blur-md border-b px-5 ${upcomingBanner ? 'pt-3.5' : 'pt-[max(0.75rem,calc(env(safe-area-inset-top,0px)+0.5rem))]'} pb-3.5 sticky top-0 z-20 lg:hidden`}>
+        <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
@@ -3060,19 +2511,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               className="h-7 w-auto block"
             />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => nav('packages')}
-              aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-              className="h-9 px-3 rounded-full tm-soft-pill flex items-center gap-1.5 select-none cursor-pointer"
-            >
-              <PhWallet size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
-              <CountUpText value={creditBalance} className="tm-ink text-xs font-extrabold leading-none" />
-              <span className="tm-ink-muted text-[11px] font-bold leading-none">
-                {t('cr', 'رصيد', 'cr')}
-              </span>
-            </button>
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowNotifications(true)}
@@ -3090,72 +2529,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               type="button"
               onClick={() => switchTab('profile')}
               aria-label={t('Profile', 'الملف', 'Profil')}
-              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full overflow-hidden flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
+              className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)]"
             >
-              {studentAvatarUrl ? (
-                <img
-                  src={studentAvatarUrl}
-                  alt={studentName}
-                  onError={() => setStudentAvatarUrl('')}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                studentName.charAt(0).toUpperCase()
-              )}
+              {studentName.charAt(0).toUpperCase()}
             </button>
           </div>
         </div>
       </header>
 
-      <div key="home" className={`flex-1 overflow-y-auto pb-24 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
+      <div className="flex-1 min-h-0 overflow-y-auto pb-24 tm-canvas">
         {/* Direct Greeting + 48px Pill Search (4/8px Grid, Zero Eyebrow, Zero Generic Metric Box) */}
         <section className="px-4 pt-5 pb-2 relative">
-          {upcomingBanner && (
-            <div className="rounded-2xl bg-[#2563EB] text-white px-4 py-3 mb-4 flex items-center justify-between gap-3 shadow-[0_8px_20px_rgba(37,99,235,0.22)]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-                  <Bell className="w-3.5 h-3.5 text-white" />
-                </div>
-                <div className="min-w-0 text-start">
-                  <p className="text-xs font-bold truncate">
-                    {upcomingBanner.session.status === 'live'
-                      ? t('Your live class has started', 'حصتك المباشرة بدأت الآن', 'Votre cours en direct a commencé')
-                      : upcomingBanner.diffMinutes > 1
-                        ? t(
-                            `Class starts in ${upcomingBanner.diffMinutes} min`,
-                            `حصتك القادمة خلال ${upcomingBanner.diffMinutes} دقيقة`,
-                            `Cours dans ${upcomingBanner.diffMinutes} min`
-                          )
-                        : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
-                  </p>
-                  <p className="text-[11px] text-blue-100 truncate">
-                    {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
-                  </p>
-                </div>
-              </div>
-              {upcomingBanner.session.status === 'live' || Boolean(upcomingBanner.session.liveRoomId) ? (
-                <button
-                  onClick={() => {
-                    const roomId = upcomingBanner.session.liveRoomId || `teachme-room-${upcomingBanner.session.id.slice(0, 8)}`;
-                    enterLiveClassroom(roomId, { sessionId: upcomingBanner.session.id, subject: upcomingBanner.session.subject });
-                  }}
-                  className="h-8 px-3.5 bg-white text-[#2563EB] hover:bg-[#EFF6FF] active:scale-95 text-xs font-bold rounded-full shrink-0 flex items-center gap-1.5 transition-transform duration-150"
-                >
-                  <Video className="w-3.5 h-3.5" />
-                  {t('Join', 'انضمام', 'Rejoindre')}
-                </button>
-              ) : (
-                <span className="h-8 px-3.5 bg-white/15 text-white/90 text-xs font-bold rounded-full shrink-0 inline-flex items-center gap-1.5 select-none">
-                  <PhClock size={14} weight="bold" />
-                  {t('Waiting for tutor', 'تبدأ قريبا', 'Bientôt')}
-                </span>
-              )}
-            </div>
-          )}
-
-          <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start mt-1 mb-4 flex items-baseline gap-1.5 flex-wrap">
-            <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
-            <span className="font-black tm-brand-text truncate max-w-full">{studentName.split(' ')[0]}</span>
+          <h1 className="text-[22px] font-extrabold leading-[1.3] tm-ink text-start mb-3.5">
+            {t(`Hi, ${studentName.split(' ')[0]}`, `مرحباً، ${studentName.split(' ')[0]}`, `Bonjour, ${studentName.split(' ')[0]}`)}
           </h1>
 
           <div className="relative">
@@ -3178,7 +2564,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
 
           {searchQuery && (
-            <div className="absolute left-4 right-4 tm-surface rounded-2xl shadow-xl border z-50 mt-2 max-h-[60vh] overflow-y-auto">
+            <div className="absolute left-4 right-4 tm-surface rounded-2xl shadow-xl border z-50 mt-2 overflow-hidden">
               {filteredCategories.slice(0, 3).map(cat => (
                 <button
                   key={`cat-${cat.id}`}
@@ -3190,11 +2576,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border text-start"
                 >
                   <div className="w-10 h-10 rounded-xl tm-surface-subtle flex items-center justify-center shrink-0">
-                    {CATEGORY_3D_ICON_MAP[cat.icon] ? (
-                      <img src={CATEGORY_3D_ICON_MAP[cat.icon]} alt="" aria-hidden="true" width={28} height={28} decoding="async" className="w-7 h-7 object-contain" />
-                    ) : (
-                      React.createElement(CATEGORY_ICON_MAP[cat.icon] || BookOpen, { className: 'w-5 h-5 text-[#2563EB]' })
-                    )}
+                    {React.createElement(CATEGORY_ICON_MAP[cat.icon] || BookOpen, { className: 'w-5 h-5 text-[#2563EB]' })}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold tm-ink truncate">{trL(language, cat.name, cat.nameAr)}</p>
@@ -3207,7 +2589,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               {filteredSubjects.slice(0, 5).map(subject => {
                 const parentCategory = categories.find(c => c.id === subject.categoryId) || null;
                 const SubjectIcon = getSubjectIcon(subject.id);
-                const subjectImg = getSubject3DIcon(subject.id);
                 return (
                   <button
                     key={`sub-${subject.id}`}
@@ -3219,18 +2600,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     }}
                     className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border text-start"
                   >
-                    {subjectImg ? (
-                      <img src={subjectImg} alt="" aria-hidden="true" width={32} height={32} loading="lazy" decoding="async" className="w-8 h-8 object-contain shrink-0" />
-                    ) : (
-                      <SubjectIcon size={20} weight="regular" className="tm-brand-text shrink-0" />
-                    )}
+                    <SubjectIcon size={20} weight="regular" className="tm-brand-text shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-semibold tm-ink truncate">{trL(language, subject.name, subject.nameAr)}</p>
                       <p className="text-xs tm-ink-muted truncate">{parentCategory ? (trL(language, parentCategory.name, parentCategory.nameAr)) : t('Subject', 'مادة')}</p>
                     </div>
                     <div className="text-end shrink-0">
                       <p className="text-sm font-bold text-[#2563EB]">{formatCurrency(subject.minPrice)}</p>
-                      <p className="text-[10px] tm-ink-muted">{t('from', 'ابتداء من')}</p>
+                      <p className="text-[10px] tm-ink-muted">{t('from', 'ابتداءً من')}</p>
                     </div>
                   </button>
                 );
@@ -3240,15 +2617,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button key={tut.id} onClick={() => { setSearchQuery(''); openTutorProfile(tut, 'home'); }}
                   className="w-full flex items-center gap-3 px-4 py-3 hover:opacity-90 transition-opacity border-b tm-border last:border-0 text-start"
                 >
-                  <LazyAvatar
-                    src={tut.avatarUrl}
-                    alt={tut.name}
-                    className="w-9 h-9 rounded-xl object-cover shrink-0"
-                    size={80}
-                  />
+                  <img src={tut.avatarUrl} alt={tut.name} className="w-9 h-9 rounded-xl object-cover shrink-0" onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tut.name}&background=2563EB&color=fff`; }} />
                   <div className="flex-1 min-w-0 text-start">
-                    <p className="text-sm font-semibold tm-ink truncate">{tut.name}</p>
-                    <p className="text-xs tm-ink-muted truncate">{tut.subjects.slice(0, 2).join(', ')}</p>
+                    <p className="text-sm font-semibold tm-ink truncate capitalize">{tut.name}</p>
+                    <p className="text-xs tm-ink-muted truncate capitalize">{tut.subjects.slice(0, 2).join(', ')}</p>
                   </div>
                   <div className="text-end shrink-0">
                     {tut.hourlyRate > 0 && (
@@ -3267,78 +2639,22 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           )}
 
-          {/* Compact Horizontal Quick Action Pills */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-2.5 mt-3.5">
+          {/* Compact Horizontal Quick Action Pills (Clean Regular Stroke Icons, Unclipped Arabic Descenders) */}
+          <div className="grid grid-cols-3 gap-2.5 mt-3.5">
             {[
-              { label: t('Schedule', 'المواعيد', 'Planning'), img: '/images/icons/schedule.webp', badge: 0, onClick: () => { switchTab('schedule'); } },
-              { label: t('Progress', 'تقدمي', 'Progrès'), img: '/images/icons/progress.webp', badge: 0, onClick: () => switchTab('dashboard') },
-              { label: t('Messages', 'الرسائل', 'Messages'), img: '/images/icons/messages.webp', badge: totalUnreadMessages, onClick: () => { void loadStudentConversations(false); nav('messages'); } },
-            ].map(({ label, img, badge, onClick }) => (
+              { label: t('Schedule', 'المواعيد', 'Planning'), Icon: PhCalendarDots, onClick: () => { switchTab('schedule'); } },
+              { label: t('Progress', 'تقدمي', 'Progrès'), Icon: PhChartLineUp, onClick: () => switchTab('dashboard') },
+              { label: t('Messages', 'المحادثة', 'Messages'), Icon: PhChatCircleDots, onClick: () => { if (tutorsList.length > 0) { setSelectedTutor(tutorsList[0]); nav('chat'); } else { nav('tutors'); } } },
+            ].map(({ label, Icon, onClick }) => (
               <button
                 key={label}
                 onClick={onClick}
-                className="relative h-11 px-2 sm:px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer"
+                className="h-11 px-2.5 rounded-full tm-surface border tm-card-interactive flex items-center justify-center gap-1.5 select-none"
               >
-                <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0" />
-                <span className="text-[12px] sm:text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
-                {badge > 0 && (
-                  <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 bg-[#2563EB] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-canvas)] tabular-nums">
-                    {badge > 9 ? '9+' : badge}
-                  </span>
-                )}
+                <Icon size={17} weight="regular" className="tm-brand-text shrink-0" />
+                <span className="text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
               </button>
             ))}
-          </div>
-        </section>
-
-        {/* Welcome Free First Lesson Banner */}
-        <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
-          <div
-            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[144px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
-            style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
-          >
-            <img
-              src="/images/welcome-free-lesson.webp"
-              alt=""
-              aria-hidden="true"
-              fetchPriority="high"
-              decoding="async"
-              width={960}
-              height={451}
-              className={`absolute inset-y-0 end-0 h-full w-auto max-w-none object-cover select-none pointer-events-none ${
-                language === 'ar' ? '-scale-x-100' : ''
-              }`}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  language === 'ar'
-                    ? 'linear-gradient(270deg, #1635C4 0%, rgba(22, 53, 196, 0.96) 36%, rgba(23, 50, 193, 0.52) 54%, transparent 72%)'
-                    : 'linear-gradient(90deg, #1635C4 0%, rgba(22, 53, 196, 0.96) 36%, rgba(23, 50, 193, 0.52) 54%, transparent 72%)',
-              }}
-            />
-            <div className="relative z-10 w-[62%] sm:w-[58%] md:w-[55%] px-4 py-3.5 sm:px-7 sm:py-6 text-start">
-              <h2 className={`font-black text-white text-[16px] min-[380px]:text-[17.5px] min-[420px]:text-[19px] sm:text-[26px] !leading-[1.18] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
-                {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
-              </h2>
-              <p className="text-[11.5px] min-[400px]:text-[12.5px] sm:text-[14px] font-medium text-blue-100/95 !leading-[1.42] mt-1.5 max-w-[30ch]">
-                {t(
-                  'Choose your tutor and start learning at no cost',
-                  'ابدأ رحلتك التعليمية واختر أستاذك المفضل دون أي تكلفة',
-                  'Choisissez votre tuteur et commencez à apprendre sans frais'
-                )}
-              </p>
-              <button
-                type="button"
-                onClick={() => nav('tutors')}
-                className="mt-3 sm:mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[11.5px] sm:text-[13px] font-extrabold whitespace-nowrap shadow-[0_6px_16px_rgba(9,23,71,0.20)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
-              >
-                <span>{t('Book your free lesson', 'احجز حصتك المجانية', 'Réserver votre cours gratuit')}</span>
-                <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
-              </button>
-            </div>
           </div>
         </section>
 
@@ -3372,7 +2688,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          {/* Six teaser tiles: 3 across on desktop fills two even rows with no
+              holes, and auto-rows-fr keeps every tile the same height. */}
+          <div className="grid grid-cols-2 auto-rows-fr gap-3 lg:grid-cols-3">
             {categories.slice(0, 6).map((cat) => {
               const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
               const isActive = activeCategoryCard === cat.id;
@@ -3381,29 +2699,17 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   key={cat.id}
                   onClick={() => openCategory(cat)}
-                  className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
+                  className={`min-h-[112px] rounded-[20px] p-4 text-start border tm-card-interactive flex flex-col justify-between select-none ${
                     isActive
-                      ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
-                      : 'tm-soft-card'
+                      ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)]'
+                      : 'tm-surface'
                   }`}
                 >
-                  {CATEGORY_3D_ICON_MAP[cat.icon] ? (
-                    <img
-                      src={CATEGORY_3D_ICON_MAP[cat.icon]}
-                      alt=""
-                      aria-hidden="true"
-                      width={44}
-                      height={44}
-                      decoding="async"
-                      className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
-                    />
-                  ) : (
-                    <Icon
-                      size={26}
-                      weight="regular"
-                      className={isActive ? 'text-white' : 'tm-brand-text'}
-                    />
-                  )}
+                  <Icon
+                    size={26}
+                    weight="regular"
+                    className={isActive ? 'text-white' : 'tm-brand-text'}
+                  />
 
                   <div className="mt-3.5">
                     <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
@@ -3431,28 +2737,31 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
             </button>
           </div>
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
             {tutorsList.length === 0 ? (
-              <div className="tm-surface rounded-[20px] border p-6 text-center">
-                <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد أساتذة معتمدون حاليا.', 'Aucun tuteur approuvé disponible.')}</p>
+              <div className="tm-surface rounded-[20px] border p-6 text-center sm:col-span-2">
+                <p className="text-sm tm-ink-muted">{t('No approved tutors available.', 'لا يوجد مدرسون معتمدون حالياً.', 'Aucun tuteur approuvé disponible.')}</p>
               </div>
             ) : (
-              tutorsList.slice(0, 4).map((tutor) => {
+              tutorsList.slice(0, 4).map((tutor, index, homeTutors) => {
                 const showSecondaryName = Boolean(tutor.nameAr && tutor.nameAr.trim() !== tutor.name.trim());
                 const primaryMeta = tutor.subjects[0] || tutor.languages.slice(0, 2).join(' · ');
+                // An odd tutor count would leave a hole in the 2-up grid, so the
+                // last card takes the full row instead of floating beside nothing.
+                const fillLastRow = homeTutors.length % 2 === 1 && index === homeTutors.length - 1;
                 return (
                   <button
                     key={tutor.id}
                     onClick={() => openTutorProfile(tutor, 'home')}
-                    className="w-full tm-surface rounded-[20px] border p-4 text-start tm-card-interactive select-none block"
+                    className={`w-full h-full tm-surface rounded-[20px] border p-4 text-start tm-card-interactive select-none flex flex-col${fillLastRow ? ' sm:col-span-2' : ''}`}
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="relative flex-shrink-0">
-                        <LazyAvatar
+                        <img
                           src={tutor.avatarUrl}
                           alt={tutor.name}
                           className="w-[52px] h-[52px] rounded-2xl object-cover border tm-border"
-                          size={150}
+                          onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
                         />
                         {tutor.isLive && (
                           <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -3466,9 +2775,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</p>
+                          <p className="font-bold tm-ink text-[15.5px] leading-snug truncate capitalize">{tutor.name}</p>
                           {tutor.reviewCount > 0 && tutor.rating != null ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold tm-ink shrink-0 tabular-nums">
+                            <span dir="ltr" className="inline-flex items-center gap-1 text-xs font-bold tm-ink shrink-0 tabular-nums">
                               <PhStar size={14} weight="fill" className="text-amber-400" />
                               {tutor.rating}
                               <span className="tm-ink-muted font-normal">({tutor.reviewCount})</span>
@@ -3483,22 +2792,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                           <p className="tm-ink-muted text-xs truncate mt-0.5">{tutor.nameAr}</p>
                         )}
                         {primaryMeta && (
-                          <p className="text-xs tm-ink-muted truncate mt-1">{primaryMeta}</p>
+                          <p className="text-xs tm-ink-muted truncate mt-1 capitalize">{primaryMeta}</p>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-3 mt-3.5 pt-3 border-t tm-border">
-                      <span className="text-xs font-medium tm-ink-muted">
+                    <div className="flex items-center justify-between gap-3 mt-auto pt-3.5 border-t tm-border">
+                      <span className="text-xs font-medium tm-ink-muted truncate">
                         {tutor.experienceYears > 0
                           ? t(`${tutor.experienceYears} years experience`, `${tutor.experienceYears} سنوات خبرة`, `${tutor.experienceYears} ans d'expérience`)
                           : t('Verified tutor', 'أستاذ معتمد', 'Professeur vérifié')}
                       </span>
                       {tutor.hourlyRate > 0 && (
                         <div className="flex items-baseline gap-1 shrink-0 tabular-nums">
-                          <span className="font-extrabold tm-brand-text text-[15px] inline-flex items-baseline gap-1">
-                            <CountUpText value={Math.round(tutor.hourlyRate)} format={(n) => fmtNumber(language, n)} />
-                            <span>{t('DZD', 'د.ج', 'DA')}</span>
+                          <span className="font-extrabold tm-brand-text text-[15px]">
+                            {formatCurrency(tutor.hourlyRate)}
                           </span>
                           <span className="text-xs font-medium tm-ink-muted">
                             / {t('hour', 'ساعة', 'heure')}
@@ -3514,15 +2822,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
       </div>
 
+      <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
       {showNotifications && (
         <div className="fixed inset-0 z-50 flex justify-center">
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowNotifications(false)} />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('Notifications', 'الإشعارات', 'Notifications')}
-            className="relative w-full tm-app-shell tm-surface border-b tm-border rounded-b-[24px] shadow-2xl overflow-hidden tm-sheet-rise self-start max-h-[90dvh] flex flex-col"
-          >
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setShowNotifications(false)} />
+          <div className="relative w-full tm-app-shell tm-surface border-b tm-border rounded-b-[24px] shadow-2xl overflow-hidden animate-slide-down self-start max-h-[90dvh] flex flex-col">
             <div className="tm-surface border-b tm-border px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-start">
@@ -3547,10 +2851,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <PhBell size={18} weight="regular" className="tm-brand-text shrink-0" />
                   <p className="text-xs tm-ink-muted truncate">
                     {pushStatus === 'subscribed'
-                      ? t('Browser push notifications active', 'إشعارات المتصفح مفعلة', 'Notifications push actives')
+                      ? t('Browser push notifications active', 'إشعارات المتصفح مفعّلة', 'Notifications push actives')
                       : pushStatus === 'unsupported'
-                      ? t('In-app live alerts active on this device', 'التنبيهات المباشرة داخل التطبيق مفعلة', 'Alertes en direct actives dans l\'app')
-                      : t('Get notified when teachers go live', 'استقبل تنبيها عند بدء الحصة المباشرة', 'Recevez une alerte quand un cours démarre')}
+                      ? t('In-app live alerts active on this device', 'التنبيهات المباشرة داخل التطبيق مفعّلة', 'Alertes en direct actives dans l\'app')
+                      : t('Get notified when teachers go live', 'استقبل تنبيهاً عند بدء الحصة المباشرة', 'Recevez une alerte quand un cours démarre')}
                   </p>
                 </div>
                 {pushStatus !== 'subscribed' && pushStatus !== 'unsupported' && (
@@ -3638,7 +2942,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       )}
     </div>
-    </>
   );
 
   if (screen === 'categories') return (
@@ -3657,7 +2960,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h1>
       </header>
       <div className="flex-1 overflow-y-auto p-4 pb-8">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 auto-rows-fr gap-3 lg:grid-cols-3">
           {categories.map((cat) => {
             const Icon = CATEGORY_ICON_MAP[cat.icon] || PhBooks;
             const isActive = activeCategoryCard === cat.id;
@@ -3667,29 +2970,17 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 key={cat.id}
                 type="button"
                 onClick={() => openCategory(cat)}
-                className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
+                className={`min-h-[112px] rounded-[20px] p-4 text-start border tm-card-interactive flex flex-col justify-between select-none ${
                   isActive
-                    ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
-                    : 'tm-soft-card'
+                    ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)]'
+                    : 'tm-surface'
                 }`}
               >
-                {CATEGORY_3D_ICON_MAP[cat.icon] ? (
-                  <img
-                    src={CATEGORY_3D_ICON_MAP[cat.icon]}
-                    alt=""
-                    aria-hidden="true"
-                    width={44}
-                    height={44}
-                    decoding="async"
-                    className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
-                  />
-                ) : (
-                  <Icon
-                    size={26}
-                    weight="regular"
-                    className={isActive ? 'text-white' : 'tm-brand-text'}
-                  />
-                )}
+                <Icon
+                  size={26}
+                  weight="regular"
+                  className={isActive ? 'text-white' : 'tm-brand-text'}
+                />
                 <div className="mt-3.5">
                   <p className={`font-bold text-[14.5px] leading-[1.4] ${isActive ? 'text-white' : 'tm-ink'}`}>
                     {trL(language, cat.name, cat.nameAr)}
@@ -3726,32 +3017,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <h2 className="font-extrabold tm-ink text-[18px]">{t('Available Subjects', 'الأطوار والمواد المتاحة', 'Matières disponibles')}</h2>
           <p className="text-xs tm-ink-muted mt-1">{t('Choose a track or subject to continue', 'اختر الطور أو المادة لعرض الدروس المتاحة', 'Choisissez une matière pour voir les cours')}</p>
         </div>
-        <div className="space-y-3">
+        <div className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
           {getSubjectsByCategory(selectedCategory.id).map((sub) => {
             const SubIcon = getSubjectIcon(sub.id);
-            const subImg = getSubject3DIcon(sub.id);
             return (
             <button
               key={sub.id}
               type="button"
               onClick={() => { setSelectedSubject(sub); nav('levels'); }}
-              className="w-full tm-soft-card rounded-[22px] p-4 flex flex-col gap-3 text-start select-none cursor-pointer"
+              className="w-full tm-surface rounded-[20px] p-4 border tm-card-interactive flex flex-col gap-3 text-start select-none"
             >
               <div className="flex items-start gap-3.5">
-                {subImg ? (
-                  <img
-                    src={subImg}
-                    alt=""
-                    aria-hidden="true"
-                    width={44}
-                    height={44}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
-                  />
-                ) : (
-                  <SubIcon size={24} weight="regular" className="tm-brand-text shrink-0 mt-0.5" />
-                )}
+                <SubIcon size={24} weight="regular" className="tm-brand-text shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-[15px] leading-[1.4] tm-ink">{trL(language, sub.name, sub.nameAr)}</p>
                   <div className="flex items-center gap-3 mt-1.5 flex-wrap text-xs tm-ink-muted tabular-nums">
@@ -3766,7 +3043,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <PhCaretRight size={18} weight="bold" className={`shrink-0 tm-ink-muted mt-1 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </div>
               <div className="flex items-center justify-between pt-3 border-t tm-border">
-                <span className="text-xs tm-ink-muted">{t('Starting from', 'ابتداء من', 'À partir de')}</span>
+                <span className="text-xs tm-ink-muted">{t('Starting from', 'ابتداءً من', 'À partir de')}</span>
                 <span className="font-extrabold text-sm tm-brand-text tabular-nums">
                   {formatCurrency(getSubjectMinPrice(sub))} <span className="text-xs font-medium tm-ink-muted">/ {t('hour', 'ساعة', 'heure')}</span>
                 </span>
@@ -3806,33 +3083,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="space-y-3">
           {coursesForSubject.map((course) => {
             const CourseIcon = getLevelIcon(course.id, selectedSubject.id);
-            const courseImg = getLevel3DIcon(course.id, selectedSubject.id);
             return (
             <button
               key={course.id}
               type="button"
               onClick={() => { setSelectedLevel(course); setSpecialtyFilter('all'); nav('tutors'); }}
-              className="w-full tm-soft-card rounded-[22px] p-4 flex flex-col gap-3 text-start select-none cursor-pointer"
+              className="w-full tm-surface rounded-[20px] p-4 border tm-card-interactive flex flex-col gap-3 text-start select-none"
             >
               <div className="flex items-start gap-3.5">
-                {courseImg ? (
-                  <img
-                    src={courseImg}
-                    alt=""
-                    aria-hidden="true"
-                    width={40}
-                    height={40}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-10 h-10 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
-                  />
-                ) : (
-                  <CourseIcon
-                    size={24}
-                    weight="regular"
-                    className="tm-brand-text shrink-0 mt-0.5"
-                  />
-                )}
+                <CourseIcon
+                  size={24}
+                  weight="regular"
+                  className="tm-brand-text shrink-0 mt-0.5"
+                />
                 <div className="flex-1 min-w-0 text-start">
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-bold text-[15px] leading-[1.4] tm-ink">
@@ -3874,9 +3137,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'tutors') {
     const liveInScope = (tutorsList.length > 0 ? tutorsList : tutors).filter(tut =>
       Boolean(tut.isLive && tut.activeSessionUrl) &&
-      (selectedLevel
-        ? doesTutorMatchLevel(tut, selectedLevel, selectedSubject)
-        : !selectedSubject || doesTutorMatchSubject(tut, selectedSubject))
+      (!selectedSubject || doesTutorMatchSubject(tut, selectedSubject))
     ).length;
 
     return (
@@ -3903,10 +3164,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
 
           {liveInScope > 0 && (
-            <SelectChip
-              selected={specialtyFilter === 'live'}
+            <button
+              type="button"
               onClick={() => setSpecialtyFilter(prev => prev === 'live' ? 'all' : 'live')}
-              className={`h-8 px-3 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 select-none ${
+              className={`h-8 px-3 rounded-full text-xs font-bold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 shrink-0 select-none ${
                 specialtyFilter === 'live'
                   ? 'bg-emerald-600 text-white'
                   : 'tm-surface-subtle tm-ink border tm-border'
@@ -3914,46 +3175,46 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             >
               <span className={`w-2 h-2 rounded-full ${specialtyFilter === 'live' ? 'bg-white' : 'bg-emerald-500'}`} />
               {t('Live', 'مباشر', 'En direct')}
-            </SelectChip>
+            </button>
           )}
         </div>
 
         {/* Clean Single-Row Segmented Sort Control (Zero Cluttered Second Row or Scrollbar) */}
         <div className="grid grid-cols-3 p-1 rounded-full tm-surface-subtle border tm-border gap-1">
           {([
-            { id: 'Top Rated' as FilterType, label: t('Top Rated', 'الأعلى تقييما', 'Mieux notés') },
+            { id: 'Top Rated' as FilterType, label: t('Top Rated', 'الأعلى تقييماً', 'Mieux notés') },
             { id: 'Price' as FilterType, label: t('Price', 'السعر', 'Prix') },
             { id: 'Experience' as FilterType, label: t('Experience', 'الخبرة', 'Expérience') },
           ]).map(({ id: f, label }) => (
-            <SelectChip
+            <button
               key={f}
-              selected={filterType === f}
+              type="button"
               onClick={() => setFilterType(f)}
-              className={`h-8 px-2 rounded-full text-xs font-bold select-none whitespace-nowrap ${
+              className={`h-8 px-2 rounded-full text-xs font-bold transition-all duration-150 select-none whitespace-nowrap ${
                 filterType === f
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'tm-ink-muted'
               }`}
             >
               {label}
-            </SelectChip>
+            </button>
           ))}
         </div>
       </header>
 
-      <div key="tutors" className={`flex-1 overflow-y-auto p-4 pb-8 space-y-3 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
+      <div className="flex-1 overflow-y-auto p-4 pb-8 space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
         {filteredTutors.length === 0 ? (
-          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4">
+          <div className="tm-surface rounded-[20px] px-6 py-10 text-center border tm-border space-y-4 lg:col-span-2">
             <PhUsers size={34} weight="regular" className="tm-brand-text mx-auto" />
             <div className="space-y-1.5">
               <h3 className="font-extrabold tm-ink text-base">
-                {t('No Tutors Available Yet', 'لا يوجد أساتذة متاحون حاليا', 'Aucun tuteur disponible')}
+                {t('No Tutors Available Yet', 'لا يوجد أساتذة متاحون حالياً', 'Aucun tuteur disponible')}
               </h3>
               <p className="text-xs tm-ink-muted max-w-[260px] mx-auto leading-relaxed">
                 {selectedLevel
                   ? t(
                       `No approved tutors are listed for ${selectedLevel.name} right now. You can browse all available tutors or choose another course.`,
-                      `لا يوجد أساتذة معتمدون لمادة «${selectedLevel.nameAr}» حاليا. يمكنك تصفح جميع الأساتذة المتاحين أو اختيار مادة أخرى.`,
+                      `لا يوجد أساتذة معتمدون لمادة «${selectedLevel.nameAr}» حالياً. يمكنك تصفح جميع الأساتذة المتاحين أو اختيار مادة أخرى.`,
                       `Aucun professeur n'est disponible pour ${selectedLevel.name} actuellement.`
                     )
                   : t(
@@ -3992,17 +3253,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             const showSecondaryName = Boolean(tutor.nameAr && tutor.nameAr.trim() !== tutor.name.trim());
             const isFav = favorites.includes(tutor.id);
             return (
-              <article
+              <div
                 key={tutor.id}
-                className="relative w-full tm-surface rounded-[20px] p-4 border tm-border tm-card-interactive text-start select-none"
+                role="button"
+                tabIndex={0}
+                onClick={() => openTutorProfile(tutor, 'tutors')}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTutorProfile(tutor, 'tutors'); } }}
+                className="w-full tm-surface rounded-[20px] p-4 border tm-border tm-card-interactive text-start select-none cursor-pointer"
               >
                 <div className="flex items-start gap-3.5">
                   <div className="relative flex-shrink-0">
-                    <LazyAvatar
+                    <img
                       src={tutor.avatarUrl}
                       alt={tutor.name}
                       className="w-14 h-14 rounded-2xl object-cover border tm-border"
-                      size={150}
+                      onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
                     />
                     {tutor.isLive && (
                       <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -4011,21 +3276,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => openTutorProfile(tutor, 'tutors')}
-                          className="min-w-0 text-start cursor-pointer after:absolute after:inset-0 after:rounded-[20px]"
-                        >
-                          <span className="block font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</span>
-                        </button>
+                        <p className="font-bold tm-ink text-[15.5px] leading-snug truncate">{tutor.name}</p>
                         {tutor.isVerified && (
                           <PhSealCheck size={15} weight="fill" className="tm-brand-text shrink-0" />
                         )}
                       </div>
-                      <div className="relative z-10 flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={() => { setActiveConversationId(null); setRealMessages([]); setSelectedTutor(tutor); setChatBackScreen('tutors'); nav('chat'); }}
+                          onClick={e => { e.stopPropagation(); setSelectedTutor(tutor); nav('chat'); }}
                           aria-label={t('Message', 'مراسلة', 'Message')}
                           className="w-8 h-8 rounded-full hover:bg-[var(--tm-surface-subtle)] tm-brand-text flex items-center justify-center active:scale-90 transition-transform"
                         >
@@ -4033,7 +3292,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                         </button>
                         <button
                           type="button"
-                          onClick={() => toggleFav(tutor.id)}
+                          onClick={e => { e.stopPropagation(); toggleFav(tutor.id); }}
                           aria-label={t('Favorite', 'المفضلة', 'Favori')}
                           className={`w-8 h-8 rounded-full hover:bg-[var(--tm-surface-subtle)] flex items-center justify-center active:scale-90 transition-transform ${
                             isFav ? 'text-red-500' : 'tm-ink-muted'
@@ -4050,7 +3309,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                     <div className="flex items-center gap-2 mt-1.5 text-xs tm-ink-muted flex-wrap">
                       {tutor.reviewCount > 0 && tutor.rating != null ? (
-                        <span className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
+                        <span dir="ltr" className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
                           <PhStar size={14} weight="fill" className="text-amber-400" />
                           {tutor.rating}
                           <span className="tm-ink-muted font-normal">({tutor.reviewCount})</span>
@@ -4085,10 +3344,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   </div>
                   {tutor.hourlyRate > 0 && (
                     <div className="flex items-baseline gap-1 shrink-0 tabular-nums">
-                      <span className="font-extrabold tm-brand-text text-[15px] inline-flex items-baseline gap-1">
-                        <CountUpText value={Math.round(tutor.hourlyRate)} format={(n) => fmtNumber(language, n)} />
-                        <span>{t('DZD', 'د.ج', 'DA')}</span>
-                      </span>
+                      <span className="font-extrabold tm-brand-text text-[15px]">{formatCurrency(tutor.hourlyRate)}</span>
                       <span className="text-xs font-medium tm-ink-muted">/ {t('hour', 'ساعة', 'heure')}</span>
                     </div>
                   )}
@@ -4102,8 +3358,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </span>
                     <button
                       type="button"
-                      onClick={() => handleJoinLiveTutorSession(tutor)}
-                      className="relative z-10 h-9 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold flex items-center gap-1.5 shrink-0 transition-transform"
+                      onClick={e => {
+                        e.stopPropagation();
+                        handleJoinLiveTutorSession(tutor);
+                      }}
+                      className="h-9 px-3.5 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white rounded-full text-xs font-bold flex items-center gap-1.5 shrink-0 transition-transform"
                     >
                       <PhVideoCamera size={14} weight="fill" />
                       {joiningLiveTutorId === tutor.id
@@ -4112,7 +3371,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </button>
                   </div>
                 )}
-              </article>
+              </div>
             );
           })
         )}
@@ -4124,156 +3383,99 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'tutor-profile' && selectedTutor) {
     const isFollowingTutor = followedTutorIds.includes(selectedTutor.id);
     const isFavTutor = favorites.includes(selectedTutor.id);
-    const tutorSubtitleParts = [
-      selectedTutor.category || (selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name ? selectedTutor.nameAr : ''),
-      selectedTutor.hourlyRate > 0 ? `${formatCurrency(selectedTutor.hourlyRate)} / ${t('hr', 'ساعة', 'h')}` : '',
-    ].filter(Boolean);
     return (
     <div className="h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-hidden">
-      <div key={`tutor-${selectedTutor.id}`} className={`flex-1 overflow-y-auto overflow-x-hidden pb-8 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
-        {/* Full-Bleed Edge-to-Edge Cover Banner with Floating Glass Controls */}
-        <div className="relative h-44 sm:h-52 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
-          {selectedTutorBannerUrl && (
-            <img
-              src={selectedTutorBannerUrl}
-              alt=""
-              onError={() => setSelectedTutorBannerUrl(null)}
-              className="w-full h-full object-cover"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-black/25 pointer-events-none" />
-          <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] inset-x-4 flex items-center justify-between gap-2 z-10">
-            <button
-              type="button"
-              onClick={() => nav(profileBackScreen)}
-              aria-label={t('Back', 'رجوع', 'Retour')}
-              className="tm-pressable w-10 h-10 rounded-full bg-black/35 backdrop-blur-md border border-white/20 text-white flex items-center justify-center shrink-0"
-            >
-              <PhArrowLeft size={18} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleFav(selectedTutor.id)}
-              aria-label={t('Favorite', 'المفضلة', 'Favori')}
-              className={`tm-pressable w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 transition-colors ${
-                isFavTutor
-                  ? 'bg-red-500/90 border-red-400/60 text-white'
-                  : 'bg-black/35 border-white/20 text-white'
-              }`}
-            >
-              <PhHeart size={18} weight={isFavTutor ? 'fill' : 'regular'} />
-            </button>
-          </div>
-          {selectedTutor.isLive && (
-            <span className="absolute bottom-3 end-4 bg-black/45 backdrop-blur-md border border-white/15 text-white rounded-full px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              {t('Live', 'مباشر', 'En direct')}
-            </span>
-          )}
+      {/* Sticky Clean Glass Top Bar */}
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 z-20 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => nav(profileBackScreen)}
+          aria-label={t('Back', 'رجوع', 'Retour')}
+          className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
+        >
+          <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
+        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => toggleFollowTutor(selectedTutor.id)}
+            disabled={followLoadingId === selectedTutor.id}
+            className={`h-9 px-3.5 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 active:scale-95 ${
+              isFollowingTutor
+                ? 'bg-[#2563EB] text-white'
+                : 'tm-surface-subtle border tm-border tm-ink'
+            }`}
+          >
+            {isFollowingTutor ? <PhUserCheck size={15} weight="regular" /> : <PhUserPlus size={15} weight="regular" />}
+            <span>{isFollowingTutor ? t('Following', 'متابَع', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleFav(selectedTutor.id)}
+            aria-label={t('Favorite', 'المفضلة', 'Favori')}
+            className={`w-9 h-9 rounded-full border tm-border flex items-center justify-center active:scale-95 transition-transform ${
+              isFavTutor ? 'bg-red-500/10 text-red-500 border-red-500/30' : 'tm-surface-subtle tm-ink-muted'
+            }`}
+          >
+            <PhHeart size={18} weight={isFavTutor ? 'fill' : 'regular'} />
+          </button>
         </div>
+      </header>
 
-        {/* Profile Identity & Sections Flow */}
-        <div className="px-5 space-y-5">
-          <section className="text-start">
-            {/* Overlapping Circular Avatar + Follow Action */}
-            <div className="flex items-end justify-between gap-3 -mt-12">
-              <div className="relative w-24 h-24 shrink-0">
-                <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF]">
-                  <LazyAvatar
-                    src={selectedTutor.avatarUrl}
-                    alt={selectedTutor.name}
-                    className="w-full h-full object-cover"
-                    size={200}
-                  />
-                </div>
-                {selectedTutor.isLive ? (
-                  <span className="absolute bottom-1 end-1 w-4 h-4 bg-emerald-500 ring-2 ring-[var(--tm-canvas)] rounded-full" />
-                ) : selectedTutor.isVerified ? (
-                  <span className="absolute bottom-0 end-0 w-7 h-7 rounded-full bg-[var(--tm-canvas)] flex items-center justify-center shadow-sm">
-                    <PhSealCheck size={20} weight="fill" className="text-[#2563EB]" />
-                  </span>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => toggleFollowTutor(selectedTutor.id)}
-                disabled={followLoadingId === selectedTutor.id}
-                className={`tm-pressable h-9 px-4 mb-1 rounded-full text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
-                  isFollowingTutor
-                    ? 'bg-[#2563EB] text-white'
-                    : 'tm-surface border tm-border tm-ink'
-                }`}
-              >
-                {isFollowingTutor ? <PhUserCheck size={15} weight="regular" /> : <PhUserPlus size={15} weight="regular" />}
-                <span>{isFollowingTutor ? t('Following', 'تتابعه', 'Suivi') : t('Follow', 'متابعة', 'Suivre')}</span>
-              </button>
-            </div>
-
-            {/* Name + Subtitle */}
-            <div className="mt-3">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-[21px] font-extrabold tm-ink leading-tight truncate">{selectedTutor.name}</h2>
-                {selectedTutor.isVerified && <PhSealCheck size={17} weight="fill" className="tm-brand-text shrink-0" />}
-              </div>
-              {tutorSubtitleParts.length > 0 && (
-                <p className="text-xs tm-ink-muted mt-1 truncate">{tutorSubtitleParts.join(' · ')}</p>
+      <div key={`tutor-${selectedTutor.id}`} className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-5 pb-6">
+        {/* Clean Identity Card */}
+        <section className="tm-surface rounded-[20px] border p-4 text-start">
+          <div className="flex items-start gap-3.5">
+            <div className="relative flex-shrink-0">
+              <img
+                src={selectedTutor.avatarUrl}
+                alt={selectedTutor.name}
+                className="w-16 h-16 rounded-2xl object-cover border tm-border"
+                onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff&size=200`; }}
+              />
+              {selectedTutor.isLive && (
+                <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
               )}
             </div>
-
-            {/* Clean 3-Column Stats Strip */}
-            <div className="mt-4 tm-surface rounded-[20px] border tm-border py-3.5 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhStar size={15} weight="fill" className="text-amber-400 shrink-0" />
-                  <span className="tabular-nums text-[16px] font-extrabold tm-ink">
-                    {selectedTutor.reviewCount > 0 && selectedTutor.rating != null ? selectedTutor.rating : t('New', 'جديد', 'Nouveau')}
-                  </span>
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Rating', 'التقييم', 'Note')}</p>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-extrabold tm-ink text-[18px] leading-snug truncate">{selectedTutor.name}</h2>
+                {selectedTutor.isVerified && <PhSealCheck size={16} weight="fill" className="tm-brand-text shrink-0" />}
               </div>
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhClock size={15} weight="duotone" className="tm-brand-text shrink-0" />
-                  <span className="tabular-nums text-[16px] font-extrabold tm-ink truncate">
-                    {selectedTutor.experienceYears > 0 ? (
-                      <>
-                        <CountUpText value={selectedTutor.experienceYears} format={(n) => fmtNumber(language, n)} />{' '}
-                        {t('yrs', 'سنوات', 'ans')}
-                      </>
-                    ) : '—'}
+              {selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name && (
+                <p className="tm-ink-muted text-xs truncate mt-0.5">{selectedTutor.nameAr}</p>
+              )}
+              {selectedTutor.category && (
+                <p className="text-xs font-semibold tm-brand-text mt-1 truncate">{selectedTutor.category}</p>
+              )}
+              <div className="flex items-center gap-2 mt-1.5 text-xs tm-ink-muted flex-wrap">
+                {selectedTutor.reviewCount > 0 && selectedTutor.rating != null ? (
+                  <span dir="ltr" className="inline-flex items-center gap-1 font-bold tm-ink tabular-nums">
+                    <PhStar size={14} weight="fill" className="text-amber-400" />
+                    {selectedTutor.rating} ({selectedTutor.reviewCount})
                   </span>
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Experience', 'الخبرة', 'Expérience')}</p>
-              </div>
-              <div className="min-w-0 px-2">
-                <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhUsers size={15} weight="duotone" className="tm-brand-text shrink-0" />
-                  <CountUpText value={selectedTutor.studentsCount ?? 0} format={(n) => fmtNumber(language, n)} className="text-[16px] font-extrabold tm-ink" />
-                </div>
-                <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Students', 'الطلاب', 'Élèves')}</p>
+                ) : (
+                  <span>{t('New tutor', 'أستاذ جديد', 'Nouveau prof')}</span>
+                )}
+                {selectedTutor.experienceYears > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>{t(`${selectedTutor.experienceYears} yrs`, `${selectedTutor.experienceYears} سنوات خبرة`, `${selectedTutor.experienceYears} ans`)}</span>
+                  </>
+                )}
               </div>
             </div>
+          </div>
 
-            {/* Full-Width Pill Primary CTA */}
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => nav('booking')}
-                className="tm-pressable w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm px-2 flex items-center justify-between"
-              >
-                <span className="w-8 h-8 rounded-full bg-white text-[#2563EB] flex items-center justify-center shrink-0">
-                  {language === 'ar' ? <PhArrowLeft size={16} weight="bold" /> : <PhArrowRight size={16} weight="bold" />}
-                </span>
-                <span className="truncate px-2">{t('Book Lesson', 'احجز حصة الآن', 'Réserver un cours')}</span>
-                <span className="w-8 shrink-0" aria-hidden="true" />
-              </button>
+          {selectedTutor.hourlyRate > 0 && (
+            <div className="flex items-center justify-between mt-4 pt-3.5 border-t tm-border">
+              <span className="text-xs font-medium tm-ink-muted">{t('Hourly rate', 'سعر الحصة', 'Tarif horaire')}</span>
+              <span className="font-extrabold tm-brand-text text-[17px] tabular-nums">
+                {formatCurrency(selectedTutor.hourlyRate)} <span className="text-xs font-medium tm-ink-muted">/ {t('hour', 'ساعة', 'heure')}</span>
+              </span>
             </div>
-          </section>
-
-        {selectedTutor.videoUrl && (
-          <TutorVideoIntro videoUrl={selectedTutor.videoUrl} tutorName={selectedTutor.name} language={language} />
-        )}
+          )}
+        </section>
 
         {selectedTutor.isLive && selectedTutor.activeSessionUrl && (
           <LiveClassCard
@@ -4286,26 +3488,52 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           />
         )}
 
+        {/* Unified Stats Strip */}
+        {(() => {
+          const realStats = [
+            { label: t('Students', 'الطلاب', 'Élèves'), value: String(selectedTutor.studentsCount ?? 0), Icon: PhUsers },
+            ...(selectedTutor.experienceYears > 0
+              ? [{ label: t('Experience', 'الخبرة', 'Expérience'), value: t(`${selectedTutor.experienceYears} yrs`, `${selectedTutor.experienceYears} سنوات`, `${selectedTutor.experienceYears} ans`), Icon: PhCertificate }]
+              : []),
+            { label: t('Reviews', 'التقييمات', 'Avis'), value: String(selectedTutor.reviewCount), Icon: PhStar },
+          ];
+          return (
+            <section className="tm-surface rounded-[20px] border overflow-hidden">
+              <div className={`grid divide-x rtl:divide-x-reverse divide-[var(--tm-border)] ${realStats.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                {realStats.map(({ label, value, Icon }) => (
+                  <div key={label} className="p-3.5 text-center min-w-0">
+                    <Icon size={18} weight="regular" className="tm-brand-text mx-auto mb-1.5" />
+                    <p className="font-extrabold tm-ink text-sm truncate tabular-nums">{value}</p>
+                    <p className="text-[11px] tm-ink-muted truncate mt-0.5">{label}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
+
+        <TutorVideoIntro videoUrl={selectedTutor.videoUrl} tutorName={selectedTutor.name} language={language} />
+
         {/* About */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('About', 'نبذة عن الأستاذ', 'À propos')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('About', 'نبذة عن الأستاذ', 'À propos')}</h3>
           <div className="tm-surface rounded-[20px] border p-4">
             {selectedTutor.bio || selectedTutor.bioAr ? (
               <>
-                {selectedTutor.bio && <p dir="auto" className="text-sm tm-ink-muted leading-relaxed">{selectedTutor.bio}</p>}
+                {selectedTutor.bio && <p className="text-sm tm-ink-muted leading-relaxed">{selectedTutor.bio}</p>}
                 {selectedTutor.bioAr && selectedTutor.bioAr !== selectedTutor.bio && (
-                  <p dir="auto" className="text-sm tm-ink-muted leading-relaxed mt-2">{selectedTutor.bioAr}</p>
+                  <p className="text-sm tm-ink-muted leading-relaxed mt-2 text-start" dir="rtl">{selectedTutor.bioAr}</p>
                 )}
               </>
             ) : (
-              <p className="text-xs tm-ink-muted">{t('The teacher has not added a bio yet', 'لم يضف الأستاذ نبذة تعريفية بعد', 'L\'enseignant n\'a pas encore ajouté de biographie')}</p>
+              <p className="text-xs tm-ink-muted">{t('The teacher has not added a bio yet.', 'لم يضف الأستاذ نبذة تعريفية بعد.', 'L\'enseignant n\'a pas encore ajouté de biographie.')}</p>
             )}
           </div>
         </section>
 
         {/* Subjects */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Subjects', 'المواد', 'Matières')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Subjects', 'المواد', 'Matières')}</h3>
           {selectedTutor.subjects.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {selectedTutor.subjects.map(s => (
@@ -4313,14 +3541,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               ))}
             </div>
           ) : (
-            <p className="text-xs tm-ink-muted">{t('The teacher has not added subjects yet', 'لم يضف الأستاذ مواد بعد', 'L\'enseignant n\'a pas encore ajouté de matières')}</p>
+            <p className="text-xs tm-ink-muted">{t('The teacher has not added subjects yet.', 'لم يضف الأستاذ مواد بعد.', 'L\'enseignant n\'a pas encore ajouté de matières.')}</p>
           )}
         </section>
 
         {/* Languages */}
         {selectedTutor.languages.length > 0 && (
           <section className="text-start">
-            <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Languages', 'اللغات', 'Langues')}</h3>
+            <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Languages', 'اللغات', 'Langues')}</h3>
             <div className="flex flex-wrap gap-2">
               {selectedTutor.languages.map(l => (
                 <span key={l} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-ink border tm-border text-xs font-semibold px-3 py-1.5 rounded-full">
@@ -4333,7 +3561,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
         {/* Availability */}
         <section className="text-start">
-          <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('Availability', 'أوقات التوفر', 'Disponibilités')}</h3>
+          <h3 className="font-extrabold tm-ink text-[16px] mb-2">{t('Availability', 'أوقات التوفر', 'Disponibilités')}</h3>
           {tutorSchedule.length === 0 ? (
             <div className="tm-surface border tm-border rounded-[20px] p-5 text-center">
               <PhCalendarBlank size={24} weight="regular" className="tm-ink-muted opacity-60 mx-auto mb-1.5" />
@@ -4375,35 +3603,18 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           {canReviewSelectedTutor && (
             <div className="tm-surface border tm-border rounded-[20px] p-4 mb-3 space-y-3">
               <p className="text-xs font-bold tm-ink">{t('Write a review', 'أضف تقييمك', 'Laisser un avis')}</p>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {[1, 2, 3, 4, 5].map(star => {
-                  const filled = star <= profileReviewRating;
-                  return (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setProfileReviewRating(star)}
-                      className="tm-pressable p-1.5 rounded-xl hover:bg-[var(--tm-surface-subtle)] transition-colors"
-                      aria-label={`Rate ${star} stars`}
-                    >
-                      <span
-                        key={filled ? `inline-star-${star}-${profileReviewRating}` : `inline-star-${star}-idle`}
-                        className={filled ? 'inline-flex tm-star-pop' : 'inline-flex'}
-                        style={filled ? { animationDelay: `${(star - 1) * 45}ms` } : undefined}
-                      >
-                        <PhStar size={22} weight={filled ? 'fill' : 'regular'} className={filled ? 'text-amber-400' : 'tm-ink-muted'} />
-                      </span>
-                    </button>
-                  );
-                })}
-                {profileReviewRating > 0 && (
-                  <span
-                    key={`inline-rating-label-${profileReviewRating}`}
-                    className="ms-2 text-xs font-extrabold tm-brand-text tm-badge-pop"
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map(star => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setProfileReviewRating(star)}
+                    className="p-1 rounded-lg hover:bg-[var(--tm-surface-subtle)] transition-colors"
+                    aria-label={`Rate ${star} stars`}
                   >
-                    {getRatingLabel(profileReviewRating)}
-                  </span>
-                )}
+                    <PhStar size={20} weight={star <= profileReviewRating ? 'fill' : 'regular'} className={star <= profileReviewRating ? 'text-amber-400' : 'tm-ink-muted'} />
+                  </button>
+                ))}
               </div>
               <textarea
                 value={profileReviewComment}
@@ -4456,14 +3667,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           )}
         </section>
-        </div>
       </div>
 
       {/* Sticky Bottom CTA Bar */}
-      <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-4">
+      <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex gap-3">
         <button
           type="button"
-          onClick={() => { setActiveConversationId(null); setRealMessages([]); setChatBackScreen('tutor-profile'); nav('chat'); }}
+          onClick={() => { nav('chat'); }}
           className="flex-1 h-12 tm-surface border tm-border tm-brand-text rounded-full font-bold text-sm active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
         >
           <PhChatCircleDots size={18} weight="regular" /> {t('Message', 'مراسلة', 'Message')}
@@ -4495,12 +3705,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       </header>
       <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4 pb-6">
         <div className="tm-surface rounded-[20px] border p-4 flex items-center gap-3.5 text-start">
-          <LazyAvatar
-            src={selectedTutor.avatarUrl}
-            alt={selectedTutor.name}
-            className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
-            size={150}
-          />
+          <img src={selectedTutor.avatarUrl} alt={selectedTutor.name} className="w-14 h-14 rounded-2xl object-cover border tm-border shrink-0"
+            onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff`; }} />
           <div className="min-w-0">
             <p className="font-bold tm-ink text-[15.5px] truncate">{selectedTutor.name}</p>
             {selectedTutor.nameAr && selectedTutor.nameAr !== selectedTutor.name && (
@@ -4535,7 +3741,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
             <div className="flex justify-between text-xs">
               <span className="tm-ink-muted">{t('Sessions', 'عدد الحصص', 'Sessions')}</span>
-              <CountUpText value={selectedSlots.length} className="font-bold tm-ink" />
+              <span className="font-bold tm-ink tabular-nums">{selectedSlots.length}</span>
             </div>
             <div className="flex justify-between text-xs">
               <span className="tm-ink-muted">{t('Duration per session', 'مدة كل حصة', 'Durée')}</span>
@@ -4543,28 +3749,26 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
             <div className="border-t tm-border pt-2.5 mt-2 flex justify-between items-baseline">
               <span className="font-bold tm-ink text-sm">{t('Total credits', 'إجمالي الرصيد المطلوب', 'Total crédits')}</span>
-              <CountUpText value={selectedSlots.reduce((s, x) => s + x.creditCost, 0)} className="font-extrabold tm-brand-text text-lg" />
+              <span className="font-extrabold tm-brand-text text-lg tabular-nums">{selectedSlots.reduce((s, x) => s + x.creditCost, 0)}</span>
             </div>
           </div>
         </div>
       </div>
       <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <MorphButton
+        <button
           type="button"
-          state={isBooking ? 'loading' : 'idle'}
-          heightClass="h-12"
           onClick={() => (!PAID_PLANS_ENABLED ? confirmBooking() : nav('payment'))}
           disabled={selectedSlots.length === 0}
-          className={`text-sm ${
+          className={`w-full h-12 text-white rounded-full font-bold text-sm transition-transform active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed ${
             !PAID_PLANS_ENABLED
-              ? '!bg-emerald-600 hover:!bg-emerald-700'
-              : ''
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
           }`}
         >
           {!PAID_PLANS_ENABLED
             ? t(`Confirm Free Trial Booking (${selectedSlots.length})`, `تأكيد الحجز المجاني (${selectedSlots.length} حصص)`, `Confirmer l'essai (${selectedSlots.length})`)
             : t(`Continue to Payment (${selectedSlots.length})`, `متابعة للدفع (${selectedSlots.length} حصص)`, `Continuer (${selectedSlots.length})`)}
-        </MorphButton>
+        </button>
       </div>
     </div>
   );
@@ -4608,21 +3812,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           <div className="tm-surface rounded-[20px] border p-4 space-y-4 text-start">
             <div>
               <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Card Number', 'رقم البطاقة', 'Numéro de carte')}</label>
-              <input autoComplete="cc-number" dir="ltr" placeholder="1234 5678 9012 3456" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+              <input placeholder="1234 5678 9012 3456" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Expiry', 'تاريخ الانتهاء', 'Expiration')}</label>
-                <input autoComplete="cc-exp" dir="ltr" placeholder="MM/YY" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                <input placeholder="MM/YY" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold tm-ink-muted mb-1.5">CVV</label>
-                <input autoComplete="cc-csc" dir="ltr" placeholder="123" type="password" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+                <input placeholder="123" type="password" className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
               </div>
             </div>
             <div>
               <label className="block text-xs font-bold tm-ink-muted mb-1.5">{t('Cardholder Name', 'اسم حامل البطاقة', 'Titulaire de la carte')}</label>
-              <input autoComplete="cc-name" placeholder={t('Name on card', 'الاسم على البطاقة', 'Nom sur la carte')} className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
+              <input placeholder={t('Name on card', 'الاسم على البطاقة', 'Nom sur la carte')} className="w-full h-11 px-4 rounded-xl tm-surface-subtle border tm-border tm-ink text-[16px] focus:border-[#2563EB] focus:outline-none" />
             </div>
           </div>
         )}
@@ -4641,209 +3845,47 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </div>
       </div>
       <div className="shrink-0 w-full tm-glass-bar backdrop-blur-md border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <MorphButton
+        <button
           type="button"
-          state={isBooking ? 'loading' : 'idle'}
-          heightClass="h-12"
           onClick={confirmBooking}
-          className="text-sm"
+          className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm transition-transform active:scale-[0.98]"
         >
           {t('Pay', 'ادفع', 'Payer')} {formatCurrency(selectedSlots.length * selectedTutor.hourlyRate * 1.05)}
-        </MorphButton>
+        </button>
       </div>
     </div>
   );
 
-  if (screen === 'success') {
-    const firstSlot = lastBooking[0];
-    const slotCount = lastBooking.length;
-    return (
-      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col items-center justify-center px-6 py-10 text-center overflow-x-hidden">
-        <h2 className="text-[22px] font-extrabold tm-ink tracking-tight">
-          {t('Booking Confirmed', 'تم تأكيد الحجز', 'Réservation confirmée')}
-        </h2>
-
-        <div className="relative my-8 flex items-center justify-center">
-          <SuccessCheck size={72} confetti />
+  if (screen === 'success') return (
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col items-center justify-center p-6 overflow-x-hidden">
+      <div className="w-full max-w-sm text-center">
+        <div className="w-20 h-20 bg-emerald-500/15 rounded-full flex items-center justify-center mx-auto mb-5">
+          <PhCheckCircle size={44} weight="regular" className="text-emerald-500" />
         </div>
-
-        <p className="tm-ink-muted text-sm leading-relaxed max-w-[280px]">
-          {firstSlot ? (
-            slotCount === 1 ? (
-              <>
-                {t('Your session with', 'حصتك مع', 'Votre cours avec')}{' '}
-                <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>{' '}
-                {t('is scheduled for', 'محجوزة يوم', 'est prévu le')}{' '}
-                <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
-                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
-              </>
-            ) : (
-              <>
-                <span className="tabular-nums tm-ink font-semibold">{slotCount}</span>{' '}
-                {t('sessions booked with', 'حصص محجوزة مع', 'cours réservés avec')}{' '}
-                <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>
-                {', '}
-                {t('starting', 'ابتداء من', 'dès le')}{' '}
-                <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
-                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
-              </>
-            )
-          ) : (
-            <>
-              {t('Your booking with', 'تم تأكيد حجزك مع', 'Votre réservation avec')}{' '}
-              <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>
-            </>
-          )}
+        <h2 className="text-2xl font-extrabold tm-ink mb-2">{t('Booking Confirmed!', 'تم تأكيد الحجز!', 'Réservation confirmée !')}</h2>
+        <p className="text-sm tm-ink-muted mb-1">
+          {t('Your sessions with', 'تم تأكيد حصصك مع', 'Vos cours avec')} <strong className="tm-ink">{selectedTutor?.name}</strong>
         </p>
-
+        <p className="tm-ink-muted text-xs tabular-nums">{lastBooking.length} {t('sessions booked', 'حصة محجوزة', 'cours réservés')}</p>
+        <div className="mt-6 tm-surface border tm-border rounded-[20px] p-4 text-start space-y-2 max-h-56 overflow-y-auto">
+          {lastBooking.map(s => (
+            <div key={s.id} className="flex justify-between text-xs tabular-nums">
+              <span className="tm-ink-muted">{s.date}</span>
+              <span className="font-bold tm-ink">{fmtClock(language, s.startTime)} – {fmtClock(language, s.endTime)}</span>
+            </div>
+          ))}
+          <div className="flex justify-between text-sm border-t tm-border pt-2.5 mt-2">
+            <span className="tm-ink-muted font-semibold">{t('Total Paid', 'إجمالي المدفوع', 'Total payé')}</span>
+            <span className="font-extrabold tm-brand-text tabular-nums">{formatCurrency(lastBooking.length * (selectedTutor?.hourlyRate || 0) * 1.05)}</span>
+          </div>
+        </div>
         <button
           type="button"
           onClick={() => { nav('home'); setActiveNav('home'); }}
-          className="mt-8 w-full max-w-[300px] h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm active:scale-[0.98] transition-transform"
+          className="mt-6 w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm active:scale-[0.98] transition-transform"
         >
           {t('Back to Home', 'العودة للرئيسية', 'Retour à l\'accueil')}
         </button>
-
-        <button
-          type="button"
-          onClick={() => switchTab('schedule')}
-          className="mt-3 text-sm font-semibold tm-ink-muted hover:tm-ink px-4 py-2 rounded-full transition-colors"
-        >
-          {t('View Schedule', 'عرض المواعيد', 'Voir le planning')}
-        </button>
-      </div>
-    );
-  }
-
-  if (screen === 'messages') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => nav('home')}
-            aria-label={t('Back', 'رجوع', 'Retour')}
-            className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center shrink-0 tm-ink active:scale-95 transition-transform duration-150"
-          >
-            <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
-          </button>
-          <div className="min-w-0 text-start">
-            <h1 className="font-extrabold tm-ink text-[18px] leading-tight truncate">
-              {t('Messages', 'المحادثات', 'Messages')}
-            </h1>
-            {totalUnreadMessages > 0 && (
-              <p className="text-xs tm-brand-text font-semibold tabular-nums mt-0.5">
-                {t(`${totalUnreadMessages} unread`, `${totalUnreadMessages} غير مقروءة`, `${totalUnreadMessages} non lus`)}
-              </p>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <div key="messages" className={`flex-1 overflow-y-auto p-4 pb-10 space-y-3 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
-        {loadingConversations && studentConversations.length === 0 ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-3">
-            <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
-            <p className="text-xs tm-ink-muted font-medium">
-              {t('Loading conversations...', 'جاري تحميل المحادثات...', 'Chargement des conversations...')}
-            </p>
-          </div>
-        ) : studentConversations.length === 0 ? (
-          <div className="tm-surface rounded-[20px] border tm-border px-6 py-10 text-center space-y-4">
-            <img
-              src="/images/icons/messages.webp"
-              alt=""
-              aria-hidden="true"
-              width={64}
-              height={64}
-              decoding="async"
-              className="w-16 h-16 object-contain mx-auto drop-shadow-[0_6px_14px_rgba(37,99,235,0.16)]"
-            />
-            <div className="space-y-1.5">
-              <h2 className="font-extrabold tm-ink text-base">
-                {t('No messages yet', 'لا توجد محادثات بعد', 'Aucun message pour le moment')}
-              </h2>
-              <p className="text-xs tm-ink-muted max-w-[260px] mx-auto leading-relaxed">
-                {t(
-                  'Start a conversation with any tutor to ask about lessons, availability, or goals.',
-                  'ابدأ محادثة مع أي أستاذ للاستفسار عن الحصص أو الأوقات المتاحة.',
-                  'Démarrez une conversation avec un professeur pour poser vos questions.'
-                )}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => nav('tutors')}
-              className="h-11 px-6 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs active:scale-[0.98] transition-transform"
-            >
-              {t('Browse Tutors', 'تصفح الأساتذة', 'Parcourir les profs')}
-            </button>
-          </div>
-        ) : (
-          studentConversations.map((conv) => {
-            const matchedTutor = tutorsList.find(
-              tut => tut.user_id === conv.tutor_id || tut.id === conv.tutor_id
-            );
-            const displayName = matchedTutor?.name || conv.participantName || t('Tutor', 'أستاذ', 'Professeur');
-            const avatarSrc =
-              matchedTutor?.avatarUrl ||
-              conv.participantAvatar ||
-              `https://ui-avatars.com/api/?name=${encodeURIComponent(displayName)}&background=2563EB&color=fff&size=150`;
-            const unread = conv.unreadCount || 0;
-            const timeLabel = conv.last_message_at
-              ? fmtDateTime(language, conv.last_message_at, {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
-              : '';
-
-            return (
-              <button
-                key={conv.id}
-                type="button"
-                onClick={() => openConversationChat(conv)}
-                className="w-full tm-surface rounded-[20px] border tm-border p-4 text-start tm-card-interactive flex items-center gap-3.5 select-none cursor-pointer"
-              >
-                <div className="relative shrink-0">
-                  <LazyAvatar
-                    src={avatarSrc}
-                    alt={displayName}
-                    className="w-12 h-12 rounded-2xl object-cover border tm-border"
-                    size={150}
-                  />
-                  {matchedTutor?.isLive && (
-                    <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className={`text-[15px] leading-snug truncate ${unread > 0 ? 'font-extrabold tm-ink' : 'font-bold tm-ink'}`}>
-                      {displayName}
-                    </p>
-                    {timeLabel && (
-                      <span className={`text-[11px] shrink-0 tabular-nums ${unread > 0 ? 'tm-brand-text font-bold' : 'tm-ink-muted font-medium'}`}>
-                        {timeLabel}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 mt-1">
-                    <p className={`text-xs truncate ${unread > 0 ? 'tm-ink font-semibold' : 'tm-ink-muted'}`}>
-                      {conv.last_message || t('Tap to view conversation', 'اضغط لفتح المحادثة', 'Appuyez pour ouvrir')}
-                    </p>
-                    {unread > 0 && (
-                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#2563EB] text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">
-                        {unread > 99 ? '99+' : unread}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            );
-          })
-        )}
       </div>
     </div>
   );
@@ -4857,19 +3899,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => { if (chatBackScreen === 'messages') void loadStudentConversations(false); nav(chatBackScreen); }}
+            onClick={() => nav('tutor-profile')}
             aria-label={t('Back', 'رجوع', 'Retour')}
             className="w-9 h-9 rounded-full tm-surface-subtle border tm-border tm-ink flex items-center justify-center shrink-0 active:scale-95 transition-transform duration-150"
           >
             <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
           </button>
           <div className="relative shrink-0">
-            <LazyAvatar
-              src={selectedTutor.avatarUrl}
-              alt={selectedTutor.name}
-              className="w-10 h-10 rounded-2xl object-cover border tm-border"
-              size={150}
-            />
+            <img src={selectedTutor.avatarUrl} alt={selectedTutor.name} className="w-10 h-10 rounded-2xl object-cover border tm-border"
+              onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${selectedTutor.name}&background=2563EB&color=fff`; }} />
             {selectedTutor.isOnline && <span className="absolute -bottom-0.5 -end-0.5 w-3 h-3 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />}
           </div>
           <div className="min-w-0 flex-1 text-start">
@@ -4955,7 +3993,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     <Suspense
       fallback={
         <div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas">
-          <PetalLoader size={48} />
+          <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
         </div>
       }
     >
@@ -4963,7 +4001,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         roomId={liveRoomId}
         userName={studentName}
         userId={user.id}
-        userAvatar={studentAvatarUrl || undefined}
         isTutor={false}
         language={language}
         onClose={() => {
@@ -4977,30 +4014,49 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   return null;
   };
 
-  const showBottomNav =
-    activeNav === 'dashboard' ||
-    activeNav === 'schedule' ||
-    activeNav === 'profile' ||
-    (activeNav === 'home' && screen === 'home');
+  // A live meeting is an immersive call: no sidebar, no page chrome.
+  if (screen === 'meeting' && liveRoomId) return renderScreen();
 
   return (
-    <>
-      {renderActiveScreen()}
-      {showBottomNav && (
-        <BottomNav active={activeNav} onChange={switchTab} language={language} onLogout={onLogout} isDark={themeMode === 'dark'} />
-      )}
+    <div className="min-h-[100dvh] w-full tm-canvas lg:flex lg:h-[100dvh] lg:items-stretch lg:overflow-hidden">
+      <StudentSidebar
+        active={
+          screen === 'packages' ? 'packages'
+            : screen === 'credit-history' ? 'credits'
+            : activeNav
+        }
+        onNavigate={switchTab}
+        onOpenPackages={() => { switchTab('home'); setScreen('packages'); }}
+        onOpenCredits={() => { switchTab('home'); setScreen('credit-history'); }}
+        onOpenNotifications={() => { switchTab('home'); setShowNotifications(true); }}
+        onBook={() => { switchTab('home'); setTimeout(() => nav('tutors'), 50); }}
+        unreadNotifications={unreadNotifCount}
+        language={language}
+        onChangeLanguage={onChangeLanguage}
+        themeMode={themeMode}
+        onToggleTheme={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
+        studentName={studentName}
+        email={user.email}
+        onLogout={onLogout}
+      />
+      <div className="tm-student-main min-w-0 flex-1">
+        {renderScreen()}
+      </div>
       {liveToast && screen !== 'meeting' && (
         <div
           role="status"
           aria-live="assertive"
-          className="fixed top-[calc(0.75rem+max(env(safe-area-inset-top,0px),var(--tm-safe-top,0px)))] inset-x-4 z-50 max-w-md mx-auto pointer-events-none animate-slide-down"
+          className="fixed top-[calc(0.75rem+max(env(safe-area-inset-top,0px),var(--tm-safe-top,0px)))] inset-x-4 z-50 max-w-md mx-auto pointer-events-none"
         >
           <div className="pointer-events-auto tm-surface border border-emerald-500/40 rounded-2xl p-3.5 shadow-[0_14px_36px_rgba(15,23,42,0.22)] ring-1 ring-emerald-500/20 backdrop-blur-xl flex items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0 flex-1 text-start">
               <div className={`relative w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${liveToast.roomId ? 'bg-emerald-500/15 text-emerald-600' : 'bg-[#2563EB]/12 text-[#2563EB]'}`}>
                 <BellRing className="w-4 h-4" />
                 {Boolean(liveToast.roomId) && (
-                  <span className="absolute -top-1 -end-1 inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
+                  <span className="absolute -top-1 -end-1 flex h-3 w-3">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-[var(--tm-surface)]" />
+                  </span>
                 )}
               </div>
               <div className="min-w-0 flex-1">
@@ -5021,7 +4077,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   type="button"
                   onClick={() => handleOpenNotification({ id: liveToast.id, room_id: liveToast.roomId, tutor_id: liveToast.tutorId })}
-                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-[transform,background-color] duration-150 cursor-pointer"
+                  className="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-full text-xs font-extrabold whitespace-nowrap shadow-sm transition-all duration-150 cursor-pointer"
                 >
                   {t('Join Live', 'انضم للبث الآن', 'Rejoindre')}
                 </button>
@@ -5038,7 +4094,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -5060,29 +4116,21 @@ function BottomNav({ active, onChange, language }: {
   const isRtl = language === 'ar';
 
   return (
-    <nav
-      aria-label={trL(language, 'Main navigation', 'التنقل الرئيسي', 'Navigation principale')}
-      className="fixed bottom-0 inset-x-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full"
-    >
+    <div data-bottom-nav className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:hidden lg:h-0 lg:overflow-hidden lg:p-0 lg:opacity-0 lg:pointer-events-none">
       <div className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
         {/* Smooth GPU Sliding Active Pill Indicator */}
         <div
           aria-hidden="true"
-          className="tm-nav-pill-slider duration-[420ms] absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
-          style={{
-            transform: `translateX(${(isRtl ? -activeIdx : activeIdx) * 100}%)`,
-            transitionDuration: '420ms',
-            transitionTimingFunction: 'var(--tm-ease-morph)',
-          }}
+          className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
+          style={{ transform: `translateX(${(isRtl ? -activeIdx : activeIdx) * 100}%)` }}
         />
         {tabs.map(({ id, label, labelAr, labelFr, Icon }) => {
           const isActive = active === id;
           return (
             <button
               key={id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
               onClick={() => onChange(id as any)}
+              data-contrast-bg={isActive ? '#2563EB' : undefined}
               className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
             >
               <Icon
@@ -5101,7 +4149,7 @@ function BottomNav({ active, onChange, language }: {
           );
         })}
       </div>
-    </nav>
+    </div>
   );
 }
 
