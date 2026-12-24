@@ -43,7 +43,10 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
       if (!res.ok) {
         setTrialBanner({
           type: 'error',
-          message: res.error || t('Could not claim trial credits right now.', 'تعذر استلام الأرصدة المجانية حالياً.')
+          message:
+            res.error === 'not_authenticated'
+              ? t('Please sign in again to claim your credits', 'يرجى تسجيل الدخول مجددا لاستلام رصيدك', 'Veuillez vous reconnecter pour réclamer vos crédits')
+              : res.error || t('Could not claim trial credits right now.', 'تعذر استلام الأرصدة المجانية حالياً.', 'Impossible de réclamer les crédits d’essai pour le moment.')
         });
       } else if (res.alreadySufficient) {
         setTrialBanner({

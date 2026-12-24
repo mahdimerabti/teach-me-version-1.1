@@ -58,15 +58,22 @@ const BOARD_FONT_MAP = new Map<BoardFontKey, string>(
   BOARD_FONTS.map((f) => [f.key, f.cssFamily])
 );
 
-export function encodeStrokeColor(color: string, style: PenStyle, zIndex?: number): string {
+export function encodeStrokeColor(
+  color: string,
+  style: PenStyle,
+  zIndex?: number,
+  locked?: boolean
+): string {
   const prev = decodeStrokeColor(color);
   const base = prev.color;
   const resolvedZ = zIndex !== undefined ? zIndex : prev.zIndex;
+  const resolvedLocked = locked !== undefined ? locked : prev.locked;
   const parts: string[] = [base];
   if (style !== 'smooth') parts.push(style);
   if (resolvedZ !== undefined && Number.isFinite(resolvedZ)) {
     parts.push(`z:${Math.round(resolvedZ)}`);
   }
+  if (resolvedLocked) parts.push('lock:1');
   return parts.join('|');
 }
 
@@ -74,12 +81,14 @@ export function decodeStrokeColor(raw: string): {
   color: string;
   style: PenStyle;
   zIndex?: number;
+  locked: boolean;
 } {
-  if (!raw) return { color: '#091747', style: 'smooth' };
+  if (!raw) return { color: '#091747', style: 'smooth', locked: false };
   const tokens = raw.split('|');
   const color = tokens[0] || '#091747';
   let style: PenStyle = 'smooth';
   let zIndex: number | undefined;
+  let locked = false;
   for (let i = 1; i < tokens.length; i++) {
     const tok = tokens[i].trim();
     if (PEN_STYLE_SET.has(tok as PenStyle)) {
@@ -87,15 +96,29 @@ export function decodeStrokeColor(raw: string): {
     } else if (tok.startsWith('z:')) {
       const parsed = Number(tok.slice(2));
       if (Number.isFinite(parsed)) zIndex = Math.round(parsed);
+    } else if (tok === 'lock:1') {
+      locked = true;
     }
   }
-  return { color, style, zIndex };
+  return { color, style, zIndex, locked };
+}
+
+export function isStrokeLocked(stroke: { color?: string } | null | undefined): boolean {
+  return Boolean(stroke?.color && decodeStrokeColor(stroke.color).locked);
+}
+
+export function setStrokeLocked(rawColor: string, locked: boolean): string {
+  const decoded = decodeStrokeColor(rawColor);
+  return encodeStrokeColor(decoded.color, decoded.style, decoded.zIndex, locked);
 }
 
 export function getStrokeZIndex(stroke: { color?: string; mode?: string }): number {
   const decoded = decodeStrokeColor(stroke.color || '');
+  // Highlighter strokes always render on the top layer above text, images, stickies, and pen strokes
+  if (stroke.mode === 'draw' && isHighlighterColor(stroke.color || '')) {
+    return 1_000_000 + (decoded.zIndex ?? 0);
+  }
   if (decoded.zIndex !== undefined) return decoded.zIndex;
-  if (stroke.mode === 'draw' && isHighlighterColor(stroke.color || '')) return 50;
   return 100;
 }
 
@@ -104,6 +127,7 @@ export interface ObjectTextStyleOptions {
   bold?: boolean;
   italic?: boolean;
   align?: BoardTextAlign;
+  locked?: boolean;
 }
 
 export function encodeObjectColorAndFont(
@@ -114,12 +138,19 @@ export function encodeObjectColorAndFont(
   const base = prev.color || '#091747';
   const opts: ObjectTextStyleOptions =
     typeof fontOrOpts === 'string'
-      ? { font: fontOrOpts, bold: prev.bold, italic: prev.italic, align: prev.align }
+      ? {
+          font: fontOrOpts,
+          bold: prev.bold,
+          italic: prev.italic,
+          align: prev.align,
+          locked: prev.locked
+        }
       : {
           font: fontOrOpts.font ?? prev.font,
           bold: fontOrOpts.bold ?? prev.bold,
           italic: fontOrOpts.italic ?? prev.italic,
-          align: fontOrOpts.align ?? prev.align
+          align: fontOrOpts.align ?? prev.align,
+          locked: fontOrOpts.locked ?? prev.locked
         };
 
   const parts: string[] = [base];
@@ -127,6 +158,7 @@ export function encodeObjectColorAndFont(
   if (opts.bold) parts.push('b');
   if (opts.italic) parts.push('i');
   if (opts.align && opts.align !== 'center') parts.push(`a:${opts.align}`);
+  if (opts.locked) parts.push('lock:1');
   return parts.join('|');
 }
 
@@ -137,6 +169,7 @@ export function decodeObjectColorAndFont(raw?: string | null): {
   bold: boolean;
   italic: boolean;
   align: BoardTextAlign;
+  locked: boolean;
 } {
   const defaultFamily = BOARD_FONTS[0].cssFamily;
   if (!raw) {
@@ -146,7 +179,8 @@ export function decodeObjectColorAndFont(raw?: string | null): {
       cssFamily: defaultFamily,
       bold: false,
       italic: false,
-      align: 'center'
+      align: 'center',
+      locked: false
     };
   }
 
@@ -156,6 +190,7 @@ export function decodeObjectColorAndFont(raw?: string | null): {
   let bold = false;
   let italic = false;
   let align: BoardTextAlign = 'center';
+  let locked = false;
 
   for (let i = 1; i < tokens.length; i++) {
     const tok = tokens[i].trim();
@@ -169,6 +204,8 @@ export function decodeObjectColorAndFont(raw?: string | null): {
     } else if (tok.startsWith('a:')) {
       const a = tok.slice(2) as BoardTextAlign;
       if (a === 'left' || a === 'center' || a === 'right') align = a;
+    } else if (tok === 'lock:1') {
+      locked = true;
     }
   }
 
@@ -178,8 +215,50 @@ export function decodeObjectColorAndFont(raw?: string | null): {
     cssFamily: BOARD_FONT_MAP.get(font) || defaultFamily,
     bold,
     italic,
-    align
+    align,
+    locked
   };
+}
+
+export function isObjectLocked(obj: { color?: string } | null | undefined): boolean {
+  return Boolean(obj?.color && decodeObjectColorAndFont(obj.color).locked);
+}
+
+export function setObjectLocked(rawColor: string | undefined, locked: boolean): string {
+  const prev = decodeObjectColorAndFont(rawColor);
+  if (!prev.color) {
+    const parts: string[] = [''];
+    if (prev.font !== 'sans') parts.push(`font:${prev.font}`);
+    if (prev.bold) parts.push('b');
+    if (prev.italic) parts.push('i');
+    if (prev.align !== 'center') parts.push(`a:${prev.align}`);
+    if (locked) parts.push('lock:1');
+    return parts.length > 1 ? parts.join('|') : '';
+  }
+  return encodeObjectColorAndFont(rawColor || '', { locked });
+}
+
+export const PAGE_STRIDE_X = 20000;
+
+export function getPageIndexForX(x: number): number {
+  if (!Number.isFinite(x)) return 0;
+  return Math.max(0, Math.floor((x + PAGE_STRIDE_X / 4) / PAGE_STRIDE_X));
+}
+
+export function getStrokePageIndex(
+  stroke: { points?: Array<{ x: number; y: number }> }
+): number {
+  const firstX = stroke?.points?.[0]?.x;
+  return getPageIndexForX(typeof firstX === 'number' ? firstX : 0);
+}
+
+export function getObjectPageIndex(obj: { x: number; width?: number }): number {
+  return getPageIndexForX((obj?.x || 0) + (obj?.width || 0) / 2);
+}
+
+export function getPageOriginX(pageIndex: number): number {
+  if (!Number.isFinite(pageIndex)) return 0;
+  return Math.max(0, Math.floor(pageIndex)) * PAGE_STRIDE_X;
 }
 
 export interface Point2D {
@@ -1046,8 +1125,29 @@ export function renderBoardToDataUrl(params: {
   bg: StudyBackground;
   drawStroke: (ctx: CanvasRenderingContext2D, stroke: any) => void;
   drawTextObj: (ctx: CanvasRenderingContext2D, obj: any) => void;
+  pageIndex?: number;
+  mimeType?: 'image/png' | 'image/jpeg';
+  quality?: number;
 }): string | null {
-  const { strokes, objects, imageCache, bg, drawStroke, drawTextObj } = params;
+  const {
+    strokes: rawStrokes,
+    objects: rawObjects,
+    imageCache,
+    bg,
+    drawStroke,
+    drawTextObj,
+    pageIndex,
+    mimeType = 'image/png',
+    quality = 0.9
+  } = params;
+  const strokes =
+    pageIndex !== undefined
+      ? rawStrokes.filter((s) => s && getStrokePageIndex(s) === pageIndex)
+      : rawStrokes;
+  const objects =
+    pageIndex !== undefined
+      ? rawObjects.filter((o) => o && getObjectPageIndex(o) === pageIndex)
+      : rawObjects;
 
   let minX = Infinity;
   let minY = Infinity;
@@ -1099,7 +1199,7 @@ export function renderBoardToDataUrl(params: {
   let worldH: number;
 
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-    worldX = 0;
+    worldX = pageIndex !== undefined ? getPageOriginX(pageIndex) : 0;
     worldY = 0;
     worldW = 1280;
     worldH = 720;
@@ -1181,9 +1281,14 @@ export function renderBoardToDataUrl(params: {
   ctx.restore();
 
   try {
-    return canvas.toDataURL('image/png');
+    return mimeType === 'image/jpeg'
+      ? canvas.toDataURL('image/jpeg', quality)
+      : canvas.toDataURL('image/png');
   } catch {
     return null;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 

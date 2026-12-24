@@ -3,7 +3,6 @@ import { makeT } from '../i18n';
 import {
   ZoomIn,
   ZoomOut,
-  Scan,
   Maximize2,
   Minimize2,
   Eraser,
@@ -47,7 +46,15 @@ import {
   Italic,
   AlignLeft,
   AlignCenter,
-  AlignRight
+  AlignRight,
+  Copy,
+  Lock,
+  Unlock,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  CheckSquare
 } from 'lucide-react';
 import {
   compressAndUploadWhiteboardImage,
@@ -69,6 +76,14 @@ import {
   getStrokeZIndex,
   encodeObjectColorAndFont,
   decodeObjectColorAndFont,
+  isObjectLocked,
+  setObjectLocked,
+  isStrokeLocked,
+  setStrokeLocked,
+  getPageIndexForX,
+  getStrokePageIndex,
+  getObjectPageIndex,
+  getPageOriginX,
   generateShapePoints,
   stabilizeStrokePoint,
   beautifyStrokePoints,
@@ -86,7 +101,13 @@ import {
   type BoardFontKey,
   type BoardTextAlign
 } from '../lib/whiteboardTools';
-import { dataUrlToBlob, imageDataUrlToPdfBlob, saveBlobToDevice } from '../lib/fileExport';
+import {
+  dataUrlToBlob,
+  imageDataUrlToPdfBlob,
+  imageDataUrlsToMultiPagePdfBlob,
+  saveBlobToDevice
+} from '../lib/fileExport';
+import { renderPdfFileToPageImages } from '../lib/pdfImport';
 
 interface Props {
   roomId?: string;
@@ -161,9 +182,11 @@ const STICKY_DEFAULT_W = 220;
 const STICKY_DEFAULT_H = 170;
 
 const PILL_CHROME =
-  'bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-[0_10px_30px_rgba(9,23,71,0.08)] rounded-2xl';
+  'bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] rounded-xl';
+const TOOL_ACTIVE = 'bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#2563EB]/25';
+const TOOL_IDLE = 'text-slate-600 hover:bg-slate-100/90 hover:text-slate-900';
 const BTN_PRESS =
-  'transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.96]';
+  'transition-[transform,background-color,color,border-color] duration-150 ease-out active:scale-[0.95]';
 
 function genId(prefix: string): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -315,6 +338,7 @@ export default function ZoomViewerWidget({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const compositeCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
   const customColorInputRef = useRef<HTMLInputElement>(null);
 
   // Active tool & styling
@@ -334,8 +358,15 @@ export default function ZoomViewerWidget({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [importingPdfProgress, setImportingPdfProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+
+  // Multi-page / Slides state (each page occupies PAGE_STRIDE_X horizontal world space)
+  const [currentPage, setCurrentPage] = useState(0);
+  const currentPageRef = useRef(0);
+  const [explicitPageCount, setExplicitPageCount] = useState(1);
+  const pageCamerasRef = useRef<Map<number, { x: number; y: number; zoom: number }>>(new Map());
 
   // Miro "Bring Everyone" / Knowunity "Follow Teacher" state
   const [followTeacher, setFollowTeacher] = useState(true);
@@ -360,15 +391,57 @@ export default function ZoomViewerWidget({
     followTeacherRef.current = followTeacher;
   }, [followTeacher]);
 
-  const lastTeacherViewportRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
+  const lastTeacherViewportRef = useRef<{
+    scale?: number;
+    position?: { x: number; y: number };
+    centerX?: number;
+    centerY?: number;
+    worldW?: number;
+    worldH?: number;
+  } | null>(null);
   const viewportNoticeTimerRef = useRef<number | null>(null);
+  const activeHandleCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      activeHandleCleanupRef.current?.();
+    },
+    []
+  );
 
   // Board content state
   const [strokes, setStrokes] = useState<WhiteboardStrokePayload[]>(() => initialStrokes ?? []);
   const [redoStack, setRedoStack] = useState<WhiteboardStrokePayload[]>([]);
   const [objects, setObjects] = useState<WhiteboardObjectPayload[]>(() => initialObjects ?? []);
+  const maxPageFromContent = (() => {
+    let maxP = 0;
+    for (const o of objects) {
+      const p = getObjectPageIndex(o);
+      if (p > maxP) maxP = p;
+    }
+    for (const s of strokes) {
+      const p = getStrokePageIndex(s);
+      if (p > maxP) maxP = p;
+    }
+    return maxP;
+  })();
+  const totalPages = Math.max(explicitPageCount, currentPage + 1, maxPageFromContent + 1);
   const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const [multiSelection, setMultiSelection] = useState<{
+    objectIds: string[];
+    strokeIds: string[];
+  }>({ objectIds: [], strokeIds: [] });
+  const [marqueeRect, setMarqueeRect] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const clipboardRef = useRef<{
+    objects: WhiteboardObjectPayload[];
+    strokes: WhiteboardStrokePayload[];
+    pasteCount: number;
+  } | null>(null);
   const [editingText, setEditingText] = useState<EditingOverlayState | null>(null);
   const textEditorRef = useRef<HTMLTextAreaElement | null>(null);
   const editingTextRef = useRef<EditingOverlayState | null>(null);
@@ -459,6 +532,18 @@ export default function ZoomViewerWidget({
         startAngle: number;
         origRot: number;
       }
+    | {
+        kind: 'marquee';
+        startWorldX: number;
+        startWorldY: number;
+      }
+    | {
+        kind: 'move-group';
+        startWorldX: number;
+        startWorldY: number;
+        origObjects: Array<{ id: string; x: number; y: number }>;
+        origStrokes: Array<{ id: string; points: WhiteboardStrokePoint[] }>;
+      }
   >(null);
 
   useEffect(() => {
@@ -521,6 +606,9 @@ export default function ZoomViewerWidget({
       shapeStartWorldRef.current = null;
       isLaserActiveRef.current = false;
       setSelectedObjectId(null);
+      setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+      setMarqueeRect(null);
       setEditingText(null);
       setOpenPopover('none');
       setTool('hand');
@@ -645,10 +733,13 @@ export default function ZoomViewerWidget({
     const layerItems: CanvasLayerItem[] = [];
     const curObjects = objectsRef.current;
     const allStrokes = strokesRef.current;
+    const activePage = currentPageRef.current;
     for (let i = 0; i < curObjects.length; i++) {
+      if (getObjectPageIndex(curObjects[i]) !== activePage) continue;
       layerItems.push({ kind: 'obj', z: curObjects[i].zIndex ?? 1, idx: i, obj: curObjects[i] });
     }
     for (let i = 0; i < allStrokes.length; i++) {
+      if (getStrokePageIndex(allStrokes[i]) !== activePage) continue;
       layerItems.push({
         kind: 'stroke',
         z: getStrokeZIndex(allStrokes[i]),
@@ -794,33 +885,92 @@ export default function ZoomViewerWidget({
 
   useEffect(() => {
     scheduleRedraw();
-  }, [strokes, objects, camera, bgMode, scheduleRedraw]);
+  }, [strokes, objects, camera, bgMode, currentPage, scheduleRedraw]);
 
   // Expose WebRTC board stream
   useEffect(() => {
     if (!onCanvasStreamReady || !compositeCanvasRef.current) return;
+    let stream: MediaStream | null = null;
     try {
       const comp = compositeCanvasRef.current;
       if (typeof comp.captureStream === 'function') {
-        onCanvasStreamReady(comp.captureStream(20));
+        stream = comp.captureStream(20);
+        onCanvasStreamReady(stream);
       }
     } catch (_) {
       onCanvasStreamReady(null);
     }
+    return () => {
+      if (stream) {
+        stream.getTracks().forEach((tr) => tr.stop());
+      }
+      onCanvasStreamReady(null);
+    };
   }, [onCanvasStreamReady]);
+
+  const computeCameraFromViewportEvent = useCallback(
+    (vp: {
+      scale?: number;
+      position?: { x: number; y: number };
+      centerX?: number;
+      centerY?: number;
+      worldW?: number;
+      worldH?: number;
+    }) => {
+      const worldW = Number(vp.worldW);
+      const worldH = Number(vp.worldH);
+      const centerX = Number(vp.centerX);
+      const centerY = Number(vp.centerY);
+      const rect = stageRef.current?.getBoundingClientRect();
+      const stageW = rect?.width || 0;
+      const stageH = rect?.height || 0;
+
+      if (
+        Number.isFinite(worldW) &&
+        Number.isFinite(worldH) &&
+        worldW > 0 &&
+        worldH > 0 &&
+        Number.isFinite(centerX) &&
+        Number.isFinite(centerY) &&
+        stageW > 0 &&
+        stageH > 0
+      ) {
+        const fitZoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, Math.min(stageW / worldW, stageH / worldH))
+        );
+        return {
+          zoom: Number(fitZoom.toFixed(3)),
+          x: stageW / 2 - centerX * fitZoom,
+          y: stageH / 2 - centerY * fitZoom
+        };
+      }
+
+      return {
+        zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(vp.scale) || 1)),
+        x: Number(vp.position?.x) || 0,
+        y: Number(vp.position?.y) || 0
+      };
+    },
+    []
+  );
 
   // Apply incoming realtime whiteboard events losslessly
   const applySyncEvent = useCallback(
     (ev: WhiteboardSyncEvent) => {
       if (ev.type === 'sync-history') {
-        strokesRef.current = ev.strokes;
+        const incomingIds = new Set(ev.strokes.map((s) => s.id));
+        const localOnly = strokesRef.current.filter((s) => !incomingIds.has(s.id));
+        const merged = localOnly.length > 0 ? [...ev.strokes, ...localOnly] : ev.strokes;
+        strokesRef.current = merged;
         redoStackRef.current = [];
-        setStrokes(ev.strokes);
+        setStrokes(merged);
         setRedoStack([]);
       } else if (ev.type === 'sync-objects') {
         setObjects((prev) => {
           const prevById = new Map(prev.map((o) => [o.id, o]));
-          const next = ev.objects.map((inc) => {
+          const incIds = new Set(ev.objects.map((o) => o.id));
+          const mergedRemote = ev.objects.map((inc) => {
             const existing = prevById.get(inc.id);
             if (
               existing &&
@@ -832,6 +982,8 @@ export default function ZoomViewerWidget({
             }
             return inc;
           });
+          const localOnly = prev.filter((o) => !incIds.has(o.id));
+          const next = localOnly.length > 0 ? [...mergedRemote, ...localOnly] : mergedRemote;
           objectsRef.current = next;
           return next;
         });
@@ -932,6 +1084,13 @@ export default function ZoomViewerWidget({
         setRedoStack([]);
         setObjects([]);
         setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+        currentPageRef.current = 0;
+        setCurrentPage(0);
+        setExplicitPageCount(1);
+        pageCamerasRef.current.clear();
+        setCamera({ x: 0, y: 0, zoom: 1 });
       } else if (ev.type === 'material') {
         if (isStudyBackground(ev.materialId)) {
           bgModeRef.current = ev.materialId;
@@ -939,14 +1098,34 @@ export default function ZoomViewerWidget({
         }
       } else if (ev.type === 'viewport') {
         if (!isTutor && ev.senderId !== currentUserId) {
-          const nextCam = {
-            zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(ev.scale) || 1)),
-            x: Number(ev.position?.x) || 0,
-            y: Number(ev.position?.y) || 0
+          const vp = ev as {
+            scale?: number;
+            position?: { x: number; y: number };
+            centerX?: number;
+            centerY?: number;
+            worldW?: number;
+            worldH?: number;
           };
-          lastTeacherViewportRef.current = nextCam;
+          lastTeacherViewportRef.current = vp;
           setHasTeacherViewport(true);
           if (followTeacherRef.current) {
+            const nextCam = computeCameraFromViewportEvent(vp);
+            const teacherWorldX = Number.isFinite(Number(vp.centerX))
+              ? Number(vp.centerX)
+              : -nextCam.x / Math.max(0.05, nextCam.zoom);
+            const teacherPage = getPageIndexForX(teacherWorldX);
+            if (teacherPage !== currentPageRef.current) {
+              pageCamerasRef.current.set(currentPageRef.current, cameraRef.current);
+              currentPageRef.current = teacherPage;
+              setCurrentPage(teacherPage);
+              setExplicitPageCount((c) => Math.max(c, teacherPage + 1));
+              setSelectedObjectId(null);
+              setSelectedStrokeId(null);
+              setMultiSelection({ objectIds: [], strokeIds: [] });
+              setMarqueeRect(null);
+              setEditingText(null);
+            }
+            cameraRef.current = nextCam;
             setCamera(nextCam);
           }
         }
@@ -964,7 +1143,7 @@ export default function ZoomViewerWidget({
         }
       }
     },
-    [currentUserId, isTutor, ensureLaserLoop]
+    [currentUserId, isTutor, ensureLaserLoop, computeCameraFromViewportEvent]
   );
 
   useEffect(() => {
@@ -973,9 +1152,9 @@ export default function ZoomViewerWidget({
   }, [registerSyncHandler, applySyncEvent]);
 
   useEffect(() => {
-    if (!incomingSyncEvent) return;
+    if (registerSyncHandler || !incomingSyncEvent) return;
     applySyncEvent(incomingSyncEvent);
-  }, [incomingSyncEvent, applySyncEvent]);
+  }, [registerSyncHandler, incomingSyncEvent, applySyncEvent]);
 
   useEffect(() => {
     if (!incomingEvent) return;
@@ -1073,7 +1252,300 @@ export default function ZoomViewerWidget({
     [canDraw, currentUserId, onBroadcastEvent]
   );
 
+  const showBoardNotice = useCallback((msg: string) => {
+    setViewportSyncNotice(msg);
+    if (viewportNoticeTimerRef.current) window.clearTimeout(viewportNoticeTimerRef.current);
+    viewportNoticeTimerRef.current = window.setTimeout(() => setViewportSyncNotice(null), 1600);
+  }, []);
+
+  const handleToggleLockObject = useCallback(
+    (obj: WhiteboardObjectPayload) => {
+      if (!canDraw) return;
+      const updated: WhiteboardObjectPayload = {
+        ...obj,
+        color: setObjectLocked(obj.color, !isObjectLocked(obj))
+      };
+      setObjects((prev) => {
+        const next = prev.map((o) => (o.id === obj.id ? updated : o));
+        objectsRef.current = next;
+        return next;
+      });
+      commitObjectUpdate(updated, false);
+    },
+    [canDraw, commitObjectUpdate]
+  );
+
+  const handleToggleLockStroke = useCallback(
+    (stroke: WhiteboardStrokePayload) => {
+      if (!canDraw) return;
+      const updated: WhiteboardStrokePayload = {
+        ...stroke,
+        color: setStrokeLocked(stroke.color, !isStrokeLocked(stroke))
+      };
+      setStrokes((prev) => {
+        const next = prev.map((s) => (s.id === stroke.id ? updated : s));
+        strokesRef.current = next;
+        return next;
+      });
+      commitStrokeUpdate(updated, false);
+    },
+    [canDraw, commitStrokeUpdate]
+  );
+
+  const goToPage = useCallback(
+    (nextPage: number, broadcast = true) => {
+      const target = Math.max(0, Math.floor(nextPage));
+      pageCamerasRef.current.set(currentPageRef.current, cameraRef.current);
+      setSelectedObjectId(null);
+      setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+      setEditingText(null);
+      setOpenPopover('none');
+
+      currentPageRef.current = target;
+      setCurrentPage(target);
+      setExplicitPageCount((c) => Math.max(c, target + 1));
+
+      const nextCam = pageCamerasRef.current.get(target) || {
+        x: -getPageOriginX(target),
+        y: 0,
+        zoom: 1
+      };
+      cameraRef.current = nextCam;
+      setCamera(nextCam);
+
+      if (broadcast && isTutor) {
+        const rect = stageRef.current?.getBoundingClientRect();
+        const stageW = rect?.width || 0;
+        const stageH = rect?.height || 0;
+        const worldBox =
+          stageW > 0 && stageH > 0 && nextCam.zoom > 0
+            ? {
+                centerX: (stageW / 2 - nextCam.x) / nextCam.zoom,
+                centerY: (stageH / 2 - nextCam.y) / nextCam.zoom,
+                worldW: stageW / nextCam.zoom,
+                worldH: stageH / nextCam.zoom
+              }
+            : { centerX: getPageOriginX(target) + 400, centerY: 300 };
+        onBroadcastEvent?.({
+          type: 'viewport',
+          scale: nextCam.zoom,
+          position: { x: nextCam.x, y: nextCam.y },
+          ...worldBox,
+          senderId: currentUserId
+        } as WhiteboardSyncEvent);
+      } else if (broadcast && !isTutor) {
+        disableFollowOnManualNav();
+      }
+    },
+    [isTutor, currentUserId, onBroadcastEvent, disableFollowOnManualNav]
+  );
+
+  const handleSelectAll = useCallback(() => {
+    if (!canDraw) return;
+    const page = currentPageRef.current;
+    const objIds = objectsRef.current
+      .filter((o) => getObjectPageIndex(o) === page && !isObjectLocked(o))
+      .map((o) => o.id);
+    const strokeIds = strokesRef.current
+      .filter((s) => s.mode !== 'erase' && getStrokePageIndex(s) === page && !isStrokeLocked(s))
+      .map((s) => s.id);
+
+    if (objIds.length + strokeIds.length === 0) {
+      showBoardNotice(
+        t(
+          'Nothing unlocked on this page',
+          'لا توجد عناصر غير مقفلة في هذه الصفحة',
+          'Aucun élément déverrouillé'
+        )
+      );
+      return;
+    }
+
+    setOpenPopover('none');
+    setTool('select');
+    if (objIds.length === 1 && strokeIds.length === 0) {
+      setSelectedObjectId(objIds[0]);
+      setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+    } else if (strokeIds.length === 1 && objIds.length === 0) {
+      setSelectedStrokeId(strokeIds[0]);
+      setSelectedObjectId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+    } else {
+      setSelectedObjectId(null);
+      setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: objIds, strokeIds: strokeIds });
+    }
+  }, [canDraw, showBoardNotice, t]);
+
+  const cloneAndInsertItems = useCallback(
+    (
+      srcObjects: WhiteboardObjectPayload[],
+      srcStrokes: WhiteboardStrokePayload[],
+      offset: number
+    ) => {
+      const unlockedObjs = srcObjects.filter((o) => !isObjectLocked(o));
+      const unlockedSts = srcStrokes.filter((s) => s.mode !== 'erase' && !isStrokeLocked(s));
+      if (!canDraw || (unlockedObjs.length === 0 && unlockedSts.length === 0)) return;
+      const targetOriginX = getPageOriginX(currentPageRef.current);
+      const newObjects: WhiteboardObjectPayload[] = unlockedObjs.map((o) => {
+        const shiftX = targetOriginX - getPageOriginX(getObjectPageIndex(o));
+        return {
+          ...o,
+          id: genId('obj'),
+          x: Math.round(o.x + shiftX + offset),
+          y: Math.round(o.y + offset),
+          zIndex: (o.zIndex ?? 1) + 1,
+          senderId: currentUserId
+        };
+      });
+      const newStrokes: WhiteboardStrokePayload[] = unlockedSts.map((s) => {
+        const shiftX = targetOriginX - getPageOriginX(getStrokePageIndex(s));
+        return {
+          ...s,
+          id: genId('st'),
+          points: transformStrokePoints(s.points, shiftX + offset, offset),
+          senderId: currentUserId
+        };
+      });
+
+      if (newObjects.length > 0) {
+        const nextObjects = [...objectsRef.current, ...newObjects];
+        objectsRef.current = nextObjects;
+        setObjects(nextObjects);
+        newObjects.forEach((obj) => {
+          onBroadcastEvent?.({ type: 'object-upsert', object: obj, ephemeral: false });
+        });
+      }
+      if (newStrokes.length > 0) {
+        const nextStrokes = [...strokesRef.current, ...newStrokes];
+        strokesRef.current = nextStrokes;
+        redoStackRef.current = [];
+        setStrokes(nextStrokes);
+        setRedoStack([]);
+        newStrokes.forEach((st) => {
+          void onBroadcastEvent?.({ type: 'stroke', stroke: st });
+        });
+      }
+
+      if (newObjects.length === 1 && newStrokes.length === 0) {
+        setSelectedObjectId(newObjects[0].id);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+      } else if (newStrokes.length === 1 && newObjects.length === 0) {
+        setSelectedStrokeId(newStrokes[0].id);
+        setSelectedObjectId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+      } else {
+        setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({
+          objectIds: newObjects.map((o) => o.id),
+          strokeIds: newStrokes.map((s) => s.id)
+        });
+      }
+    },
+    [canDraw, currentUserId, onBroadcastEvent]
+  );
+
+  const getCurrentSelectedItems = useCallback(() => {
+    const selObjs: WhiteboardObjectPayload[] = [];
+    const selSts: WhiteboardStrokePayload[] = [];
+    if (selectedObjectId) {
+      const o = objectsRef.current.find((x) => x.id === selectedObjectId);
+      if (o) selObjs.push(o);
+    }
+    if (selectedStrokeId) {
+      const s = strokesRef.current.find((x) => x.id === selectedStrokeId);
+      if (s) selSts.push(s);
+    }
+    if (multiSelection.objectIds.length > 0) {
+      const ids = new Set(multiSelection.objectIds);
+      objectsRef.current.forEach((o) => {
+        if (ids.has(o.id) && !selObjs.some((x) => x.id === o.id)) selObjs.push(o);
+      });
+    }
+    if (multiSelection.strokeIds.length > 0) {
+      const ids = new Set(multiSelection.strokeIds);
+      strokesRef.current.forEach((s) => {
+        if (ids.has(s.id) && !selSts.some((x) => x.id === s.id)) selSts.push(s);
+      });
+    }
+    return { selObjs, selSts };
+  }, [selectedObjectId, selectedStrokeId, multiSelection]);
+
+  const handleCopySelection = useCallback(() => {
+    if (!canDraw) return false;
+    const { selObjs, selSts } = getCurrentSelectedItems();
+    const copyObjs = selObjs.filter((o) => !isObjectLocked(o));
+    const copySts = selSts.filter((s) => s.mode !== 'erase' && !isStrokeLocked(s));
+    if (copyObjs.length === 0 && copySts.length === 0) return false;
+    clipboardRef.current = {
+      objects: copyObjs.map((o) => ({ ...o })),
+      strokes: copySts.map((s) => ({ ...s, points: s.points.map((p) => ({ x: p.x, y: p.y })) })),
+      pasteCount: 0
+    };
+    showBoardNotice(t('Copied', 'تم النسخ', 'Copié'));
+    return true;
+  }, [canDraw, getCurrentSelectedItems, showBoardNotice, t]);
+
+  const handlePasteSelection = useCallback(() => {
+    if (!canDraw || !clipboardRef.current) return false;
+    clipboardRef.current.pasteCount += 1;
+    const offset = 28 * clipboardRef.current.pasteCount;
+    cloneAndInsertItems(clipboardRef.current.objects, clipboardRef.current.strokes, offset);
+    return true;
+  }, [canDraw, cloneAndInsertItems]);
+
+  const handleDuplicateSelection = useCallback(() => {
+    if (!canDraw) return;
+    const { selObjs, selSts } = getCurrentSelectedItems();
+    if (selObjs.length === 0 && selSts.length === 0) return;
+    cloneAndInsertItems(selObjs, selSts, 28);
+  }, [canDraw, getCurrentSelectedItems, cloneAndInsertItems]);
+
+  const handleDeleteMultiSelection = useCallback(() => {
+    if (!canDraw) return;
+    const objIds = multiSelection.objectIds.filter((id) => {
+      const o = objectsRef.current.find((x) => x.id === id);
+      return Boolean(o && !isObjectLocked(o));
+    });
+    const strokeIds = multiSelection.strokeIds.filter((id) => {
+      const s = strokesRef.current.find((x) => x.id === id);
+      return Boolean(s && !isStrokeLocked(s));
+    });
+    if (objIds.length === 0 && strokeIds.length === 0) {
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+      return;
+    }
+    if (objIds.length > 0) {
+      const idSet = new Set(objIds);
+      setObjects((prev) => {
+        const next = prev.filter((o) => !idSet.has(o.id));
+        objectsRef.current = next;
+        return next;
+      });
+      objIds.forEach((id) =>
+        onBroadcastEvent?.({ type: 'object-delete', objectId: id, senderId: currentUserId })
+      );
+    }
+    if (strokeIds.length > 0) {
+      const idSet = new Set(strokeIds);
+      setStrokes((prev) => {
+        const next = prev.filter((s) => !idSet.has(s.id));
+        strokesRef.current = next;
+        return next;
+      });
+      strokeIds.forEach((id) =>
+        onBroadcastEvent?.({ type: 'stroke-delete', strokeId: id, senderId: currentUserId })
+      );
+    }
+    setMultiSelection({ objectIds: [], strokeIds: [] });
+  }, [canDraw, multiSelection, currentUserId, onBroadcastEvent]);
+
   const openEditorForObject = useCallback((obj: WhiteboardObjectPayload) => {
+    if (isObjectLocked(obj)) return;
     if (obj.kind !== 'text' && obj.kind !== 'sticky') return;
     setSelectedObjectId(obj.id);
     setEditingText({
@@ -1147,6 +1619,129 @@ export default function ZoomViewerWidget({
     [canDraw, roomId, screenToWorld, currentUserId, onBroadcastEvent, t]
   );
 
+  const handleImportPdfFile = useCallback(
+    async (file: File) => {
+      if (!canDraw) return;
+      setImportingPdfProgress('...');
+      setUploadError(null);
+      try {
+        const result = await renderPdfFileToPageImages(file, {
+          maxPages: 15,
+          maxWidthPx: 1400,
+          onProgress: (cur, tot) => {
+            if (isMountedRef.current) setImportingPdfProgress(`${cur}/${tot}`);
+          }
+        });
+        if (!isMountedRef.current || result.pages.length === 0) return;
+
+        const curPage = currentPageRef.current;
+        const curPageHasContent =
+          objectsRef.current.some((o) => getObjectPageIndex(o) === curPage) ||
+          strokesRef.current.some((s) => getStrokePageIndex(s) === curPage);
+
+        let maxExistingPage = Math.max(explicitPageCount - 1, curPage);
+        for (const o of objectsRef.current) {
+          const p = getObjectPageIndex(o);
+          if (p > maxExistingPage) maxExistingPage = p;
+        }
+        for (const s of strokesRef.current) {
+          const p = getStrokePageIndex(s);
+          if (p > maxExistingPage) maxExistingPage = p;
+        }
+        const startPage = curPageHasContent ? maxExistingPage + 1 : curPage;
+
+        let importedCount = 0;
+        for (let idx = 0; idx < result.pages.length; idx++) {
+          if (!isMountedRef.current) break;
+          const renderedPage = result.pages[idx];
+          setImportingPdfProgress(`${idx + 1}/${result.pages.length}`);
+          const uploaded = await compressAndUploadWhiteboardImage(roomId, renderedPage.file);
+          if (!isMountedRef.current) break;
+          if ('error' in uploaded) {
+            setUploadError(uploaded.error);
+            break;
+          }
+
+          const targetPage = startPage + idx;
+          const originX = getPageOriginX(targetPage);
+          const maxW = 760;
+          const aspect = Math.max(1, renderedPage.width) / Math.max(1, renderedPage.height);
+          const w = Math.max(16, Math.round(Math.min(maxW, renderedPage.width)));
+          const h = Math.max(16, Math.round(w / aspect));
+
+          const newObj: WhiteboardObjectPayload = {
+            id: genId('pdf'),
+            kind: 'image',
+            storagePath: uploaded.storagePath,
+            signedUrl: uploaded.signedUrl,
+            color: setObjectLocked(undefined, true),
+            x: originX + 40,
+            y: 40,
+            width: w,
+            height: h,
+            rotation: 0,
+            zIndex: 1,
+            senderId: currentUserId
+          };
+
+          const nextObjs = [...objectsRef.current, newObj];
+          objectsRef.current = nextObjs;
+          setObjects(nextObjs);
+
+          const ok = await Promise.resolve(
+            onBroadcastEvent?.({ type: 'object-upsert', object: newObj })
+          );
+          if (ok === false) {
+            const rolledBack = objectsRef.current.filter((o) => o.id !== newObj.id);
+            objectsRef.current = rolledBack;
+            setObjects(rolledBack);
+            setUploadError(
+              t(
+                'Permission denied to import PDF.',
+                'لا تملك صلاحية استيراد PDF.',
+                'Autorisation refusée.'
+              )
+            );
+            break;
+          }
+          importedCount += 1;
+        }
+
+        if (importedCount > 0 && isMountedRef.current) {
+          setExplicitPageCount((c) => Math.max(c, startPage + importedCount));
+          goToPage(startPage, true);
+          showBoardNotice(
+            t(
+              `Imported ${importedCount} PDF page${importedCount > 1 ? 's' : ''}`,
+              `تم استيراد ${importedCount} صفحات PDF`,
+              `${importedCount} page${importedCount > 1 ? 's' : ''} PDF importée${importedCount > 1 ? 's' : ''}`
+            )
+          );
+        }
+      } catch (err: any) {
+        if (isMountedRef.current) {
+          setUploadError(
+            err?.message ||
+              t('Failed to import PDF.', 'تعذر استيراد ملف PDF.', "Échec de l'import PDF.")
+          );
+        }
+      } finally {
+        if (isMountedRef.current) setImportingPdfProgress(null);
+        if (pdfInputRef.current) pdfInputRef.current.value = '';
+      }
+    },
+    [
+      canDraw,
+      roomId,
+      currentUserId,
+      explicitPageCount,
+      onBroadcastEvent,
+      goToPage,
+      showBoardNotice,
+      t
+    ]
+  );
+
   // Desktop keyboard shortcuts (ignored when focus is in INPUT/TEXTAREA)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1161,6 +1756,9 @@ export default function ZoomViewerWidget({
         spacePressedRef.current = true;
       } else if (e.key === 'Escape') {
         setOpenPopover('none');
+        setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
       } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -1168,12 +1766,33 @@ export default function ZoomViewerWidget({
       } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'a') {
+        e.preventDefault();
+        handleSelectAll();
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'c') {
+        if (handleCopySelection()) e.preventDefault();
+      } else if (canDraw && (e.ctrlKey || e.metaKey) && key === 'd') {
+        e.preventDefault();
+        handleDuplicateSelection();
+      } else if (
+        canDraw &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        (multiSelection.objectIds.length > 0 || multiSelection.strokeIds.length > 0)
+      ) {
+        e.preventDefault();
+        handleDeleteMultiSelection();
       } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedObjectId) {
-        e.preventDefault();
-        handleDeleteObject(selectedObjectId);
+        const selObj = objectsRef.current.find((o) => o.id === selectedObjectId);
+        if (selObj && !isObjectLocked(selObj)) {
+          e.preventDefault();
+          handleDeleteObject(selectedObjectId);
+        }
       } else if (canDraw && (e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeId) {
-        e.preventDefault();
-        handleDeleteStroke(selectedStrokeId);
+        const selSt = strokesRef.current.find((s) => s.id === selectedStrokeId);
+        if (selSt && !isStrokeLocked(selSt)) {
+          e.preventDefault();
+          handleDeleteStroke(selectedStrokeId);
+        }
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (key === 'h') {
           setOpenPopover('none');
@@ -1211,18 +1830,26 @@ export default function ZoomViewerWidget({
       if (e.code === 'Space') spacePressedRef.current = false;
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (!canDraw) return;
+      if (!canDraw || editingTextRef.current) return;
+      const target = e.target as HTMLElement | null;
+      const targetTag = target?.tagName;
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || target?.isContentEditable) return;
       const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            void insertImageFile(file);
-            break;
+      if (items) {
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              void insertImageFile(file);
+              return;
+            }
           }
         }
+      }
+      if (clipboardRef.current) {
+        e.preventDefault();
+        handlePasteSelection();
       }
     };
 
@@ -1238,6 +1865,12 @@ export default function ZoomViewerWidget({
     canDraw,
     handleUndo,
     handleRedo,
+    handleSelectAll,
+    handleCopySelection,
+    handlePasteSelection,
+    handleDuplicateSelection,
+    handleDeleteMultiSelection,
+    multiSelection,
     selectedObjectId,
     selectedStrokeId,
     handleDeleteObject,
@@ -1287,7 +1920,9 @@ export default function ZoomViewerWidget({
     let maxX = -Infinity;
     let maxY = -Infinity;
 
+    const activePage = currentPageRef.current;
     for (const s of strokesRef.current) {
+      if (getStrokePageIndex(s) !== activePage) continue;
       for (const pt of s.points) {
         if (pt.x < minX) minX = pt.x;
         if (pt.y < minY) minY = pt.y;
@@ -1296,6 +1931,7 @@ export default function ZoomViewerWidget({
       }
     }
     for (const o of objectsRef.current) {
+      if (getObjectPageIndex(o) !== activePage) continue;
       if (o.x < minX) minX = o.x;
       if (o.y < minY) minY = o.y;
       if (o.x + o.width > maxX) maxX = o.x + o.width;
@@ -1303,7 +1939,7 @@ export default function ZoomViewerWidget({
     }
 
     if (!isFinite(minX) || !isFinite(minY)) {
-      setCamera({ x: 0, y: 0, zoom: 1 });
+      setCamera({ x: -getPageOriginX(activePage), y: 0, zoom: 1 });
       return;
     }
 
@@ -1339,12 +1975,25 @@ export default function ZoomViewerWidget({
   const handleBringEveryoneToMe = () => {
     if (!isTutor) return;
     const cam = cameraRef.current;
+    const rect = stageRef.current?.getBoundingClientRect();
+    const stageW = rect?.width || 0;
+    const stageH = rect?.height || 0;
+    const worldBox =
+      stageW > 0 && stageH > 0 && cam.zoom > 0
+        ? {
+            centerX: (stageW / 2 - cam.x) / cam.zoom,
+            centerY: (stageH / 2 - cam.y) / cam.zoom,
+            worldW: stageW / cam.zoom,
+            worldH: stageH / cam.zoom
+          }
+        : {};
     onBroadcastEvent?.({
       type: 'viewport',
       scale: cam.zoom,
       position: { x: cam.x, y: cam.y },
+      ...worldBox,
       senderId: currentUserId
-    });
+    } as WhiteboardSyncEvent);
     setViewportSyncNotice(
       t('Brought everyone to your view', 'تمت مزامنة عرض الجميع', 'Tout le monde suit votre vue')
     );
@@ -1362,7 +2011,24 @@ export default function ZoomViewerWidget({
     followTeacherRef.current = true;
     setFollowTeacher(true);
     if (target) {
-      setCamera(target);
+      const nextCam = computeCameraFromViewportEvent(target);
+      const teacherWorldX = Number.isFinite(Number(target.centerX))
+        ? Number(target.centerX)
+        : -nextCam.x / Math.max(0.05, nextCam.zoom);
+      const teacherPage = getPageIndexForX(teacherWorldX);
+      if (teacherPage !== currentPageRef.current) {
+        pageCamerasRef.current.set(currentPageRef.current, cameraRef.current);
+        currentPageRef.current = teacherPage;
+        setCurrentPage(teacherPage);
+        setExplicitPageCount((c) => Math.max(c, teacherPage + 1));
+        setSelectedObjectId(null);
+        setSelectedStrokeId(null);
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+        setMarqueeRect(null);
+        setEditingText(null);
+      }
+      cameraRef.current = nextCam;
+      setCamera(nextCam);
     }
   };
 
@@ -1376,23 +2042,23 @@ export default function ZoomViewerWidget({
   const handleExportBoard = async (format: 'png' | 'pdf') => {
     setOpenPopover('none');
     try {
-      const dataUrl = renderBoardToDataUrl({
-        strokes: strokesRef.current,
-        objects: objectsRef.current,
-        imageCache: imageCacheRef.current,
-        bg: bgModeRef.current,
-        drawStroke: drawSmoothStroke,
-        drawTextObj: drawObjectOnCtx
-      });
-      if (!dataUrl) {
-        showExportToast(
-          t('Nothing to export yet.', 'لا يوجد محتوى للتصدير حالياً.', 'Rien à exporter.')
-        );
-        return;
-      }
-
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
       if (format === 'png') {
+        const dataUrl = renderBoardToDataUrl({
+          strokes: strokesRef.current,
+          objects: objectsRef.current,
+          imageCache: imageCacheRef.current,
+          bg: bgModeRef.current,
+          drawStroke: drawSmoothStroke,
+          drawTextObj: drawObjectOnCtx,
+          pageIndex: currentPageRef.current
+        });
+        if (!dataUrl) {
+          showExportToast(
+            t('Nothing to export yet.', 'لا يوجد محتوى للتصدير حالياً.', 'Rien à exporter.')
+          );
+          return;
+        }
         const pngBlob = dataUrlToBlob(dataUrl);
         const res = await saveBlobToDevice(
           pngBlob,
@@ -1413,7 +2079,40 @@ export default function ZoomViewerWidget({
           );
         }
       } else {
-        const pdfBlob = await imageDataUrlToPdfBlob(dataUrl);
+        let pdfBlob: Blob | null = null;
+        if (totalPages > 1) {
+          const jpegUrls: string[] = [];
+          for (let p = 0; p < totalPages; p++) {
+            const pageJpeg = renderBoardToDataUrl({
+              strokes: strokesRef.current,
+              objects: objectsRef.current,
+              imageCache: imageCacheRef.current,
+              bg: bgModeRef.current,
+              drawStroke: drawSmoothStroke,
+              drawTextObj: drawObjectOnCtx,
+              pageIndex: p,
+              mimeType: 'image/jpeg',
+              quality: 0.9
+            });
+            if (pageJpeg) jpegUrls.push(pageJpeg);
+          }
+          if (jpegUrls.length > 0) {
+            pdfBlob = imageDataUrlsToMultiPagePdfBlob(jpegUrls);
+          }
+        } else {
+          const dataUrl = renderBoardToDataUrl({
+            strokes: strokesRef.current,
+            objects: objectsRef.current,
+            imageCache: imageCacheRef.current,
+            bg: bgModeRef.current,
+            drawStroke: drawSmoothStroke,
+            drawTextObj: drawObjectOnCtx,
+            pageIndex: 0
+          });
+          if (dataUrl) {
+            pdfBlob = await imageDataUrlToPdfBlob(dataUrl);
+          }
+        }
         if (!pdfBlob) {
           showExportToast(
             t('Failed to generate PDF.', 'تعذر إنشاء ملف PDF.', 'Échec de génération du PDF.')
@@ -1443,7 +2142,10 @@ export default function ZoomViewerWidget({
   };
 
   const hitTestObject = (worldX: number, worldY: number): WhiteboardObjectPayload | null => {
-    const sorted = [...objectsRef.current].sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1));
+    const activePage = currentPageRef.current;
+    const sorted = objectsRef.current
+      .filter((o) => getObjectPageIndex(o) === activePage)
+      .sort((a, b) => (b.zIndex || 1) - (a.zIndex || 1));
     for (const o of sorted) {
       if (worldX >= o.x && worldX <= o.x + o.width && worldY >= o.y && worldY <= o.y + o.height) {
         return o;
@@ -1462,7 +2164,7 @@ export default function ZoomViewerWidget({
       if (z > maxZ) maxZ = z;
     }
     for (const s of strokesRef.current) {
-      if (s.id === excludeId || s.mode === 'erase') continue;
+      if (s.id === excludeId || s.mode === 'erase' || isHighlighterColor(s.color)) continue;
       const z = getStrokeZIndex(s);
       if (z < minZ) minZ = z;
       if (z > maxZ) maxZ = z;
@@ -1475,7 +2177,9 @@ export default function ZoomViewerWidget({
 
   const hitTestTopStroke = (worldX: number, worldY: number): WhiteboardStrokePayload | null => {
     const zoom = cameraRef.current.zoom;
+    const activePage = currentPageRef.current;
     const sorted = strokesRef.current
+      .filter((s) => getStrokePageIndex(s) === activePage)
       .map((s, idx) => ({ s, z: getStrokeZIndex(s), idx }))
       .sort((a, b) => b.z - a.z || b.idx - a.idx);
     for (const item of sorted) {
@@ -1688,24 +2392,81 @@ export default function ZoomViewerWidget({
     }
 
     if (tool === 'select') {
+      // 0. If dragging inside an active multi-selection box, move the entire group together
+      if (multiSelection.objectIds.length > 0 || multiSelection.strokeIds.length > 0) {
+        const objIdSet = new Set(multiSelection.objectIds);
+        const stIdSet = new Set(multiSelection.strokeIds);
+        const selObjs = objectsRef.current.filter((o) => objIdSet.has(o.id));
+        const selSts = strokesRef.current.filter((s) => stIdSet.has(s.id));
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        selObjs.forEach((o) => {
+          minX = Math.min(minX, o.x);
+          minY = Math.min(minY, o.y);
+          maxX = Math.max(maxX, o.x + o.width);
+          maxY = Math.max(maxY, o.y + o.height);
+        });
+        selSts.forEach((s) => {
+          const b = getStrokeBounds(s.points, s.width);
+          if (b) {
+            minX = Math.min(minX, b.x);
+            minY = Math.min(minY, b.y);
+            maxX = Math.max(maxX, b.x + b.width);
+            maxY = Math.max(maxY, b.y + b.height);
+          }
+        });
+        if (
+          Number.isFinite(minX) &&
+          worldPt.x >= minX &&
+          worldPt.x <= maxX &&
+          worldPt.y >= minY &&
+          worldPt.y <= maxY
+        ) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-group',
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origObjects: selObjs.map((o) => ({ id: o.id, x: o.x, y: o.y })),
+            origStrokes: selSts.map((s) => ({
+              id: s.id,
+              points: s.points.map((p) => ({ x: p.x, y: p.y }))
+            }))
+          };
+          return;
+        }
+      }
+
       const hitObj = hitTestObject(worldPt.x, worldPt.y);
       const hitStroke = hitTestTopStroke(worldPt.x, worldPt.y);
       const objZ = hitObj ? (hitObj.zIndex ?? 1) : -Infinity;
+      const hitStrokeIsHighlighter = Boolean(hitStroke && isHighlighterColor(hitStroke.color));
       const strokeZ = hitStroke ? getStrokeZIndex(hitStroke) : -Infinity;
+      const hitObjLocked = isObjectLocked(hitObj);
+      const hitStrokeLocked = isStrokeLocked(hitStroke);
 
-      // 1. If both overlap, pick whichever is visually on top by unified zIndex
-      if (hitObj && objZ >= strokeZ) {
+      // 1. If both overlap, pick whichever is visually on top — let unlocked annotations win over locked backgrounds
+      if (
+        hitObj &&
+        !(hitObjLocked && hitStroke && !hitStrokeLocked) &&
+        (hitStrokeIsHighlighter || objZ >= strokeZ)
+      ) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
-        activePointerIdRef.current = e.pointerId;
-        dragActionRef.current = {
-          kind: 'move-obj',
-          objId: hitObj.id,
-          startWorldX: worldPt.x,
-          startWorldY: worldPt.y,
-          origX: hitObj.x,
-          origY: hitObj.y
-        };
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+        if (!hitObjLocked) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-obj',
+            objId: hitObj.id,
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origX: hitObj.x,
+            origY: hitObj.y
+          };
+        }
         return;
       }
 
@@ -1715,6 +2476,7 @@ export default function ZoomViewerWidget({
         const curBounds = curSel ? getStrokeBounds(curSel.points, curSel.width) : null;
         if (
           curSel &&
+          !isStrokeLocked(curSel) &&
           curBounds &&
           worldPt.x >= curBounds.x &&
           worldPt.x <= curBounds.x + curBounds.width &&
@@ -1737,14 +2499,17 @@ export default function ZoomViewerWidget({
       if (hitStroke) {
         setSelectedStrokeId(hitStroke.id);
         setSelectedObjectId(null);
-        activePointerIdRef.current = e.pointerId;
-        dragActionRef.current = {
-          kind: 'move-stroke',
-          strokeId: hitStroke.id,
-          startWorldX: worldPt.x,
-          startWorldY: worldPt.y,
-          origPoints: hitStroke.points.map((p) => ({ x: p.x, y: p.y }))
-        };
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+        if (!hitStrokeLocked) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-stroke',
+            strokeId: hitStroke.id,
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origPoints: hitStroke.points.map((p) => ({ x: p.x, y: p.y }))
+          };
+        }
         return;
       }
 
@@ -1752,26 +2517,39 @@ export default function ZoomViewerWidget({
       if (hitObj) {
         setSelectedObjectId(hitObj.id);
         setSelectedStrokeId(null);
-        activePointerIdRef.current = e.pointerId;
-        dragActionRef.current = {
-          kind: 'move-obj',
-          objId: hitObj.id,
-          startWorldX: worldPt.x,
-          startWorldY: worldPt.y,
-          origX: hitObj.x,
-          origY: hitObj.y
-        };
+        setMultiSelection({ objectIds: [], strokeIds: [] });
+        if (!hitObjLocked) {
+          activePointerIdRef.current = e.pointerId;
+          dragActionRef.current = {
+            kind: 'move-obj',
+            objId: hitObj.id,
+            startWorldX: worldPt.x,
+            startWorldY: worldPt.y,
+            origX: hitObj.x,
+            origY: hitObj.y
+          };
+        }
         return;
       }
 
+      // 5. Drag on empty canvas starts marquee box selection
       setSelectedObjectId(null);
       setSelectedStrokeId(null);
+      setMultiSelection({ objectIds: [], strokeIds: [] });
+      activePointerIdRef.current = e.pointerId;
+      dragActionRef.current = {
+        kind: 'marquee',
+        startWorldX: worldPt.x,
+        startWorldY: worldPt.y
+      };
+      setMarqueeRect({ x: worldPt.x, y: worldPt.y, width: 0, height: 0 });
       return;
     }
 
     // Pen, Highlighter, or Eraser stroke
     setSelectedObjectId(null);
     setSelectedStrokeId(null);
+    setMultiSelection({ objectIds: [], strokeIds: [] });
     activePointerIdRef.current = e.pointerId;
     const isHighlight = tool === 'highlight';
     const isErase = tool === 'erase';
@@ -1855,6 +2633,40 @@ export default function ZoomViewerWidget({
           strokesRef.current = nextStrokes;
           setStrokes(nextStrokes);
           commitStrokeUpdate(moved, true);
+        }
+      } else if (drag.kind === 'marquee') {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const rx = Math.min(drag.startWorldX, pt.x);
+        const ry = Math.min(drag.startWorldY, pt.y);
+        setMarqueeRect({
+          x: rx,
+          y: ry,
+          width: Math.abs(pt.x - drag.startWorldX),
+          height: Math.abs(pt.y - drag.startWorldY)
+        });
+      } else if (drag.kind === 'move-group') {
+        const pt = screenToWorld(e.clientX, e.clientY);
+        const dx = pt.x - drag.startWorldX;
+        const dy = pt.y - drag.startWorldY;
+        if (drag.origObjects.length > 0) {
+          const origObjMap = new Map(drag.origObjects.map((o) => [o.id, o]));
+          const nextObjects = objectsRef.current.map((o) => {
+            const orig = origObjMap.get(o.id);
+            if (!orig) return o;
+            return { ...o, x: Math.round(orig.x + dx), y: Math.round(orig.y + dy) };
+          });
+          objectsRef.current = nextObjects;
+          setObjects(nextObjects);
+        }
+        if (drag.origStrokes.length > 0) {
+          const origStMap = new Map(drag.origStrokes.map((s) => [s.id, s]));
+          const nextStrokes = strokesRef.current.map((s) => {
+            const orig = origStMap.get(s.id);
+            if (!orig) return s;
+            return { ...s, points: transformStrokePoints(orig.points, dx, dy) };
+          });
+          strokesRef.current = nextStrokes;
+          setStrokes(nextStrokes);
         }
       }
       return;
@@ -1945,6 +2757,58 @@ export default function ZoomViewerWidget({
       if (finalStroke) commitStrokeUpdate(finalStroke, false);
       return;
     }
+    if (drag && drag.kind === 'marquee') {
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const rx1 = Math.min(drag.startWorldX, pt.x);
+      const ry1 = Math.min(drag.startWorldY, pt.y);
+      const rx2 = Math.max(drag.startWorldX, pt.x);
+      const ry2 = Math.max(drag.startWorldY, pt.y);
+      setMarqueeRect(null);
+      if (rx2 - rx1 >= 6 || ry2 - ry1 >= 6) {
+        const activePage = currentPageRef.current;
+        const matchedObjIds = objectsRef.current
+          .filter(
+            (o) =>
+              getObjectPageIndex(o) === activePage &&
+              !isObjectLocked(o) &&
+              o.x <= rx2 &&
+              o.x + o.width >= rx1 &&
+              o.y <= ry2 &&
+              o.y + o.height >= ry1
+          )
+          .map((o) => o.id);
+        const matchedStrokeIds = strokesRef.current
+          .filter((s) => {
+            if (s.mode === 'erase' || getStrokePageIndex(s) !== activePage || isStrokeLocked(s)) {
+              return false;
+            }
+            const b = getStrokeBounds(s.points, s.width);
+            return Boolean(
+              b && b.x <= rx2 && b.x + b.width >= rx1 && b.y <= ry2 && b.y + b.height >= ry1
+            );
+          })
+          .map((s) => s.id);
+        if (matchedObjIds.length === 1 && matchedStrokeIds.length === 0) {
+          setSelectedObjectId(matchedObjIds[0]);
+        } else if (matchedStrokeIds.length === 1 && matchedObjIds.length === 0) {
+          setSelectedStrokeId(matchedStrokeIds[0]);
+        } else if (matchedObjIds.length + matchedStrokeIds.length > 0) {
+          setMultiSelection({ objectIds: matchedObjIds, strokeIds: matchedStrokeIds });
+        }
+      }
+      return;
+    }
+    if (drag && drag.kind === 'move-group') {
+      drag.origObjects.forEach((orig) => {
+        const finalObj = objectsRef.current.find((o) => o.id === orig.id);
+        if (finalObj) commitObjectUpdate(finalObj, false);
+      });
+      drag.origStrokes.forEach((orig) => {
+        const finalSt = strokesRef.current.find((s) => s.id === orig.id);
+        if (finalSt) commitStrokeUpdate(finalSt, false);
+      });
+      return;
+    }
 
     if (previewShapeRef.current && shapeStartWorldRef.current) {
       const startPt = shapeStartWorldRef.current;
@@ -1971,15 +2835,7 @@ export default function ZoomViewerWidget({
       redoStackRef.current = [];
       setStrokes(nextStrokes);
       setRedoStack([]);
-      Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finishedShape })).then((ok) => {
-        if (ok === false) {
-          setStrokes((prev) => {
-            const rolled = prev.filter((s) => s.id !== finishedShape.id);
-            strokesRef.current = rolled;
-            return rolled;
-          });
-        }
-      });
+      void onBroadcastEvent?.({ type: 'stroke', stroke: finishedShape });
       return;
     }
 
@@ -2008,15 +2864,7 @@ export default function ZoomViewerWidget({
     redoStackRef.current = [];
     setStrokes(nextStrokes);
     setRedoStack([]);
-    Promise.resolve(onBroadcastEvent?.({ type: 'stroke', stroke: finalStroke })).then((ok) => {
-      if (ok === false) {
-        setStrokes((prev) => {
-          const rolled = prev.filter((s) => s.id !== finalStroke.id);
-          strokesRef.current = rolled;
-          return rolled;
-        });
-      }
-    });
+    void onBroadcastEvent?.({ type: 'stroke', stroke: finalStroke });
   };
 
   // Resize / Rotate overlay handle pointer handlers (for selected image/text/sticky)
@@ -2025,9 +2873,10 @@ export default function ZoomViewerWidget({
     obj: WhiteboardObjectPayload,
     mode: 'resize-obj' | 'rotate-obj'
   ) => {
-    if (!canDraw) return;
+    if (!canDraw || isObjectLocked(obj)) return;
     e.stopPropagation();
     e.preventDefault();
+    activeHandleCleanupRef.current?.();
     const startPt = screenToWorld(e.clientX, e.clientY);
     const cx = obj.x + obj.width / 2;
     const cy = obj.y + obj.height / 2;
@@ -2087,14 +2936,24 @@ export default function ZoomViewerWidget({
     };
 
     const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      cleanup();
       const finalObj = objectsRef.current.find((o) => o.id === obj.id);
       if (finalObj) commitObjectUpdate(finalObj, false);
     };
 
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (activeHandleCleanupRef.current === cleanup) {
+        activeHandleCleanupRef.current = null;
+      }
+    }
+
+    activeHandleCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const startStrokeResizeDrag = (
@@ -2103,9 +2962,10 @@ export default function ZoomViewerWidget({
     bounds: { x: number; y: number; width: number; height: number },
     handle: 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se' = 'se'
   ) => {
-    if (!canDraw) return;
+    if (!canDraw || isStrokeLocked(stroke)) return;
     e.stopPropagation();
     e.preventDefault();
+    activeHandleCleanupRef.current?.();
     const startPt = screenToWorld(e.clientX, e.clientY);
     const origPoints = stroke.points.map((p) => ({ x: p.x, y: p.y }));
     const origW = Math.max(20, bounds.width);
@@ -2152,14 +3012,24 @@ export default function ZoomViewerWidget({
     };
 
     const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+      cleanup();
       const finalStroke = strokesRef.current.find((s) => s.id === stroke.id);
       if (finalStroke) commitStrokeUpdate(finalStroke, false);
     };
 
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (activeHandleCleanupRef.current === cleanup) {
+        activeHandleCleanupRef.current = null;
+      }
+    }
+
+    activeHandleCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const measureTextBox = useCallback(
@@ -2244,7 +3114,7 @@ export default function ZoomViewerWidget({
         const dec = decodeStrokeColor(s.color);
         const bumped: WhiteboardStrokePayload = {
           ...s,
-          color: encodeStrokeColor(dec.color, dec.style, curZ + 2)
+          color: encodeStrokeColor(dec.color, dec.style, curZ + 2, dec.locked)
         };
         changedStrokes.push(bumped);
         return bumped;
@@ -2508,6 +3378,12 @@ export default function ZoomViewerWidget({
     setObjects([]);
     setSelectedObjectId(null);
     setSelectedStrokeId(null);
+    setMultiSelection({ objectIds: [], strokeIds: [] });
+    currentPageRef.current = 0;
+    setCurrentPage(0);
+    setExplicitPageCount(1);
+    pageCamerasRef.current.clear();
+    setCamera({ x: 0, y: 0, zoom: 1 });
     onBroadcastEvent?.({ type: 'clear', senderId: currentUserId });
   };
 
@@ -2529,12 +3405,48 @@ export default function ZoomViewerWidget({
   const selectedObject = selectedObjectId
     ? objects.find((o) => o.id === selectedObjectId) || null
     : null;
+  const selectedObjectLocked = isObjectLocked(selectedObject);
   const selectedStroke = selectedStrokeId
     ? strokes.find((s) => s.id === selectedStrokeId) || null
     : null;
+  const selectedStrokeLocked = isStrokeLocked(selectedStroke);
   const selectedStrokeBounds = selectedStroke
     ? getStrokeBounds(selectedStroke.points, selectedStroke.width)
     : null;
+  const multiSelectionBounds = (() => {
+    if (multiSelection.objectIds.length === 0 && multiSelection.strokeIds.length === 0) {
+      return null;
+    }
+    const objSet = new Set(multiSelection.objectIds);
+    const stSet = new Set(multiSelection.strokeIds);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    objects.forEach((o) => {
+      if (!objSet.has(o.id)) return;
+      minX = Math.min(minX, o.x);
+      minY = Math.min(minY, o.y);
+      maxX = Math.max(maxX, o.x + o.width);
+      maxY = Math.max(maxY, o.y + o.height);
+    });
+    strokes.forEach((s) => {
+      if (!stSet.has(s.id)) return;
+      const b = getStrokeBounds(s.points, s.width);
+      if (!b) return;
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    });
+    if (!Number.isFinite(minX)) return null;
+    return {
+      x: minX - 6,
+      y: minY - 6,
+      width: Math.max(24, maxX - minX + 12),
+      height: Math.max(24, maxY - minY + 12)
+    };
+  })();
 
   const activeSize =
     tool === 'erase' ? eraserWidth : tool === 'highlight' ? highlighterWidth : penWidth;
@@ -2628,7 +3540,10 @@ export default function ZoomViewerWidget({
         e.preventDefault();
         setIsDragOver(false);
         const file = e.dataTransfer.files?.[0];
-        if (file && file.type.startsWith('image/')) {
+        if (!file) return;
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          void handleImportPdfFile(file);
+        } else if (file.type.startsWith('image/')) {
           void insertImageFile(file, e.clientX, e.clientY);
         }
       }}
@@ -2651,12 +3566,22 @@ export default function ZoomViewerWidget({
           e.target.value = '';
         }}
       />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleImportPdfFile(file);
+        }}
+      />
 
       {/* Full-Bleed Infinite Study Canvas Stage */}
       <div
         ref={stageRef}
         onWheel={handleWheel}
-        className="flex-1 relative overflow-hidden bg-white w-full h-full"
+        className="flex-1 relative overflow-hidden bg-white w-full h-full @container"
       >
         <canvas
           ref={canvasRef}
@@ -2680,7 +3605,7 @@ export default function ZoomViewerWidget({
           }`}
         />
 
-        {/* Selected Object Interactive Selection Box (Edit, Sticky Colors, Resize, Rotate, Layer, Delete) */}
+        {/* Selected Object Interactive Selection Box (Edit, Sticky Colors, Resize, Rotate, Layer, Lock, Delete) */}
         {canDraw && selectedObject && (
           <div
             style={{
@@ -2692,12 +3617,27 @@ export default function ZoomViewerWidget({
               transform: `rotate(${selectedObject.rotation || 0}deg)`,
               transformOrigin: 'center center'
             }}
-            className="pointer-events-none border-2 border-[#2563EB] rounded-xl z-20"
+            className={`pointer-events-none border-2 rounded-xl z-20 ${
+              selectedObjectLocked ? 'border-dashed border-amber-500' : 'border-[#2563EB]'
+            }`}
           >
             {/* Object Floating Mini Action Pill */}
             <div
-              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap max-w-[calc(100vw-24px)] overflow-x-auto`}
             >
+              {selectedObjectLocked ? (
+                <button
+                  type="button"
+                  onClick={() => handleToggleLockObject(selectedObject)}
+                  className={`h-8 px-2.5 rounded-xl hover:bg-amber-50 text-amber-600 text-[11px] font-bold flex items-center gap-1.5 ${BTN_PRESS}`}
+                  title={t('Unlock', 'فتح القفل', 'Déverrouiller')}
+                  aria-label={t('Unlock', 'فتح القفل', 'Déverrouiller')}
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>{t('Unlock', 'فتح القفل', 'Déverrouiller')}</span>
+                </button>
+              ) : (
+                <>
               {(selectedObject.kind === 'text' || selectedObject.kind === 'sticky') && (
                 <button
                   type="button"
@@ -2934,6 +3874,24 @@ export default function ZoomViewerWidget({
               </button>
               <button
                 type="button"
+                onClick={handleDuplicateSelection}
+                className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Duplicate (Ctrl+D)', 'نسخ (Ctrl+D)', 'Dupliquer (Ctrl+D)')}
+                aria-label={t('Duplicate', 'نسخ', 'Dupliquer')}
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleLockObject(selectedObject)}
+                className={`w-8 h-8 rounded-xl hover:bg-amber-50 text-amber-600 flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Lock', 'قفل', 'Verrouiller')}
+                aria-label={t('Lock', 'قفل', 'Verrouiller')}
+              >
+                <Lock className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDeleteObject(selectedObject.id)}
                 className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
                 title={t('Delete', 'حذف', 'Supprimer')}
@@ -2941,19 +3899,23 @@ export default function ZoomViewerWidget({
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
+                </>
+              )}
             </div>
 
             {/* Bottom-Right Resize Handle */}
-            <div
-              onPointerDown={(e) => startObjectHandleDrag(e, selectedObject, 'resize-obj')}
-              className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
-              title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
-              aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
-            />
+            {!selectedObjectLocked && (
+              <div
+                onPointerDown={(e) => startObjectHandleDrag(e, selectedObject, 'resize-obj')}
+                className="pointer-events-auto absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#2563EB] border-2 border-white shadow-md cursor-nwse-resize"
+                title={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
+                aria-label={t('Drag to resize', 'اسحب لتغيير الحجم', 'Redimensionner')}
+              />
+            )}
           </div>
         )}
 
-        {/* Selected Stroke / Shape Interactive Selection Box (Move, Resize, Delete) */}
+        {/* Selected Stroke / Shape Interactive Selection Box (Move, Resize, Lock, Delete) */}
         {canDraw && selectedStroke && selectedStrokeBounds && (
           <div
             style={{
@@ -2963,65 +3925,156 @@ export default function ZoomViewerWidget({
               width: `${selectedStrokeBounds.width * camera.zoom}px`,
               height: `${selectedStrokeBounds.height * camera.zoom}px`
             }}
-            className="pointer-events-none border-2 border-dashed border-[#2563EB] rounded-xl z-20"
+            className={`pointer-events-none border-2 border-dashed rounded-xl z-20 ${
+              selectedStrokeLocked ? 'border-amber-500' : 'border-[#2563EB]'
+            }`}
           >
-            {/* Stroke / Shape Floating Mini Action Pill (Layer Up/Down + Delete) */}
+            {/* Stroke / Shape Floating Mini Action Pill */}
             <div
               className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 whitespace-nowrap`}
             >
+              {selectedStrokeLocked ? (
+                <button
+                  type="button"
+                  onClick={() => handleToggleLockStroke(selectedStroke)}
+                  className={`h-8 px-2.5 rounded-xl hover:bg-amber-50 text-amber-600 text-[11px] font-bold flex items-center gap-1.5 ${BTN_PRESS}`}
+                  title={t('Unlock', 'فتح القفل', 'Déverrouiller')}
+                  aria-label={t('Unlock', 'فتح القفل', 'Déverrouiller')}
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>{t('Unlock', 'فتح القفل', 'Déverrouiller')}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => adjustStrokeLayer(selectedStroke, 1)}
+                    className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Bring Forward', 'للأمام', 'Avancer')}
+                    aria-label={t('Bring Forward', 'للأمام', 'Avancer')}
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustStrokeLayer(selectedStroke, -1)}
+                    className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Send Backward', 'للخلف', 'Reculer')}
+                    aria-label={t('Send Backward', 'للخلف', 'Reculer')}
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="w-px h-4 bg-slate-200 mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={handleDuplicateSelection}
+                    className={`w-8 h-8 rounded-xl hover:bg-blue-50 text-[#2563EB] flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Duplicate (Ctrl+D)', 'نسخ (Ctrl+D)', 'Dupliquer (Ctrl+D)')}
+                    aria-label={t('Duplicate', 'نسخ', 'Dupliquer')}
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleLockStroke(selectedStroke)}
+                    className={`w-8 h-8 rounded-xl hover:bg-amber-50 text-amber-600 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Lock', 'قفل', 'Verrouiller')}
+                    aria-label={t('Lock', 'قفل', 'Verrouiller')}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteStroke(selectedStroke.id)}
+                    className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
+                    title={t('Delete', 'حذف', 'Supprimer')}
+                    aria-label={t('Delete', 'حذف', 'Supprimer')}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* 8 Free Resize Handles (4 corners + 4 edges for independent width & height) */}
+            {!selectedStrokeLocked &&
+              (
+                [
+                  { id: 'nw', cls: '-top-2 -left-2 w-4 h-4 rounded-full cursor-nwse-resize' },
+                  { id: 'ne', cls: '-top-2 -right-2 w-4 h-4 rounded-full cursor-nesw-resize' },
+                  { id: 'sw', cls: '-bottom-2 -left-2 w-4 h-4 rounded-full cursor-nesw-resize' },
+                  { id: 'se', cls: '-bottom-2.5 -right-2.5 w-5 h-5 rounded-full cursor-nwse-resize' },
+                  { id: 'n', cls: '-top-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
+                  { id: 's', cls: '-bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
+                  { id: 'w', cls: 'top-1/2 -left-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' },
+                  { id: 'e', cls: 'top-1/2 -right-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' }
+                ] as const
+              ).map((h) => (
+                <div
+                  key={h.id}
+                  onPointerDown={(e) =>
+                    startStrokeResizeDrag(e, selectedStroke, selectedStrokeBounds, h.id)
+                  }
+                  className={`pointer-events-auto absolute ${h.cls} bg-[#2563EB] border-2 border-white shadow-md`}
+                  title={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
+                  aria-label={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
+                />
+              ))}
+          </div>
+        )}
+
+        {/* Marquee Box Selection Overlay */}
+        {canDraw && marqueeRect && (marqueeRect.width > 2 || marqueeRect.height > 2) && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${marqueeRect.x * camera.zoom + camera.x}px`,
+              top: `${marqueeRect.y * camera.zoom + camera.y}px`,
+              width: `${marqueeRect.width * camera.zoom}px`,
+              height: `${marqueeRect.height * camera.zoom}px`
+            }}
+            className="pointer-events-none border-2 border-[#2563EB] bg-[#2563EB]/10 rounded-lg z-20"
+          />
+        )}
+
+        {/* Multi-Selection Group Box (Move, Duplicate, Delete) */}
+        {canDraw && multiSelectionBounds && (
+          <div
+            style={{
+              position: 'absolute',
+              left: `${multiSelectionBounds.x * camera.zoom + camera.x}px`,
+              top: `${multiSelectionBounds.y * camera.zoom + camera.y}px`,
+              width: `${multiSelectionBounds.width * camera.zoom}px`,
+              height: `${multiSelectionBounds.height * camera.zoom}px`
+            }}
+            className="pointer-events-none border-2 border-dashed border-[#2563EB] bg-[#2563EB]/[0.03] rounded-xl z-20"
+          >
+            <div
+              className={`pointer-events-auto absolute -top-12 left-1/2 -translate-x-1/2 ${PILL_CHROME} px-2 py-1 flex items-center gap-1 whitespace-nowrap`}
+            >
+              <span className="text-[11px] font-bold text-[#2563EB] px-1.5 tabular-nums">
+                {multiSelection.objectIds.length + multiSelection.strokeIds.length}
+              </span>
+              <div className="w-px h-4 bg-slate-200" />
               <button
                 type="button"
-                onClick={() => adjustStrokeLayer(selectedStroke, 1)}
-                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
-                title={t('Bring Forward', 'للأمام', 'Avancer')}
-                aria-label={t('Bring Forward', 'للأمام', 'Avancer')}
+                onClick={handleDuplicateSelection}
+                className={`h-8 px-2.5 rounded-xl hover:bg-blue-50 text-[#2563EB] text-[11px] font-bold flex items-center gap-1 ${BTN_PRESS}`}
+                title={t('Duplicate selection (Ctrl+D)', 'نسخ المحدد (Ctrl+D)', 'Dupliquer la sélection')}
               >
-                <ArrowUp className="w-3.5 h-3.5" />
+                <Copy className="w-3.5 h-3.5" />
+                <span>{t('Copy', 'نسخ', 'Copier')}</span>
               </button>
               <button
                 type="button"
-                onClick={() => adjustStrokeLayer(selectedStroke, -1)}
-                className={`w-8 h-8 rounded-xl hover:bg-slate-100 text-slate-700 flex items-center justify-center ${BTN_PRESS}`}
-                title={t('Send Backward', 'للخلف', 'Reculer')}
-                aria-label={t('Send Backward', 'للخلف', 'Reculer')}
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <div className="w-px h-4 bg-slate-200 mx-0.5" />
-              <button
-                type="button"
-                onClick={() => handleDeleteStroke(selectedStroke.id)}
+                onClick={handleDeleteMultiSelection}
                 className={`w-8 h-8 rounded-xl hover:bg-rose-50 text-rose-600 flex items-center justify-center ${BTN_PRESS}`}
-                title={t('Delete', 'حذف', 'Supprimer')}
-                aria-label={t('Delete', 'حذف', 'Supprimer')}
+                title={t('Delete selection', 'حذف المحدد', 'Supprimer la sélection')}
+                aria-label={t('Delete selection', 'حذف المحدد', 'Supprimer la sélection')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            {/* 8 Free Resize Handles (4 corners + 4 edges for independent width & height) */}
-            {(
-              [
-                { id: 'nw', cls: '-top-2 -left-2 w-4 h-4 rounded-full cursor-nwse-resize' },
-                { id: 'ne', cls: '-top-2 -right-2 w-4 h-4 rounded-full cursor-nesw-resize' },
-                { id: 'sw', cls: '-bottom-2 -left-2 w-4 h-4 rounded-full cursor-nesw-resize' },
-                { id: 'se', cls: '-bottom-2.5 -right-2.5 w-5 h-5 rounded-full cursor-nwse-resize' },
-                { id: 'n', cls: '-top-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
-                { id: 's', cls: '-bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-3 rounded-full cursor-ns-resize' },
-                { id: 'w', cls: 'top-1/2 -left-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' },
-                { id: 'e', cls: 'top-1/2 -right-1.5 -translate-y-1/2 w-3 h-6 rounded-full cursor-ew-resize' }
-              ] as const
-            ).map((h) => (
-              <div
-                key={h.id}
-                onPointerDown={(e) =>
-                  startStrokeResizeDrag(e, selectedStroke, selectedStrokeBounds, h.id)
-                }
-                className={`pointer-events-auto absolute ${h.cls} bg-[#2563EB] border-2 border-white shadow-md`}
-                title={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
-                aria-label={t('Drag to resize', 'اسحب لتغيير الطول أو العرض', 'Redimensionner')}
-              />
-            ))}
           </div>
         )}
 
@@ -3339,20 +4392,42 @@ export default function ZoomViewerWidget({
         )}
 
         {/* Top-Left Compact Status Pill + Student "Follow Teacher" Pill */}
-        <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[calc(50%-12px)] pointer-events-none">
+        <div
+          className={`absolute left-2.5 z-20 flex flex-wrap items-center gap-1.5 max-w-[44%] md:max-w-[200px] pointer-events-none ${
+            isEmbedded ? 'top-2.5' : 'top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
+        >
           {canDraw ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-emerald-700 border border-emerald-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="hidden sm:inline">
+            <span
+              role="status"
+              title={
+                isTutor
+                  ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
+                  : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')
+              }
+              aria-label={
+                isTutor
+                  ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
+                  : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')
+              }
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-semibold text-emerald-700 ${PILL_CHROME}`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="hidden @[1040px]:inline whitespace-nowrap">
                 {isTutor
                   ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
                   : t('Drawing Enabled', 'الرسم مفعّل', 'Dessin autorisé')}
               </span>
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white/95 backdrop-blur-xl text-slate-600 border border-slate-200/90 px-2.5 py-1.5 rounded-full shadow-[0_6px_20px_rgba(9,23,71,0.06)]">
-              <Eye className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">
+            <span
+              role="status"
+              title={t('View only', 'للعرض فقط', 'Lecture seule')}
+              aria-label={t('View only', 'للعرض فقط', 'Lecture seule')}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-semibold text-slate-600 ${PILL_CHROME}`}
+            >
+              <Eye className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="hidden @[1040px]:inline whitespace-nowrap">
                 {t('View only', 'للعرض فقط', 'Lecture seule')}
               </span>
             </span>
@@ -3362,49 +4437,44 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={handleSnapFollowTeacher}
-              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-3 py-1.5 min-h-[36px] rounded-full shadow-[0_8px_22px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-2.5 h-9 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
               title={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
               aria-label={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
             >
-              <Navigation className="w-3.5 h-3.5" />
-              <span>{t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}</span>
+              <Navigation className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">
+                {t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
+              </span>
             </button>
           )}
 
           {uploadingImage && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 py-1.5 rounded-full shadow-sm">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 h-8 rounded-xl shadow-sm">
               <Loader2 className="w-3 h-3 animate-spin" />
               {t('Uploading...', 'جاري الرفع...', 'Envoi...')}
             </span>
           )}
+
+          {importingPdfProgress && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] text-white px-2.5 h-8 rounded-xl shadow-sm tabular-nums">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              {t(`PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`, `PDF ${importingPdfProgress}`)}
+            </span>
+          )}
         </div>
 
-        {/* Brief Miro Sync Confirmation Pill */}
-        {viewportSyncNotice && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none">
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{viewportSyncNotice}</span>
-          </div>
-        )}
-        {exportNotice && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-emerald-600 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-lg flex items-center gap-1.5 pointer-events-none whitespace-nowrap">
-            <Check className="w-3.5 h-3.5" />
-            <span>{exportNotice}</span>
-          </div>
-        )}
-
-        {/* Top-Right Floating Pill: Study Paper, Bring Everyone, Export, Zoom, Fit, Broadcast, Fullscreen */}
+        {/* Top-Right Compact Excalidraw Action Island (Paper, Bring Everyone, Export, Broadcast, Fullscreen, Close) */}
         <div
-          className={`absolute top-2.5 right-2.5 z-20 flex items-center gap-0.5 p-1 max-w-[calc(100%-72px)] overflow-x-auto ${PILL_CHROME}`}
+          className={`absolute right-2.5 z-20 flex items-center gap-0.5 p-1 max-w-[52%] md:max-w-[230px] overflow-x-auto ${PILL_CHROME} ${
+            isEmbedded ? 'top-2.5' : 'top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
         >
           {/* Study Paper Grid Switcher */}
           <button
             type="button"
             onClick={() => setOpenPopover((p) => (p === 'bg' ? 'none' : 'bg'))}
-            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-              openPopover === 'bg'
-                ? 'bg-[#2563EB] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'bg' ? TOOL_ACTIVE : TOOL_IDLE
             }`}
             title={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
             aria-label={t('Study Paper Grid', 'خلفية الورقة', 'Fond de page')}
@@ -3412,16 +4482,16 @@ export default function ZoomViewerWidget({
             <Grid3x3 className="w-4 h-4" />
           </button>
 
-          {/* Miro "Bring Everyone to Me" (Tutor only) */}
+          {/* Bring Everyone to Me (Tutor only) */}
           {isTutor && (
             <button
               type="button"
               onClick={handleBringEveryoneToMe}
-              className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
-              title={t('Bring everyone to me', 'جذب الجميع لعرضي', 'Amener tout le monde ici')}
+              className={`w-8 h-8 min-w-[32px] rounded-lg text-[#2563EB] hover:bg-[#EFF6FF] flex items-center justify-center ${BTN_PRESS}`}
+              title={t('Bring everyone to me', 'مزامنة عرض الجميع معي', 'Amener tout le monde ici')}
               aria-label={t(
                 'Bring everyone to me',
-                'جذب الجميع لعرضي',
+                'مزامنة عرض الجميع معي',
                 'Amener tout le monde ici'
               )}
             >
@@ -3433,10 +4503,8 @@ export default function ZoomViewerWidget({
           <button
             type="button"
             onClick={() => setOpenPopover((p) => (p === 'export' ? 'none' : 'export'))}
-            className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-              openPopover === 'export'
-                ? 'bg-[#2563EB] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+              openPopover === 'export' ? TOOL_ACTIVE : TOOL_IDLE
             }`}
             title={t('Export Board (PNG / PDF)', 'تصدير السبورة (PNG / PDF)', 'Exporter (PNG / PDF)')}
             aria-label={t(
@@ -3448,60 +4516,14 @@ export default function ZoomViewerWidget({
             <Download className="w-4 h-4" />
           </button>
 
-          <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
-
-          <button
-            type="button"
-            onClick={() => {
-              const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(
-                cameraRef.current.zoom * 0.8,
-                r ? r.left + r.width / 2 : 200,
-                r ? r.top + r.height / 2 : 200
-              );
-            }}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Zoom Out', 'تصغير', 'Dézoomer')}
-            aria-label={t('Zoom Out', 'تصغير', 'Dézoomer')}
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="hidden sm:inline text-[11px] font-bold font-mono text-slate-700 px-1 min-w-[38px] text-center">
-            {Math.round(camera.zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              const r = stageRef.current?.getBoundingClientRect();
-              zoomAtPoint(
-                cameraRef.current.zoom * 1.25,
-                r ? r.left + r.width / 2 : 200,
-                r ? r.top + r.height / 2 : 200
-              );
-            }}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Zoom In', 'تكبير', 'Zoomer')}
-            aria-label={t('Zoom In', 'تكبير', 'Zoomer')}
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleFitToContent}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-[#2563EB] hover:bg-blue-50 flex items-center justify-center ${BTN_PRESS}`}
-            title={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
-            aria-label={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
-          >
-            <Scan className="w-4 h-4" />
-          </button>
           {isTutor && onToggleStreamCanvas && (
             <button
               type="button"
               onClick={onToggleStreamCanvas}
-              className={`w-9 h-9 min-w-[36px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
+              className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
                 isStreamingCanvas
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  : TOOL_IDLE
               }`}
               title={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
               aria-label={t('Broadcast Board', 'بث السبورة', 'Diffuser le tableau')}
@@ -3509,20 +4531,24 @@ export default function ZoomViewerWidget({
               <Radio className="w-4 h-4" />
             </button>
           )}
+
+          <div className="w-px h-4 bg-slate-200/90 mx-0.5 flex-shrink-0" />
+
           <button
             type="button"
             onClick={toggleFullscreen}
-            className={`w-9 h-9 min-w-[36px] rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center ${BTN_PRESS}`}
+            className={`w-8 h-8 min-w-[32px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
             title={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
             aria-label={t('Fullscreen', 'ملء الشاشة', 'Plein écran')}
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+
           {onClose && !isEmbedded && (
             <button
               type="button"
               onClick={onClose}
-              className={`w-9 h-9 min-w-[36px] rounded-xl bg-slate-900 text-white flex items-center justify-center ml-0.5 ${BTN_PRESS}`}
+              className={`w-8 h-8 min-w-[32px] rounded-lg bg-slate-900 text-white flex items-center justify-center ms-0.5 ${BTN_PRESS}`}
               title={t('Close', 'إغلاق', 'Fermer')}
               aria-label={t('Close', 'إغلاق', 'Fermer')}
             >
@@ -3534,7 +4560,9 @@ export default function ZoomViewerWidget({
         {/* Top-Right Popover: Study Paper Grid */}
         {openPopover === 'bg' && (
           <div
-            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+            className={`absolute right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1 ${
+              isEmbedded ? 'top-[52px]' : 'top-[calc(3.25rem+env(safe-area-inset-top))]'
+            }`}
           >
             <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
               {t('Study Paper', 'خلفية الورقة', 'Fond de page')}
@@ -3546,10 +4574,8 @@ export default function ZoomViewerWidget({
                   key={opt.id}
                   type="button"
                   onClick={() => handleChangeBackground(opt.id)}
-                  className={`w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between ${BTN_PRESS} ${
-                    active
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-700 hover:bg-slate-100'
+                  className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between ${BTN_PRESS} ${
+                    active ? TOOL_ACTIVE : 'text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   <span>{opt.label}</span>
@@ -3563,7 +4589,9 @@ export default function ZoomViewerWidget({
         {/* Top-Right Popover: Export PNG / PDF */}
         {openPopover === 'export' && (
           <div
-            className={`absolute top-14 right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1`}
+            className={`absolute right-2.5 z-30 ${PILL_CHROME} p-2 w-48 max-w-[calc(100%-20px)] flex flex-col gap-1 ${
+              isEmbedded ? 'top-[52px]' : 'top-[calc(3.25rem+env(safe-area-inset-top))]'
+            }`}
           >
             <span className="text-[11px] font-semibold text-slate-500 px-2 pt-0.5">
               {t('Export Notes', 'تصدير الملاحظات', 'Exporter')}
@@ -3571,7 +4599,7 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={() => handleExportBoard('png')}
-              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+              className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
             >
               <FileImage className="w-4 h-4 text-[#2563EB]" />
               <span>{t('Download PNG', 'تنزيل صورة PNG', 'Télécharger PNG')}</span>
@@ -3579,304 +4607,76 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={() => handleExportBoard('pdf')}
-              className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
+              className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 ${BTN_PRESS}`}
             >
               <Printer className="w-4 h-4 text-[#2563EB]" />
-              <span>{t('Save / Print PDF', 'حفظ / طباعة PDF', 'Enregistrer PDF')}</span>
+              <span>
+                {totalPages > 1
+                  ? t(
+                      `Save PDF (${totalPages} pages)`,
+                      `حفظ PDF (${totalPages} صفحات)`,
+                      `Enregistrer PDF (${totalPages} pages)`
+                    )
+                  : t('Save / Print PDF', 'حفظ / طباعة PDF', 'Enregistrer PDF')}
+              </span>
             </button>
           </div>
         )}
 
-        {/* Upload Error Notice */}
-        {uploadError && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2 max-w-[calc(100%-24px)]">
-            <span>{uploadError}</span>
-            <button
-              type="button"
-              onClick={() => setUploadError(null)}
-              aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Bottom Center Knowunity + Miro Floating Pill Toolbar */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] flex flex-col items-center gap-2">
-          {/* Collapsible Shapes Popover */}
-          {canDraw && openPopover === 'shape' && (
-            <div
-              className={`${PILL_CHROME} p-1.5 flex items-center gap-1 flex-wrap justify-center max-w-[calc(100vw-24px)]`}
-            >
-              {shapeOptions.map((opt) => {
-                const active = shapeKind === opt.kind;
-                return (
-                  <button
-                    key={opt.kind}
-                    type="button"
-                    onClick={() => {
-                      setShapeKind(opt.kind);
-                      setTool('shape');
-                      setOpenPopover('none');
-                    }}
-                    className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                      active
-                        ? 'bg-[#2563EB] text-white shadow-sm'
-                        : 'text-slate-700 hover:bg-slate-100'
-                    }`}
-                    title={opt.label}
-                    aria-label={opt.label}
-                  >
-                    {opt.icon}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Collapsible Context-Aware Color Popover (Pen / Highlighter / Sticky) */}
-          {canDraw && openPopover === 'color' && (
-            <div
-              className={`${PILL_CHROME} p-2.5 flex items-center gap-2 flex-wrap justify-center max-w-[min(320px,calc(100vw-24px))]`}
-            >
-              {tool === 'highlight' ? (
-                HIGHLIGHTER_SWATCHES.map((swatch) => {
-                  const isSelected = highlighterColor === swatch.color;
-                  return (
-                    <button
-                      key={swatch.color}
-                      type="button"
-                      onClick={() => {
-                        setHighlighterColor(swatch.color);
-                        setOpenPopover('none');
-                      }}
-                      aria-label={swatch.label}
-                      title={swatch.label}
-                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
-                        isSelected
-                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                          : 'border border-slate-300/80'
-                      }`}
-                      style={{ backgroundColor: swatch.preview }}
-                    />
-                  );
-                })
-              ) : tool === 'sticky' ? (
-                STICKY_COLORS.map((hex) => {
-                  const isSelected = stickyColor.toUpperCase() === hex.toUpperCase();
-                  return (
-                    <button
-                      key={hex}
-                      type="button"
-                      onClick={() => {
-                        setStickyColor(hex);
-                        setOpenPopover('none');
-                      }}
-                      aria-label={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
-                      title={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
-                      className={`w-9 h-9 rounded-full ${BTN_PRESS} ${
-                        isSelected
-                          ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                          : 'border border-slate-300/90'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  );
-                })
-              ) : (
-                <>
-                  {PRESET_COLORS.map((c) => {
-                    const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
-                    return (
-                      <button
-                        key={c.hex}
-                        type="button"
-                        onClick={() => {
-                          setPenColor(c.hex);
-                          setOpenPopover('none');
-                        }}
-                        aria-label={c.label}
-                        title={c.label}
-                        className={`w-8 h-8 rounded-full ${BTN_PRESS} ${
-                          isSelected
-                            ? 'ring-2 ring-[#2563EB] ring-offset-2 scale-105'
-                            : 'border border-slate-300'
-                        }`}
-                        style={{ backgroundColor: c.hex }}
-                      />
-                    );
-                  })}
-                  <input
-                    ref={customColorInputRef}
-                    type="color"
-                    value={penColor}
-                    onChange={(e) => setPenColor(e.target.value)}
-                    className="sr-only"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => customColorInputRef.current?.click()}
-                    className={`h-8 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 ${BTN_PRESS}`}
-                    aria-label={t('Custom color', 'لون مخصص', 'Couleur personnalisée')}
-                  >
-                    <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
-                    <span>{t('Custom', 'مخصص', 'Perso')}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Collapsible Size & Pen Style Popover (Pen / Highlighter / Eraser) */}
-          {canDraw && openPopover === 'size' && (
-            <div
-              className={`${PILL_CHROME} px-3 py-2.5 flex flex-col items-center gap-2.5 max-w-[min(356px,calc(100vw-24px))]`}
-            >
-              {tool !== 'erase' && tool !== 'highlight' && (
-                <div className="w-full flex flex-col items-center gap-2 pb-2 border-b border-slate-200/80">
-                  <div className="w-full flex items-center gap-1 justify-center flex-wrap">
-                    {penStyleOptions.map((opt) => {
-                      const active = penStyle === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setPenStyle(opt.id);
-                            setTool('draw');
-                          }}
-                          className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
-                            active
-                              ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                          title={opt.label}
-                          aria-label={opt.label}
-                        >
-                          <span
-                            className="inline-block w-4 h-0.5 rounded-full"
-                            style={{
-                              borderTop:
-                                opt.id === 'dashed'
-                                  ? `2px dashed ${active ? '#FFFFFF' : penColor}`
-                                  : opt.id === 'calligraphy'
-                                  ? `3px solid ${active ? '#FFFFFF' : penColor}`
-                                  : `2px solid ${active ? '#FFFFFF' : penColor}`,
-                              opacity: opt.id === 'pencil' ? 0.65 : 1
-                            }}
-                          />
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSmartDraw((prev) => !prev)}
-                    aria-pressed={smartDraw}
-                    className={`w-full h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 border ${BTN_PRESS} ${
-                      smartDraw
-                        ? 'bg-[#2563EB]/10 text-[#2563EB] border-[#2563EB]/30'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('Smart Draw', 'تحسين تلقائي للخط', 'Dessin intelligent')}</span>
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide ${
-                        smartDraw
-                          ? 'bg-[#2563EB] text-white'
-                          : 'bg-slate-200 text-slate-500'
-                      }`}
-                    >
-                      {smartDraw ? t('ON', 'مفعّل', 'ON') : t('OFF', 'متوقف', 'OFF')}
-                    </span>
-                  </button>
-                </div>
-              )}
-              <div className="flex items-center gap-2.5 flex-wrap justify-center">
-                <div className="flex items-center gap-1.5">
-                  {(tool === 'erase'
-                    ? ERASER_SIZE_PRESETS
-                    : tool === 'highlight'
-                    ? HIGHLIGHTER_SIZE_PRESETS
-                    : PEN_SIZE_PRESETS
-                  ).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        if (tool === 'erase') setEraserWidth(preset);
-                        else if (tool === 'highlight') setHighlighterWidth(preset);
-                        else setPenWidth(preset);
-                      }}
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
-                        activeSize === preset
-                          ? 'bg-blue-50 border-[#2563EB]'
-                          : 'bg-white border-slate-200'
-                      }`}
-                      aria-label={`${preset}px`}
-                      title={`${preset}px`}
-                    >
-                      <span
-                        className="rounded-full"
-                        style={{
-                          width: `${Math.min(
-                            20,
-                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                          )}px`,
-                          height: `${Math.min(
-                            20,
-                            Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.2 : preset)
-                          )}px`,
-                          backgroundColor:
-                            tool === 'erase'
-                              ? '#94A3B8'
-                              : tool === 'highlight'
-                              ? activeSwatchColor
-                              : penColor
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="range"
-                  min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
-                  max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
-                  value={activeSize}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (tool === 'erase') setEraserWidth(val);
-                    else if (tool === 'highlight') setHighlighterWidth(val);
-                    else setPenWidth(val);
-                  }}
-                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
-                  className="w-24 accent-[#2563EB]"
-                />
-                <span className="text-xs font-mono font-bold text-slate-700 min-w-[34px]">
-                  {activeSize}px
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Main Compact Floating Pill Bar */}
+        {/* Non-Overlapping Stacked Toast Notices */}
+        {(viewportSyncNotice || exportNotice || uploadError) && (
           <div
-            className={`${PILL_CHROME} px-1.5 py-1.5 flex items-center gap-1 overflow-x-auto max-w-full`}
+            className={`absolute left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 max-w-[calc(100%-24px)] pointer-events-none ${
+              isEmbedded
+                ? 'top-[104px] @[860px]:top-[60px]'
+                : 'top-[calc(6.5rem+env(safe-area-inset-top))] @[860px]:top-[calc(3.75rem+env(safe-area-inset-top))]'
+            }`}
           >
+            {viewportSyncNotice && (
+              <div className="bg-[#091747]/95 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl shadow-md flex items-center gap-1.5">
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{viewportSyncNotice}</span>
+              </div>
+            )}
+            {exportNotice && (
+              <div className="bg-emerald-600 text-white text-xs font-semibold px-3.5 py-1.5 rounded-xl shadow-md flex items-center gap-1.5 whitespace-nowrap">
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>{exportNotice}</span>
+              </div>
+            )}
+            {uploadError && (
+              <div className="pointer-events-auto bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2 rounded-xl shadow-md flex items-center gap-2">
+                <span>{uploadError}</span>
+                <button
+                  type="button"
+                  onClick={() => setUploadError(null)}
+                  aria-label={t('Dismiss error', 'إغلاق الخطأ', "Fermer l'erreur")}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Top-Center Excalidraw Floating Tool Island (Container-aware: single row >=860px, row 2 <860px) */}
+        <div
+          className={`absolute left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] @[860px]:max-w-[calc(100%-460px)] flex flex-col items-center gap-2 ${
+            isEmbedded
+              ? 'top-[52px] @[860px]:top-2.5'
+              : 'top-[calc(3.25rem+env(safe-area-inset-top))] @[860px]:top-[max(0.625rem,env(safe-area-inset-top))]'
+          }`}
+        >
+          {/* Main Excalidraw Floating Tool Bar */}
+          <div className={`${PILL_CHROME} px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto max-w-full`}>
             <button
               type="button"
               onClick={() => {
                 setOpenPopover('none');
                 setTool('hand');
               }}
-              className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                tool === 'hand'
-                  ? 'bg-[#2563EB] text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100'
+              className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                tool === 'hand' ? TOOL_ACTIVE : TOOL_IDLE
               }`}
               title={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
               aria-label={t('Hand / Pan (H)', 'أداة التحريك (H)', 'Main / Déplacer (H)')}
@@ -3892,16 +4692,16 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('select');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'select'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'select' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
                   aria-label={t('Select & Move (V)', 'تحديد وتحريك (V)', 'Sélectionner (V)')}
                 >
                   <MousePointer2 className="w-4 h-4" />
                 </button>
+
+                <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
 
                 <button
                   type="button"
@@ -3913,10 +4713,8 @@ export default function ZoomViewerWidget({
                       setTool('draw');
                     }
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'draw'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'draw' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
                   aria-label={t('Pen (P)', 'قلم (P)', 'Stylo (P)')}
@@ -3930,10 +4728,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('highlight');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'highlight'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'highlight' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
                   aria-label={t('Highlighter (M)', 'قلم التمييز (M)', 'Surligneur (M)')}
@@ -3951,10 +4747,8 @@ export default function ZoomViewerWidget({
                       setOpenPopover('shape');
                     }
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'shape'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'shape' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
                   aria-label={t('Shapes (S)', 'أشكال هندسية (S)', 'Formes (S)')}
@@ -3968,10 +4762,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('sticky');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'sticky'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'sticky' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
                   aria-label={t('Sticky Note (N)', 'ملاحظة لاصقة (N)', 'Post-it (N)')}
@@ -3985,10 +4777,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('text');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'text'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'text' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Text (T)', 'نص (T)', 'Texte (T)')}
                   aria-label={t('Text (T)', 'نص (T)', 'Texte (T)')}
@@ -3998,14 +4788,38 @@ export default function ZoomViewerWidget({
 
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingImage || Boolean(importingPdfProgress)}
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center disabled:opacity-40 ${BTN_PRESS} ${TOOL_IDLE}`}
+                  title={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
+                  aria-label={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
+                >
+                  <ImagePlus className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => pdfInputRef.current?.click()}
+                  disabled={Boolean(importingPdfProgress) || uploadingImage}
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center disabled:opacity-40 ${BTN_PRESS} ${TOOL_IDLE}`}
+                  title={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
+                  aria-label={t('Import PDF', 'استيراد PDF', 'Importer PDF')}
+                >
+                  {importingPdfProgress ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
+                  ) : (
+                    <FileText className="w-4 h-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setOpenPopover('none');
                     setTool('erase');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'erase'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'erase' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
                   aria-label={t('Eraser (E)', 'ممحاة (E)', 'Gomme (E)')}
@@ -4019,10 +4833,8 @@ export default function ZoomViewerWidget({
                     setOpenPopover('none');
                     setTool('laser');
                   }}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    tool === 'laser'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    tool === 'laser' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
                   aria-label={t('Laser Pointer (L)', 'مؤشر الليزر (L)', 'Pointeur laser (L)')}
@@ -4030,89 +4842,471 @@ export default function ZoomViewerWidget({
                   <Crosshair className="w-4 h-4" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingImage}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-40 ${BTN_PRESS}`}
-                  title={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
-                  aria-label={t('Insert Image', 'إدراج صورة', 'Insérer une image')}
-                >
-                  <ImagePlus className="w-4 h-4" />
-                </button>
+                <div className="w-px h-5 bg-slate-200/90 mx-0.5 flex-shrink-0" />
 
-                <div className="w-px h-6 bg-slate-200 mx-0.5 flex-shrink-0" />
-
-                {/* Collapsible Color Trigger */}
+                {/* Color Swatch Inspector Trigger */}
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center border ${BTN_PRESS} ${
-                    openPopover === 'color'
-                      ? 'border-[#2563EB] bg-blue-50'
-                      : 'border-transparent hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    openPopover === 'color' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
                   title={t('Color', 'اللون', 'Couleur')}
                   aria-label={t('Color', 'اللون', 'Couleur')}
                 >
                   <span
-                    className="w-5 h-5 rounded-full border-2 border-white shadow ring-1 ring-slate-300"
+                    className="w-4 h-4 rounded-md border border-slate-300/90 shadow-xs"
                     style={{ backgroundColor: activeSwatchColor }}
                   />
                 </button>
 
-                {/* Collapsible Size Trigger */}
+                {/* Stroke & Style Inspector Trigger */}
                 <button
                   type="button"
                   onClick={() => setOpenPopover((p) => (p === 'size' ? 'none' : 'size'))}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center ${BTN_PRESS} ${
-                    openPopover === 'size'
-                      ? 'bg-blue-50 text-[#2563EB]'
-                      : 'text-slate-600 hover:bg-slate-100'
+                  className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                    openPopover === 'size' ? TOOL_ACTIVE : TOOL_IDLE
                   }`}
-                  title={t('Stroke Size', 'السماكة', 'Épaisseur')}
-                  aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                  title={t('Stroke & Style', 'السماكة والنمط', 'Trait et style')}
+                  aria-label={t('Stroke & Style', 'السماكة والنمط', 'Trait et style')}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
-                </button>
-
-                <div className="w-px h-6 bg-slate-200 mx-0.5 flex-shrink-0" />
-
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={strokes.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
-                  aria-label={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
-                >
-                  <Undo2 className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={redoStack.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
-                  aria-label={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
-                >
-                  <Redo2 className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowClearConfirm(true)}
-                  disabled={strokes.length === 0 && objects.length === 0}
-                  className={`w-10 h-10 min-w-[40px] rounded-xl flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30 ${BTN_PRESS}`}
-                  title={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
-                  aria-label={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
-                >
-                  <Trash2 className="w-4 h-4" />
                 </button>
               </>
             )}
           </div>
+
+          {/* Quick-Tap Select All Pill (when Select tool active & nothing selected) */}
+          {canDraw &&
+            tool === 'select' &&
+            openPopover === 'none' &&
+            !selectedObjectId &&
+            !selectedStrokeId &&
+            multiSelection.objectIds.length === 0 &&
+            multiSelection.strokeIds.length === 0 &&
+            !editingText && (
+              <button
+                type="button"
+                onClick={handleSelectAll}
+                className={`${PILL_CHROME} h-8 px-3 text-[11px] font-bold text-[#2563EB] hover:bg-[#EFF6FF] flex items-center gap-1.5 ${BTN_PRESS}`}
+                title={t('Select All (Ctrl+A)', 'تحديد الكل (Ctrl+A)', 'Tout sélectionner (Ctrl+A)')}
+                aria-label={t('Select All', 'تحديد الكل', 'Tout sélectionner')}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>{t('Select All', 'تحديد الكل', 'Tout sélectionner')}</span>
+              </button>
+            )}
+
+          {/* Shapes Sub-Bar directly below Top-Center Island */}
+          {canDraw && openPopover === 'shape' && (
+            <div
+              className={`${PILL_CHROME} p-1 flex items-center gap-0.5 flex-wrap justify-center max-w-[calc(100vw-24px)]`}
+            >
+              {shapeOptions.map((opt) => {
+                const active = shapeKind === opt.kind;
+                return (
+                  <button
+                    key={opt.kind}
+                    type="button"
+                    onClick={() => {
+                      setShapeKind(opt.kind);
+                      setTool('shape');
+                      setOpenPopover('none');
+                    }}
+                    className={`w-9 h-9 min-w-[36px] rounded-lg flex items-center justify-center ${BTN_PRESS} ${
+                      active ? TOOL_ACTIVE : TOOL_IDLE
+                    }`}
+                    title={opt.label}
+                    aria-label={opt.label}
+                  >
+                    {opt.icon}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Left-Side Excalidraw Contextual Properties Inspector Card (Color + Stroke + Pen Style) */}
+        {canDraw && (openPopover === 'color' || openPopover === 'size') && (
+          <div
+            className={`absolute left-2.5 z-30 ${PILL_CHROME} p-3 w-[224px] max-w-[calc(100%-20px)] max-h-[calc(100%-156px)] overflow-y-auto flex flex-col gap-3 ${
+              isEmbedded
+                ? 'top-[104px] @[860px]:top-[58px]'
+                : 'top-[calc(6.5rem+env(safe-area-inset-top))] @[860px]:top-[calc(3.625rem+env(safe-area-inset-top))]'
+            }`}
+          >
+            {/* Color Section */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {tool === 'highlight'
+                    ? t('Highlighter', 'لون التمييز', 'Surligneur')
+                    : tool === 'sticky'
+                    ? t('Sticky Color', 'لون الملاحظة', 'Couleur')
+                    : t('Stroke Color', 'لون الخط', 'Couleur')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenPopover('none')}
+                  className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center"
+                  aria-label={t('Close', 'إغلاق', 'Fermer')}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {tool === 'highlight' ? (
+                  HIGHLIGHTER_SWATCHES.map((swatch) => {
+                    const isSelected = highlighterColor === swatch.color;
+                    return (
+                      <button
+                        key={swatch.color}
+                        type="button"
+                        onClick={() => setHighlighterColor(swatch.color)}
+                        aria-label={swatch.label}
+                        title={swatch.label}
+                        className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                          isSelected
+                            ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                            : 'border border-slate-300/80'
+                        }`}
+                        style={{ backgroundColor: swatch.preview }}
+                      />
+                    );
+                  })
+                ) : tool === 'sticky' ? (
+                  STICKY_COLORS.map((hex) => {
+                    const isSelected = stickyColor.toUpperCase() === hex.toUpperCase();
+                    return (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setStickyColor(hex)}
+                        aria-label={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                        title={t('Sticky color', 'لون الملاحظة', 'Couleur post-it')}
+                        className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                          isSelected
+                            ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                            : 'border border-slate-300/90'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    );
+                  })
+                ) : (
+                  <>
+                    {PRESET_COLORS.map((c) => {
+                      const isSelected = penColor.toLowerCase() === c.hex.toLowerCase();
+                      return (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => setPenColor(c.hex)}
+                          aria-label={c.label}
+                          title={c.label}
+                          className={`w-7 h-7 rounded-lg ${BTN_PRESS} ${
+                            isSelected
+                              ? 'ring-2 ring-[#2563EB] ring-offset-1'
+                              : 'border border-slate-300/90'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      );
+                    })}
+                    <input
+                      ref={customColorInputRef}
+                      type="color"
+                      value={penColor}
+                      onChange={(e) => setPenColor(e.target.value)}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => customColorInputRef.current?.click()}
+                      className={`h-7 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold flex items-center gap-1 ${BTN_PRESS}`}
+                      aria-label={t('Custom color', 'لون مخصص', 'Couleur personnalisée')}
+                    >
+                      <Palette className="w-3.5 h-3.5 text-[#2563EB]" />
+                      <span>{t('Custom', 'مخصص', 'Perso')}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Stroke Width Section */}
+            <div className="flex flex-col gap-2 pt-2.5 border-t border-slate-200/80">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {t('Stroke Width', 'سماكة الخط', 'Épaisseur')}
+                </span>
+                <span className="text-[11px] font-mono font-bold text-slate-700 tabular-nums">
+                  {activeSize}px
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(tool === 'erase'
+                  ? ERASER_SIZE_PRESETS
+                  : tool === 'highlight'
+                  ? HIGHLIGHTER_SIZE_PRESETS
+                  : PEN_SIZE_PRESETS
+                ).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      if (tool === 'erase') setEraserWidth(preset);
+                      else if (tool === 'highlight') setHighlighterWidth(preset);
+                      else setPenWidth(preset);
+                    }}
+                    className={`h-8 rounded-lg flex items-center justify-center border ${BTN_PRESS} ${
+                      activeSize === preset
+                        ? 'bg-[#EFF6FF] border-[#2563EB]/40'
+                        : 'bg-slate-50/80 border-slate-200/80 hover:bg-slate-100'
+                    }`}
+                    aria-label={`${preset}px`}
+                    title={`${preset}px`}
+                  >
+                    <span
+                      className="rounded-full"
+                      style={{
+                        width: `${Math.min(
+                          16,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.4 : preset)
+                        )}px`,
+                        height: `${Math.min(
+                          16,
+                          Math.max(4, tool === 'erase' || tool === 'highlight' ? preset / 2.4 : preset)
+                        )}px`,
+                        backgroundColor:
+                          tool === 'erase'
+                            ? '#94A3B8'
+                            : tool === 'highlight'
+                            ? activeSwatchColor
+                            : penColor
+                      }}
+                    />
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={tool === 'erase' ? 8 : tool === 'highlight' ? 12 : 1}
+                max={tool === 'erase' ? 48 : tool === 'highlight' ? 40 : 20}
+                value={activeSize}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (tool === 'erase') setEraserWidth(val);
+                  else if (tool === 'highlight') setHighlighterWidth(val);
+                  else setPenWidth(val);
+                }}
+                aria-label={t('Stroke Size', 'السماكة', 'Épaisseur')}
+                className="w-full accent-[#2563EB]"
+              />
+            </div>
+
+            {/* Pen Style & Smart Draw Section */}
+            {tool !== 'erase' && tool !== 'highlight' && (
+              <div className="flex flex-col gap-2 pt-2.5 border-t border-slate-200/80">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {t('Stroke Style', 'نمط الخط', 'Style de trait')}
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {penStyleOptions.map((opt) => {
+                    const active = penStyle === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPenStyle(opt.id);
+                          setTool('draw');
+                        }}
+                        className={`h-8 px-2 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${BTN_PRESS} ${
+                          active
+                            ? 'bg-[#EFF6FF] text-[#2563EB] border-[#2563EB]/35'
+                            : 'bg-slate-50/80 text-slate-700 border-slate-200/80 hover:bg-slate-100'
+                        }`}
+                        title={opt.label}
+                        aria-label={opt.label}
+                      >
+                        <span
+                          className="inline-block w-3.5 h-0.5 rounded-full shrink-0"
+                          style={{
+                            borderTop:
+                              opt.id === 'dashed'
+                                ? `2px dashed ${active ? '#2563EB' : penColor}`
+                                : opt.id === 'calligraphy'
+                                ? `3px solid ${active ? '#2563EB' : penColor}`
+                                : `2px solid ${active ? '#2563EB' : penColor}`,
+                            opacity: opt.id === 'pencil' ? 0.65 : 1
+                          }}
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSmartDraw((prev) => !prev)}
+                  aria-pressed={smartDraw}
+                  className={`w-full h-8 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 border ${BTN_PRESS} ${
+                    smartDraw
+                      ? 'bg-[#EFF6FF] text-[#2563EB] border-[#2563EB]/30'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('Smart Draw', 'تحسين تلقائي', 'Dessin intelligent')}</span>
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      smartDraw ? 'bg-[#2563EB] text-white' : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {smartDraw ? t('ON', 'مفعّل', 'ON') : t('OFF', 'متوقف', 'OFF')}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom-Left Excalidraw Utility Pills: Zoom (- 100% +) & History (Undo / Redo / Clear) */}
+        <div
+          className={`absolute left-2.5 z-20 flex items-center gap-1.5 ${
+            isEmbedded ? 'bottom-2.5' : 'bottom-[max(0.625rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
+          {/* Zoom Pill */}
+          <div className={`${PILL_CHROME} h-9 px-0.5 inline-flex items-center gap-0.5`}>
+            <button
+              type="button"
+              onClick={() => {
+                const r = stageRef.current?.getBoundingClientRect();
+                zoomAtPoint(
+                  cameraRef.current.zoom * 0.8,
+                  r ? r.left + r.width / 2 : 200,
+                  r ? r.top + r.height / 2 : 200
+                );
+              }}
+              className={`hidden @[440px]:flex w-8 h-8 rounded-lg items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
+              title={t('Zoom Out', 'تصغير', 'Dézoomer')}
+              aria-label={t('Zoom Out', 'تصغير', 'Dézoomer')}
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitToContent}
+              className={`h-8 px-1.5 rounded-lg text-[11px] font-bold font-mono tabular-nums text-slate-700 hover:bg-slate-100 hover:text-[#2563EB] min-w-[40px] flex items-center justify-center ${BTN_PRESS}`}
+              title={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
+              aria-label={t('Fit to content', 'ملاءمة المحتوى', 'Ajuster au contenu')}
+            >
+              {Math.round(camera.zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const r = stageRef.current?.getBoundingClientRect();
+                zoomAtPoint(
+                  cameraRef.current.zoom * 1.25,
+                  r ? r.left + r.width / 2 : 200,
+                  r ? r.top + r.height / 2 : 200
+                );
+              }}
+              className={`hidden @[440px]:flex w-8 h-8 rounded-lg items-center justify-center ${BTN_PRESS} ${TOOL_IDLE}`}
+              title={t('Zoom In', 'تكبير', 'Zoomer')}
+              aria-label={t('Zoom In', 'تكبير', 'Zoomer')}
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Undo / Redo / Clear Pill */}
+          {canDraw && (
+            <div className={`${PILL_CHROME} h-9 px-0.5 inline-flex items-center gap-0.5`}>
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={strokes.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center disabled:opacity-30 ${BTN_PRESS} ${TOOL_IDLE}`}
+                title={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
+                aria-label={t('Undo (Ctrl+Z)', 'تراجع (Ctrl+Z)', 'Annuler (Ctrl+Z)')}
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={redoStack.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center disabled:opacity-30 ${BTN_PRESS} ${TOOL_IDLE}`}
+                title={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
+                aria-label={t('Redo (Ctrl+Y)', 'إعادة (Ctrl+Y)', 'Rétablir (Ctrl+Y)')}
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-px h-4 bg-slate-200/90 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(true)}
+                disabled={strokes.length === 0 && objects.length === 0}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center text-rose-600 hover:bg-rose-50 disabled:opacity-30 ${BTN_PRESS}`}
+                title={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
+                aria-label={t('Clear Board', 'مسح السبورة', 'Tout effacer')}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom-Right Excalidraw Multi-Page / Slides Switcher Pill */}
+        <div
+          className={`absolute right-2.5 z-20 h-9 inline-flex items-center gap-0.5 px-1 ${PILL_CHROME} ${
+            isEmbedded ? 'bottom-2.5' : 'bottom-[max(0.625rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage - 1, true)}
+            disabled={currentPage <= 0}
+            className={`w-7 h-7 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
+            title={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
+            aria-label={t('Previous Page', 'الصفحة السابقة', 'Page précédente')}
+          >
+            <ChevronLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
+          <span className="text-[11px] font-bold tabular-nums text-slate-700 px-1.5 whitespace-nowrap">
+            {currentPage + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => goToPage(currentPage + 1, true)}
+            disabled={currentPage >= totalPages - 1}
+            className={`w-7 h-7 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center justify-center ${BTN_PRESS}`}
+            title={t('Next Page', 'الصفحة التالية', 'Page suivante')}
+            aria-label={t('Next Page', 'الصفحة التالية', 'Page suivante')}
+          >
+            <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
+          {canDraw && (
+            <>
+              <div className="w-px h-4 bg-slate-200 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => goToPage(totalPages, true)}
+                className={`w-7 h-7 rounded-lg text-[#2563EB] hover:bg-[#EFF6FF] flex items-center justify-center ${BTN_PRESS}`}
+                title={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
+                aria-label={t('Add Page', 'إضافة صفحة', 'Ajouter une page')}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { VideoCamera } from '@phosphor-icons/react';
+import { CircleNotch, VideoCamera } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { joinLiveSessionRemote } from '../lib/api';
 import { parseTimeToMinutes, type BookedSession } from '../lib/bookingsStore';
@@ -26,6 +26,7 @@ export default function JoinSessionButton({
   const t = makeT(language);
   const [now, setNow] = useState(() => Date.now());
   const [joining, setJoining] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30000);
@@ -39,6 +40,7 @@ export default function JoinSessionButton({
 
   const handleJoin = async () => {
     setJoining(true);
+    setStatusMessage(null);
     try {
       let { data, error } = await joinLiveSessionRemote(session.id);
       if (error) throw error;
@@ -58,12 +60,17 @@ export default function JoinSessionButton({
       if (res?.error === 'insufficient_credits') {
         onNeedCredits();
         return;
-      } else if (res?.error === 'too_early' && session.status !== 'live') {
-        const fallbackRoom = session.liveRoomId || `teachme-room-${session.id.slice(0, 8)}`;
-        onJoin(fallbackRoom);
+      } else if (res?.error === 'too_early') {
+        setStatusMessage(
+          t(
+            `Classroom opens ${JOIN_WINDOW_MIN} minutes before the scheduled start time (${session.startTime}).`,
+            `تُفتح قاعة الدرس قبل ${JOIN_WINDOW_MIN} دقيقة من موعد البداية المحدد (${session.startTime}).`,
+            `La salle ouvre ${JOIN_WINDOW_MIN} minutes avant l'heure prévue (${session.startTime}).`
+          )
+        );
         return;
       } else if (res?.error) {
-        alert(
+        setStatusMessage(
           t(
             `Error joining session: ${res.error}`,
             `خطأ في الانضمام للحصة: ${res.error}`,
@@ -73,12 +80,28 @@ export default function JoinSessionButton({
         return;
       }
 
+      if (!res?.room_id) {
+        setStatusMessage(
+          t(
+            'Unable to open the classroom right now. Please try again.',
+            'تعذر فتح قاعة الدرس حالياً. يرجى المحاولة مرة أخرى.',
+            'Impossible d\'ouvrir la salle pour le moment. Veuillez réessayer.'
+          )
+        );
+        return;
+      }
+
       fetchBalanceAndHistory();
       onJoin(res.room_id);
     } catch (err: any) {
       console.error('Failed to join live session:', err);
-      const testRoomId = session.liveRoomId || `teachme-room-${session.id.slice(0, 8)}`;
-      onJoin(testRoomId);
+      setStatusMessage(
+        t(
+          'Unable to connect to the live session. Please check your connection and try again.',
+          'تعذر الاتصال بالحصة المباشرة. يرجى التحقق من اتصالك بالإنترنت والمحاولة مرة أخرى.',
+          'Impossible de se connecter à la session en direct. Vérifiez votre connexion et réessayez.'
+        )
+      );
     } finally {
       setJoining(false);
     }
@@ -111,23 +134,44 @@ export default function JoinSessionButton({
       : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white';
 
   return (
-    <button
-      type="button"
-      onClick={handleJoin}
-      disabled={joining}
-      className={`w-full h-10 px-4 rounded-full text-xs font-bold transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-60 select-none ${buttonClasses}`}
-    >
-      {isLive && (
-        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+    <div className="w-full space-y-1.5">
+      <button
+        type="button"
+        onClick={handleJoin}
+        disabled={joining}
+        aria-busy={joining}
+        className={`w-full h-10 px-4 rounded-full text-xs font-bold tm-pressable flex items-center justify-center gap-2 disabled:opacity-70 select-none ${buttonClasses}`}
+      >
+        {joining ? (
+          <CircleNotch size={16} weight="bold" className="animate-spin shrink-0" />
+        ) : (
+          <>
+            {isLive && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            )}
+            <VideoCamera size={16} weight={isLive ? 'fill' : 'regular'} className="shrink-0" />
+          </>
+        )}
+        <span className="truncate">
+          {joining
+            ? t('Joining...', 'جاري الانضمام...', 'Connexion...')
+            : isLive
+            ? t('Join Live Lesson', 'انضم للحصة المباشرة الآن', 'Rejoindre en direct')
+            : isFuture
+            ? t('Enter Classroom Early', 'الدخول المبكر للحصة', 'Entrer en avance')
+            : t('Join Live Session', 'انضم للحصة المباشرة', 'Rejoindre la session')}
+        </span>
+      </button>
+      {statusMessage && (
+        <p
+          role="alert"
+          className={`text-[11px] font-semibold text-center px-2 leading-snug animate-slide-down ${
+            variant === 'on-brand' ? 'text-amber-100' : 'text-red-600 dark:text-red-400'
+          }`}
+        >
+          {statusMessage}
+        </p>
       )}
-      <VideoCamera size={16} weight={isLive ? 'fill' : 'regular'} className="shrink-0" />
-      <span className="truncate">
-        {isLive
-          ? t('Join Live Lesson', 'انضم للحصة المباشرة الآن', 'Rejoindre en direct')
-          : isFuture
-          ? t('Enter Classroom Early', 'الدخول المبكر للحصة', 'Entrer en avance')
-          : t('Join Live Session', 'انضم للحصة المباشرة', 'Rejoindre la session')}
-      </span>
-    </button>
+    </div>
   );
 }

@@ -24,6 +24,8 @@ export type DBConversation = {
   unreadCount?: number;
 };
 
+export type ConversationSummary = DBConversation;
+
 function generateUUID(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -108,7 +110,7 @@ const MESSAGE_COLUMNS = 'id, conversation_id, sender_id, receiver_id, content, s
 /**
  * Fetches all conversations for the active user with metadata and unread count.
  */
-export async function fetchUserConversations(userId: string, isTutor: boolean): Promise<DBConversation[]> {
+export async function fetchUserConversations(userId: string, isTutor = false): Promise<DBConversation[]> {
   if (!userId) return [];
 
   try {
@@ -206,19 +208,30 @@ export async function fetchMessages(conversationId: string): Promise<DBMessage[]
 
     if (error) {
       console.warn('Notice fetching messages from DB:', error.message);
-      // Retrieve cached local messages if DB fetch fails
-      const cached = localStorage.getItem(`tm_messages_${conversationId}`);
-      return cached ? JSON.parse(cached) : [];
+      // Never serve cached transcripts on RLS / auth permission errors
+      if (error.code === '42501' || error.code === 'PGRST301') return [];
+      try {
+        const cached = localStorage.getItem(`tm_messages_${conversationId}`);
+        return cached ? JSON.parse(cached) : [];
+      } catch {
+        return [];
+      }
     }
     const ordered = data ? [...data].reverse() : [];
     if (data) {
-      localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(ordered));
+      try {
+        localStorage.setItem(`tm_messages_${conversationId}`, JSON.stringify(ordered));
+      } catch {}
     }
     return ordered;
   } catch (err) {
     console.warn('Exception in fetchMessages:', err);
-    const cached = localStorage.getItem(`tm_messages_${conversationId}`);
-    return cached ? JSON.parse(cached) : [];
+    try {
+      const cached = localStorage.getItem(`tm_messages_${conversationId}`);
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
   }
 }
 
@@ -235,31 +248,23 @@ export async function sendChatMessage({
   senderId: string;
   receiverId: string;
   content: string;
-}): Promise<DBMessage> {
-  const now = new Date().toISOString();
-  const fallbackMsg: DBMessage = {
-    id: generateUUID(),
-    conversation_id: conversationId,
-    sender_id: senderId,
-    receiver_id: receiverId,
-    content: content.trim(),
-    status: 'sent',
-    is_read: false,
-    created_at: now
-  };
+}): Promise<DBMessage | null> {
+  const trimmed = content.trim();
+  if (!trimmed) return null;
 
-  if (!content.trim()) return fallbackMsg;
+  const now = new Date().toISOString();
+  const msgId = generateUUID();
 
   try {
     // 1. Insert message record
     const { data, error } = await supabase
       .from('messages')
       .insert({
-        id: fallbackMsg.id,
+        id: msgId,
         conversation_id: conversationId,
         sender_id: senderId,
         receiver_id: receiverId,
-        content: content.trim(),
+        content: trimmed,
         status: 'sent',
         is_read: false,
         created_at: now
@@ -268,14 +273,26 @@ export async function sendChatMessage({
       .maybeSingle();
 
     if (error) {
-      console.warn('Notice inserting message to DB (using local message object):', error.message);
+      console.error('Failed to insert message to DB:', error.message);
+      return null;
     }
+
+    const savedMsg: DBMessage = data ?? {
+      id: msgId,
+      conversation_id: conversationId,
+      sender_id: senderId,
+      receiver_id: receiverId,
+      content: trimmed,
+      status: 'sent',
+      is_read: false,
+      created_at: now
+    };
 
     // Update local cache
     try {
       const existingKey = `tm_messages_${conversationId}`;
       const existing: DBMessage[] = JSON.parse(localStorage.getItem(existingKey) || '[]');
-      const updated = [...existing, data || fallbackMsg];
+      const updated = existing.some(m => m.id === savedMsg.id) ? existing : [...existing, savedMsg];
       localStorage.setItem(existingKey, JSON.stringify(updated));
     } catch (_) {}
 
@@ -284,16 +301,16 @@ export async function sendChatMessage({
       await supabase
         .from('conversations')
         .update({
-          last_message: content.trim(),
+          last_message: trimmed,
           last_message_at: now
         })
         .eq('id', conversationId);
     } catch (_) {}
 
-    return data || fallbackMsg;
+    return savedMsg;
   } catch (err) {
-    console.warn('Exception sending message:', err);
-    return fallbackMsg;
+    console.error('Exception sending message:', err);
+    return null;
   }
 }
 

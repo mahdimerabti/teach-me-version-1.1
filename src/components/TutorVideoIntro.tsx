@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, VideoCameraSlash, Clock } from '@phosphor-icons/react';
+import { Play, VideoCameraSlash, Clock, ArrowSquareOut } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { sanitizeMediaUrl } from '../lib/security';
 
@@ -10,9 +10,45 @@ type Props = {
   hideHeading?: boolean;
 };
 
+type ExternalVideoPlatform = 'youtube' | 'vimeo' | null;
+
+function detectExternalVideoPlatform(url: string): ExternalVideoPlatform {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.split('/').filter(Boolean)[0];
+      if (id) return 'youtube';
+    }
+
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (
+        (parsed.pathname === '/watch' && Boolean(parsed.searchParams.get('v'))) ||
+        parsed.pathname.startsWith('/shorts/') ||
+        parsed.pathname.startsWith('/embed/') ||
+        parsed.pathname.startsWith('/live/')
+      ) {
+        return 'youtube';
+      }
+    }
+
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.some(seg => /^\d+$/.test(seg))) {
+        return 'vimeo';
+      }
+    }
+  } catch {
+    // Already validated by sanitizeMediaUrl
+  }
+  return null;
+}
+
 /**
  * Lightweight, zero-overhead Tutor Intro Video player:
  * Downloads 0 bytes of video while browsing; mounts <video> ONLY when the user taps Play.
+ * Detects YouTube/Vimeo links and renders a CSP-safe external preview card.
  */
 export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHeading = false }: Props) {
   const t = makeT(language);
@@ -21,6 +57,9 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
 
   const safeVideoUrl = sanitizeMediaUrl(videoUrl);
   if (!safeVideoUrl) return null;
+
+  const externalPlatform = detectExternalVideoPlatform(safeVideoUrl);
+  const platformLabel = externalPlatform === 'youtube' ? 'YouTube' : externalPlatform === 'vimeo' ? 'Vimeo' : null;
 
   return (
     <section className="text-start">
@@ -38,7 +77,36 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
       )}
 
       <div className="aspect-video rounded-[22px] relative overflow-hidden border tm-border bg-[#091747]">
-        {error ? (
+        {externalPlatform ? (
+          <div
+            className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-5 text-center"
+            style={{
+              background:
+                'radial-gradient(110% 90% at 85% 15%, #2563EB 0%, #1746A2 48%, #091747 100%)',
+            }}
+          >
+            {platformLabel && (
+              <span className="absolute top-3.5 end-3.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-bold text-white">
+                {platformLabel}
+              </span>
+            )}
+            <div className="w-14 h-14 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-[0_10px_28px_rgba(9,23,71,0.38)] mb-3">
+              <Play size={24} weight="fill" className="ms-0.5" />
+            </div>
+            <p className="text-white text-sm font-bold leading-snug">
+              {t(`Meet ${tutorName}`, `تعرّف على الأستاذ ${tutorName}`, `Découvrir ${tutorName}`)}
+            </p>
+            <a
+              href={safeVideoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] text-xs font-extrabold shadow-[0_6px_16px_rgba(9,23,71,0.24)] active:scale-95 transition-transform"
+            >
+              <span>{t('Watch Intro Video', 'مشاهدة الفيديو التعريفي', 'Regarder la vidéo')}</span>
+              <ArrowSquareOut size={14} weight="bold" />
+            </a>
+          </div>
+        ) : error ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center gap-2 p-4 bg-[#091747]">
             <VideoCameraSlash size={30} weight="regular" className="text-blue-200/70" />
             <p className="text-blue-100 text-xs font-medium max-w-[240px]">

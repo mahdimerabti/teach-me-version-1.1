@@ -19,10 +19,11 @@ import { join } from 'node:path';
 const DIST = 'dist/assets';
 const ENTRY_HTML = 'dist/index.html';
 const ENTRY_BUDGET_GZIP_KB = 220;
-// The whiteboard, session recording and the live meeting room are lazy chunks:
-// they ship in `dist` but are only fetched when a class starts. The total budget
-// covers all of them so a regression in any screen is still caught.
-const TOTAL_JS_BUDGET_GZIP_KB = 460;
+// The whiteboard, PDF import/renderer (pdfjs-dist), session recording and the
+// live meeting room are lazy chunks: they ship in `dist` but are only fetched
+// when a class starts. The total budget covers all of them so a regression in
+// any screen is still caught.
+const TOTAL_JS_BUDGET_GZIP_KB = 640;
 
 function kb(bytes) {
   return Math.round((bytes / 1024) * 10) / 10;

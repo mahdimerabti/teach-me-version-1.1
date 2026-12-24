@@ -1,6 +1,7 @@
 import { supabase, authLog } from './supabase';
 import { Browser } from '@capacitor/browser';
-import { App } from '@capacitor/app';
+
+let activeBrowserFinishedListener: { remove: () => Promise<void> } | null = null;
 
 export const ANDROID_PACKAGE_NAME = 'com.teachme.app';
 export const ANDROID_OAUTH_REDIRECT_URI = 'com.teachme.app://login-callback';
@@ -188,29 +189,34 @@ export async function performAndroidGoogleSignIn(role: 'student' | 'tutor' | 'ad
       return { success: true };
     }
 
-    // Capacitor native: use in-app Chrome Custom Tab + App deep-link listener
+    // Capacitor native: open in-app Chrome Custom Tab; App.tsx owns the single authoritative appUrlOpen PKCE handler
     try {
-      const urlListener = await App.addListener('appUrlOpen', async (event: { url: string }) => {
-        authLog('appUrlOpen event fired in performAndroidGoogleSignIn');
-        if (
-          event.url &&
-          ALLOWED_REDIRECT_ORIGINS.some((origin) => event.url.startsWith(origin))
-        ) {
-          try {
-            await handleOAuthDeepLink(event.url);
-          } finally {
-            try {
-              await Browser.close();
-            } catch (_) {}
-            urlListener.remove();
+      if (activeBrowserFinishedListener) {
+        try {
+          await activeBrowserFinishedListener.remove();
+        } catch (_) {}
+        activeBrowserFinishedListener = null;
+      }
+
+      try {
+        const listener = await Browser.addListener('browserFinished', () => {
+          authLog('In-app OAuth Chrome Custom Tab closed');
+          Promise.resolve(listener?.remove?.()).catch(() => {});
+          if (activeBrowserFinishedListener === listener) {
+            activeBrowserFinishedListener = null;
           }
-        }
-      });
+        });
+        activeBrowserFinishedListener = listener;
+      } catch (_) {}
 
       authLog('Opening in-app Chrome Custom Tab for OAuth');
       await Browser.open({ url: data.url, presentationStyle: 'popover' });
       return { success: true };
     } catch (pluginErr) {
+      if (activeBrowserFinishedListener) {
+        Promise.resolve(activeBrowserFinishedListener.remove?.()).catch(() => {});
+        activeBrowserFinishedListener = null;
+      }
       // Never use _system external browser — stay inside the current WebView
       authLog(`Capacitor Browser plugin unavailable (${pluginErr}); staying in-app via WebView navigation`);
       window.location.href = data.url;

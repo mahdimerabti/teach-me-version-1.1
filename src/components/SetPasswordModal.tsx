@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { makeT } from '../i18n';
-import { Key, Eye, EyeSlash, CircleNotch, CheckCircle, Warning, X } from '@phosphor-icons/react';
+import { Key, Eye, EyeSlash, Warning, X, CheckCircle } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { validatePasswordStrength } from '../lib/security';
 import { useBackHandler } from '../lib/backNavigation';
@@ -96,13 +96,13 @@ export default function SetPasswordModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 relative overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm tm-scrim-fade">
+      <div role="dialog" aria-modal="true" className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 relative overflow-hidden tm-dialog-pop">
         <button
           type="button"
           onClick={onClose}
           aria-label={t('Close', 'إغلاق', 'Fermer')}
-          className="absolute top-3 end-3 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-full hover:bg-slate-100 transition-colors select-none"
+          className="absolute top-3 end-3 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-full hover:bg-slate-100 tm-pressable select-none"
         >
           <X size={20} weight="bold" />
         </button>
@@ -165,38 +165,36 @@ export default function SetPasswordModal({
           </div>
 
           {success && (
-            <div role="status" className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-semibold flex items-center gap-2">
-              <CheckCircle size={18} weight="fill" className="text-emerald-600 shrink-0" />
+            <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-semibold flex flex-col items-center text-center gap-2.5">
+              <CheckCircle size={48} weight="fill" className="text-emerald-500" />
               <p>{success}</p>
             </div>
           )}
 
           {error && (
-            <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-medium flex items-center gap-2">
-              <Warning size={18} weight="fill" className="text-red-600 shrink-0" />
-              <p>{error}</p>
-            </div>
+              <div role="alert" className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-medium flex items-center gap-2">
+                <Warning size={18} weight="fill" className="text-red-600 shrink-0" />
+                <p>{error}</p>
+              </div>
           )}
 
           <div className="flex gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 min-h-[48px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm transition-colors select-none"
+              className="flex-1 min-h-[48px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-sm tm-pressable select-none"
             >
               {t('Cancel', 'إلغاء', 'Annuler')}
             </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 min-h-[48px] bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.98] text-white font-semibold rounded-xl text-sm shadow-sm flex items-center justify-center gap-2 transition-transform duration-150 disabled:opacity-70 select-none"
-            >
-              {loading ? (
-                <><CircleNotch size={18} weight="bold" className="animate-spin" /> {t('Updating...', 'جاري التحديث...')}</>
-              ) : (
-                t('Save Password', 'حفظ كلمة المرور', 'Enregistrer')
-              )}
-            </button>
+            <div className="flex-1">
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex-1 min-h-[48px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold rounded-xl text-sm tm-pressable disabled:opacity-60 select-none"
+              >
+                {loading ? '...' : t('Save Password', 'حفظ كلمة المرور', 'Enregistrer')}
+              </button>
+            </div>
           </div>
         </form>
       </div>

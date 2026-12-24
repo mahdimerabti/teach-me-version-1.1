@@ -1,4 +1,48 @@
-// Teach Me Service Worker — Web Push notifications for live classes
+// Teach Me Service Worker — Static asset caching & Web Push notifications
+
+const STATIC_CACHE = 'tm-static-v2';
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== STATIC_CACHE)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+
+  const url = new URL(event.request.url);
+  if (
+    url.origin !== self.location.origin ||
+    (!url.pathname.startsWith('/images/') && !url.pathname.startsWith('/fonts/'))
+  ) {
+    return;
+  }
+
+  event.respondWith(
+    caches.open(STATIC_CACHE).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            cache.put(event.request, response.clone());
+          }
+          return response;
+        });
+      })
+    )
+  );
+});
 
 function sanitizeTargetUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return '/';

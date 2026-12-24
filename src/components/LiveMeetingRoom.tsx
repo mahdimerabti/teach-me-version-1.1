@@ -30,6 +30,7 @@ import {
   ThumbsUp,
   Users,
   Video,
+  Volume2,
   VolumeX,
   X
 } from 'lucide-react';
@@ -57,7 +58,7 @@ import {
 
 function withMediaTimeout(
   promise: Promise<MediaStream>,
-  timeoutMs = 8000
+  timeoutMs = 25000
 ): Promise<MediaStream> {
   let timedOut = false;
   let timerId: number | undefined;
@@ -113,12 +114,14 @@ function renderReactionIcon(key: string) {
 
 function VideoStreamTile({
   stream,
-  muted = false,
+  muted: _muted = true,
   mirror = false,
   participant,
   isLocal = false,
   isPinned = false,
   isFullscreen = false,
+  compact = false,
+  className = '',
   onTogglePin,
   onToggleFullscreen,
   language
@@ -130,6 +133,8 @@ function VideoStreamTile({
   isLocal?: boolean;
   isPinned?: boolean;
   isFullscreen?: boolean;
+  compact?: boolean;
+  className?: string;
   onTogglePin?: () => void;
   onToggleFullscreen?: () => void;
   language: 'en' | 'ar' | 'fr';
@@ -166,14 +171,17 @@ function VideoStreamTile({
       className={`relative w-full h-full ${
         isFullscreen
           ? 'bg-slate-950 rounded-none border-0'
-          : 'min-h-[160px] bg-slate-900 rounded-2xl border border-slate-200 shadow-sm'
-      } overflow-hidden group flex items-center justify-center`}
+          : compact
+          ? 'min-h-0 bg-slate-900 rounded-xl border border-white/10 shadow-sm'
+          : 'min-h-[160px] bg-slate-900 rounded-2xl border border-white/10 shadow-sm'
+      } overflow-hidden group flex items-center justify-center ${className}`}
     >
       <video
         ref={videoRef}
         autoPlay
         playsInline
-        muted={muted}
+        muted={true}
+        data-tm-record-video={hasLiveVideo && !isFullscreen ? 'true' : undefined}
         className={`absolute inset-0 w-full h-full ${
           isFullscreen || participant.isSharingScreen
             ? 'object-contain bg-slate-950'
@@ -184,34 +192,51 @@ function VideoStreamTile({
       />
 
       {!hasLiveVideo && (
-        <div className="relative z-10 flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+        <div
+          className={`relative z-10 flex flex-col items-center justify-center text-center ${
+            compact ? 'gap-1 p-1.5' : 'gap-2.5 p-4'
+          }`}
+        >
           {(() => {
             const safeAvatarUrl = sanitizeExternalUrl(participant.avatarUrl);
+            const avatarSize = compact
+              ? 'w-9 h-9 sm:w-11 sm:h-11 text-xs sm:text-sm'
+              : 'w-16 h-16 sm:w-20 sm:h-20 text-xl sm:text-2xl';
             return safeAvatarUrl ? (
               <img
                 src={safeAvatarUrl}
                 alt={participant.displayName}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-white/25 shadow-md"
+                className={`${avatarSize} rounded-full object-cover border-2 border-white/25 shadow-md`}
               />
             ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#2563EB] flex items-center justify-center text-xl sm:text-2xl font-bold text-white shadow-md border-2 border-white/20">
+              <div
+                className={`${avatarSize} rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white shadow-md border-2 border-white/20`}
+              >
                 {initials}
               </div>
             );
           })()}
-          <span className="text-xs text-slate-300 font-medium">
-            {participant.isCameraOff
-              ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
-              : t('Audio connected', 'متصل صوتياً', 'Audio connecté')}
-          </span>
+          {!compact && (
+            <span className="text-xs text-slate-300 font-medium">
+              {participant.isCameraOff
+                ? t('Camera is off', 'الكاميرا مغلقة', 'Caméra désactivée')
+                : t('Audio connected', 'متصل صوتياً', 'Audio connecté')}
+            </span>
+          )}
         </div>
       )}
 
       {/* Top Badges & Stage Actions */}
-      <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 pointer-events-none">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div
+        className={`absolute flex items-center justify-between gap-1.5 pointer-events-none ${
+          compact ? 'top-1.5 inset-x-1.5' : 'top-2.5 inset-x-2.5'
+        }`}
+      >
+        <div className="flex items-center gap-1 flex-wrap">
           <span
-            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md border ${
+            className={`rounded-full font-bold uppercase tracking-wider backdrop-blur-md border ${
+              compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'
+            } ${
               participant.role === 'host'
                 ? 'bg-blue-600/90 text-white border-blue-400/40'
                 : 'bg-slate-900/75 text-slate-100 border-white/15'
@@ -222,15 +247,20 @@ function VideoStreamTile({
               : t('Student', 'طالب', 'Étudiant')}
           </span>
 
-          {participant.isSharingScreen && (
+          {participant.isSharingScreen && !compact && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-600/90 text-white flex items-center gap-1 shadow">
               <Monitor className="w-3 h-3" /> {t('Sharing', 'مشاركة الشاشة', 'Partage')}
             </span>
           )}
 
           {participant.isHandRaised && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 flex items-center gap-1 shadow">
-              <Hand className="w-3 h-3" /> {t('Hand Raised', 'يرفع يده', 'Main levée')}
+            <span
+              className={`rounded-full font-bold bg-amber-400 text-slate-950 flex items-center gap-1 shadow ${
+                compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
+              }`}
+            >
+              <Hand className={compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
+              {!compact && t('Hand Raised', 'يرفع يده', 'Main levée')}
             </span>
           )}
         </div>
@@ -241,7 +271,11 @@ function VideoStreamTile({
               <button
                 type="button"
                 onClick={onToggleFullscreen}
-                className={`min-h-[32px] px-2.5 py-1.5 rounded-xl text-white border transition-all active:scale-95 flex items-center gap-1.5 text-[11px] font-bold shadow-md ${
+                className={`${
+                  compact
+                    ? 'min-h-[24px] min-w-[24px] p-1 rounded-lg text-[10px]'
+                    : 'min-h-[32px] px-2.5 py-1.5 rounded-xl text-[11px]'
+                } text-white border transition-[transform,background-color,opacity] duration-150 active:scale-95 flex items-center justify-center gap-1.5 font-bold shadow-md ${
                   participant.isSharingScreen
                     ? 'bg-[#2563EB] hover:bg-[#1D4ED8] border-blue-300/40 opacity-100'
                     : 'bg-slate-900/75 hover:bg-[#2563EB] border-white/15 opacity-95 group-hover:opacity-100'
@@ -249,8 +283,8 @@ function VideoStreamTile({
                 title={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
                 aria-label={t('Expand Fullscreen', 'تكبير الشاشة بالكامل', 'Plein écran')}
               >
-                <CornersOut weight="bold" className="w-3.5 h-3.5 shrink-0" />
-                {(participant.isSharingScreen || isPinned) && (
+                <CornersOut weight="bold" className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} shrink-0`} />
+                {!compact && (participant.isSharingScreen || isPinned) && (
                   <span className="hidden sm:inline whitespace-nowrap">
                     {t('Fullscreen', 'تكبير', 'Plein écran')}
                   </span>
@@ -262,7 +296,7 @@ function VideoStreamTile({
               <button
                 type="button"
                 onClick={onTogglePin}
-                className="min-h-[32px] min-w-[32px] p-1.5 rounded-xl bg-slate-900/75 hover:bg-blue-600 text-white border border-white/15 transition-all opacity-90 group-hover:opacity-100 flex items-center justify-center"
+                className="min-h-[32px] min-w-[32px] p-1.5 rounded-xl bg-slate-900/75 hover:bg-blue-600 text-white border border-white/15 transition-[transform,background-color,opacity] duration-150 active:scale-95 opacity-90 group-hover:opacity-100 flex items-center justify-center"
                 title={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
                 aria-label={isPinned ? t('Unpin Video', 'إلغاء التثبيت', 'Désépingler') : t('Pin Video', 'تثبيت الفيديو', 'Épingler')}
               >
@@ -274,20 +308,72 @@ function VideoStreamTile({
       </div>
 
       {/* Bottom Name & Mic Bar */}
-      <div className="absolute bottom-2.5 inset-x-2.5 flex items-center justify-between pointer-events-none">
-        <div className="flex items-center gap-2 bg-slate-950/75 backdrop-blur-md border border-white/10 px-2.5 py-1 rounded-xl max-w-[85%]">
+      <div
+        className={`absolute flex items-center justify-between pointer-events-none ${
+          compact ? 'bottom-1.5 inset-x-1.5' : 'bottom-2.5 inset-x-2.5'
+        }`}
+      >
+        <div
+          className={`flex items-center bg-slate-950/75 backdrop-blur-md border border-white/10 max-w-[90%] ${
+            compact ? 'gap-1 px-1.5 py-0.5 rounded-lg' : 'gap-2 px-2.5 py-1 rounded-xl'
+          }`}
+        >
           {participant.isMuted ? (
-            <MicOff className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+            <MicOff className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-rose-400 flex-shrink-0`} />
           ) : (
-            <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+            <Mic className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-emerald-400 flex-shrink-0`} />
           )}
-          <span className="text-xs font-semibold text-white truncate">
+          <span className={`${compact ? 'text-[10px]' : 'text-xs'} font-semibold text-white truncate`}>
             {participant.displayName} {isLocal ? `(${t('You', 'أنت', 'Vous')})` : ''}
           </span>
         </div>
       </div>
     </div>
   );
+}
+
+function RemoteAudioPlayer({
+  peerId,
+  stream,
+  onAudioBlocked,
+  onRegisterAudioEl
+}: {
+  peerId: string;
+  stream: MediaStream;
+  onAudioBlocked: () => void;
+  onRegisterAudioEl: (peerId: string, el: HTMLAudioElement | null) => void;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    onRegisterAudioEl(peerId, el);
+    return () => {
+      onRegisterAudioEl(peerId, null);
+    };
+  }, [peerId, onRegisterAudioEl]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    const tryPlay = () => {
+      el.play().catch((err: unknown) => {
+        if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
+          onAudioBlocked();
+        }
+      });
+    };
+    tryPlay();
+    stream.addEventListener?.('addtrack', tryPlay);
+    return () => {
+      stream.removeEventListener?.('addtrack', tryPlay);
+    };
+  }, [stream, onAudioBlocked]);
+
+  return <audio ref={audioRef} autoPlay playsInline />;
 }
 
 export default function LiveMeetingRoom({
@@ -322,6 +408,8 @@ export default function LiveMeetingRoom({
   const [pinnedUserId, setPinnedUserId] = useState<string | null>(null);
   const [isStageFullscreen, setIsStageFullscreen] = useState(false);
   const [showReactionsMenu, setShowReactionsMenu] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [copiedRoomId, setCopiedRoomId] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
@@ -336,6 +424,14 @@ export default function LiveMeetingRoom({
   // Student-side host locks (enforced when teacher locks mic/camera)
   const [isMicLockedByHost, setIsMicLockedByHost] = useState(false);
   const [isCameraLockedByHost, setIsCameraLockedByHost] = useState(false);
+  const isMicLockedByHostRef = useRef(false);
+  const isCameraLockedByHostRef = useRef(false);
+  useEffect(() => {
+    isMicLockedByHostRef.current = isMicLockedByHost;
+  }, [isMicLockedByHost]);
+  useEffect(() => {
+    isCameraLockedByHostRef.current = isCameraLockedByHost;
+  }, [isCameraLockedByHost]);
   const [canShareScreen, setCanShareScreen] = useState<boolean>(isTutor);
 
   // Teacher-side moderation tracking
@@ -371,8 +467,6 @@ export default function LiveMeetingRoom({
   const [messages, setMessages] = useState<RoomChatMessage[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [chatInput, setChatInput] = useState('');
-  const [incomingWhiteboardEvent, setIncomingWhiteboardEvent] =
-    useState<WhiteboardSyncEvent | null>(null);
   const [whiteboardStrokes, setWhiteboardStrokes] = useState<WhiteboardStrokePayload[]>([]);
   const [whiteboardObjects, setWhiteboardObjects] = useState<WhiteboardObjectPayload[]>([]);
   const whiteboardRedoRef = useRef<WhiteboardStrokePayload[]>([]);
@@ -390,10 +484,22 @@ export default function LiveMeetingRoom({
 
   const applyWhiteboardEventToState = useCallback((event: WhiteboardSyncEvent) => {
     if (event.type === 'sync-history') {
-      setWhiteboardStrokes(event.strokes || []);
+      setWhiteboardStrokes((prev) => {
+        const incoming = event.strokes || [];
+        if (prev.length === 0) return incoming;
+        const incIds = new Set(incoming.map((s) => s.id));
+        const localOnly = prev.filter((s) => !incIds.has(s.id));
+        return localOnly.length > 0 ? [...incoming, ...localOnly] : incoming;
+      });
       whiteboardRedoRef.current = [];
     } else if (event.type === 'sync-objects') {
-      setWhiteboardObjects(event.objects || []);
+      setWhiteboardObjects((prev) => {
+        const incoming = event.objects || [];
+        if (prev.length === 0) return incoming;
+        const incIds = new Set(incoming.map((o) => o.id));
+        const localOnly = prev.filter((o) => !incIds.has(o.id));
+        return localOnly.length > 0 ? [...incoming, ...localOnly] : incoming;
+      });
     } else if (event.type === 'stroke') {
       setWhiteboardStrokes((prev) =>
         prev.some((s) => s.id === event.stroke.id) ? prev : [...prev, event.stroke]
@@ -419,7 +525,9 @@ export default function LiveMeetingRoom({
         return prev.filter((s) => s.id !== event.strokeId);
       });
     } else if (event.type === 'redo') {
-      const restored = whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
+      const restored =
+        (event as { stroke?: WhiteboardStrokePayload }).stroke ||
+        whiteboardRedoRef.current.find((s) => s.id === event.strokeId);
       if (restored) {
         whiteboardRedoRef.current = whiteboardRedoRef.current.filter(
           (s) => s.id !== event.strokeId
@@ -454,6 +562,10 @@ export default function LiveMeetingRoom({
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const canvasStreamRef = useRef<MediaStream | null>(null);
+  const pendingCanvasStreamRef = useRef<boolean>(false);
+  const isFlippingCameraRef = useRef<boolean>(false);
+  const remoteAudioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const stopAndSaveSessionRecordingRef = useRef<() => Promise<void>>(async () => {});
   const startTimeMsRef = useRef<number>(Date.now());
   const historyIdRef = useRef<string | null>(null);
   const sidePanelRef = useRef<'none' | 'chat' | 'participants'>('none');
@@ -473,6 +585,115 @@ export default function LiveMeetingRoom({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  const handleRegisterAudioEl = useCallback(
+    (peerId: string, el: HTMLAudioElement | null) => {
+      if (el) {
+        remoteAudioElsRef.current.set(peerId, el);
+      } else {
+        remoteAudioElsRef.current.delete(peerId);
+      }
+    },
+    []
+  );
+
+  const handleAudioBlocked = useCallback(() => {
+    setAudioBlocked(true);
+  }, []);
+
+  const handleUnblockAudio = useCallback(() => {
+    setAudioBlocked(false);
+    remoteAudioElsRef.current.forEach((el) => {
+      el.play().catch((err: unknown) => {
+        if (err && typeof err === 'object' && (err as { name?: string }).name === 'NotAllowedError') {
+          setAudioBlocked(true);
+        }
+      });
+    });
+  }, []);
+
+  // Keep screen awake during live class (Web Wake Lock API + Android native bridge)
+  useEffect(() => {
+    let active = true;
+    let wakeLockSentinel: { release: () => Promise<void> } | null = null;
+    const nav =
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & {
+            wakeLock?: {
+              request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+            };
+          })
+        : null;
+    const androidBridge =
+      typeof window !== 'undefined'
+        ? (
+            window as unknown as {
+              TeachMeDownload?: { setKeepScreenOn?: (keep: boolean) => void };
+            }
+          ).TeachMeDownload
+        : undefined;
+
+    const requestWakeLock = async () => {
+      if (!active || !nav?.wakeLock?.request) return;
+      try {
+        wakeLockSentinel = await nav.wakeLock.request('screen');
+        if (!active && wakeLockSentinel) {
+          wakeLockSentinel.release().catch(() => {});
+          wakeLockSentinel = null;
+        }
+      } catch (_) {
+        // Wake lock unsupported or denied in current context
+      }
+    };
+
+    try {
+      androidBridge?.setKeepScreenOn?.(true);
+    } catch (_) {}
+    void requestWakeLock();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (wakeLockSentinel) {
+        wakeLockSentinel.release().catch(() => {});
+        wakeLockSentinel = null;
+      }
+      try {
+        androidBridge?.setKeepScreenOn?.(false);
+      } catch (_) {}
+    };
+  }, []);
+
+  // Cleanly stop/release active session recorder if component unmounts unexpectedly
+  useEffect(() => {
+    return () => {
+      const activeRec = sessionRecorderRef.current;
+      if (activeRec) {
+        sessionRecorderRef.current = null;
+        activeRec.stop().catch(() => {});
+      }
+    };
+  }, []);
+
+  // Close leave confirmation modal on Escape key
+  useEffect(() => {
+    if (!showLeaveConfirm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowLeaveConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showLeaveConfirm]);
 
   const stopAllMediaTracks = useCallback(() => {
     if (localStreamRef.current) {
@@ -615,7 +836,7 @@ export default function LiveMeetingRoom({
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
   };
 
-  // Acquire camera + microphone with fast mobile constraints, 8s timeout & 5-step fallback
+  // Acquire camera + microphone with fast mobile constraints, 25s timeout & 5-step fallback
   const acquireMediaStream = useCallback(
     async (preferredFacing: 'user' | 'environment'): Promise<MediaStream | null> => {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -644,7 +865,7 @@ export default function LiveMeetingRoom({
               frameRate: { ideal: 24, max: 30 }
             }
           }),
-          8000
+          25000
         );
         setMediaNotice(null);
         return stream;
@@ -653,7 +874,7 @@ export default function LiveMeetingRoom({
         try {
           const fallbackStream = await withMediaTimeout(
             navigator.mediaDevices.getUserMedia({ audio: true, video: true }),
-            8000
+            25000
           );
           setMediaNotice(null);
           return fallbackStream;
@@ -668,7 +889,7 @@ export default function LiveMeetingRoom({
                 },
                 video: false
               }),
-              8000
+              25000
             );
             setMediaNotice(
               t(
@@ -682,7 +903,7 @@ export default function LiveMeetingRoom({
             try {
               const videoOnlyStream = await withMediaTimeout(
                 navigator.mediaDevices.getUserMedia({ audio: false, video: true }),
-                8000
+                25000
               );
               setMediaNotice(
                 t(
@@ -770,7 +991,6 @@ export default function LiveMeetingRoom({
         onWhiteboardSync: (event) => {
           if (!mounted) return;
           applyWhiteboardEventToState(event);
-          setIncomingWhiteboardEvent(event);
           whiteboardListenersRef.current.forEach((fn) => {
             try {
               fn(event);
@@ -793,6 +1013,7 @@ export default function LiveMeetingRoom({
           if (cmd.type === 'end-room') {
             if (isLeavingRef.current) return;
             isLeavingRef.current = true;
+            setShowLeaveConfirm(false);
             exitStageFullscreen();
             showToast(
               t(
@@ -803,6 +1024,9 @@ export default function LiveMeetingRoom({
             );
             window.setTimeout(async () => {
               try {
+                if (sessionRecorderRef.current) {
+                  await stopAndSaveSessionRecordingRef.current();
+                }
                 if (historyIdRef.current) {
                   await logMeetingEnd(historyIdRef.current, startTimeMsRef.current);
                 }
@@ -829,6 +1053,7 @@ export default function LiveMeetingRoom({
             setIsMuted(true);
             controller.updateLocalState({ isMuted: true });
             if (cmd.type === 'lock-mic-all' || cmd.type === 'lock-mic-user') {
+              isMicLockedByHostRef.current = true;
               setIsMicLockedByHost(true);
               showToast(t('Teacher locked your microphone.', 'أقفل الأستاذ الميكروفون مؤقتاً.', 'Le professeur a verrouillé votre micro.'));
             } else {
@@ -838,6 +1063,7 @@ export default function LiveMeetingRoom({
             cmd.type === 'unlock-mic-all' ||
             (cmd.type === 'unlock-mic-user' && cmd.targetUserId === localUserId)
           ) {
+            isMicLockedByHostRef.current = false;
             setIsMicLockedByHost(false);
             showToast(t('Teacher unlocked your microphone.', 'سمح الأستاذ بفتح الميكروفون.', 'Micro déverrouillé par le professeur.'));
           } else if (
@@ -854,6 +1080,7 @@ export default function LiveMeetingRoom({
             setIsCameraOff(true);
             controller.updateLocalState({ isCameraOff: true });
             if (cmd.type === 'lock-camera-all' || cmd.type === 'lock-camera-user') {
+              isCameraLockedByHostRef.current = true;
               setIsCameraLockedByHost(true);
               showToast(t('Teacher disabled and locked your camera.', 'أقفل الأستاذ الكاميرا مؤقتاً.', 'Le professeur a verrouillé votre caméra.'));
             } else {
@@ -863,6 +1090,7 @@ export default function LiveMeetingRoom({
             cmd.type === 'unlock-camera-all' ||
             (cmd.type === 'unlock-camera-user' && cmd.targetUserId === localUserId)
           ) {
+            isCameraLockedByHostRef.current = false;
             setIsCameraLockedByHost(false);
             showToast(t('Teacher unlocked your camera.', 'سمح الأستاذ بفتح الكاميرا.', 'Caméra déverrouillée par le professeur.'));
           } else if (cmd.type === 'allow-screenshare-user' && cmd.targetUserId === localUserId) {
@@ -919,10 +1147,24 @@ export default function LiveMeetingRoom({
         stream?.getTracks().forEach((tr) => tr.stop());
         return;
       }
+      if (isMicLockedByHostRef.current) {
+        stream?.getAudioTracks().forEach((tr) => {
+          tr.enabled = false;
+        });
+      }
+      if (isCameraLockedByHostRef.current) {
+        stream?.getVideoTracks().forEach((tr) => {
+          tr.enabled = false;
+        });
+      }
       localStreamRef.current = stream;
       setLocalStream(stream);
-      const hasAudio = Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
-      const hasVideo = Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
+      const hasAudio =
+        !isMicLockedByHostRef.current &&
+        Boolean(stream?.getAudioTracks().some((tr) => tr.readyState === 'live'));
+      const hasVideo =
+        !isCameraLockedByHostRef.current &&
+        Boolean(stream?.getVideoTracks().some((tr) => tr.readyState === 'live'));
       setIsMuted(!hasAudio);
       setIsCameraOff(!hasVideo);
       (controller as any).setLocalStream?.(stream);
@@ -980,8 +1222,14 @@ export default function LiveMeetingRoom({
 
     try {
       const micStream = await withMediaTimeout(
-        navigator.mediaDevices.getUserMedia({ audio: true }),
-        8000
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        }),
+        25000
       );
       const newAudioTrack = micStream.getAudioTracks().find((tr) => tr.readyState === 'live');
       if (!newAudioTrack) {
@@ -1065,12 +1313,12 @@ export default function LiveMeetingRoom({
               height: { ideal: 480, max: 720 }
             }
           }),
-          8000
+          25000
         );
       } catch (_errConstraints) {
         camStream = await withMediaTimeout(
           navigator.mediaDevices.getUserMedia({ video: true }),
-          8000
+          25000
         );
       }
       const newVideoTrack = camStream.getVideoTracks().find((tr) => tr.readyState === 'live');
@@ -1108,7 +1356,18 @@ export default function LiveMeetingRoom({
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
-    const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+    if (isFlippingCameraRef.current) return;
+    isFlippingCameraRef.current = true;
+
+    const prevFacing = facingMode;
+    const nextFacing = prevFacing === 'user' ? 'environment' : 'user';
+    const audioTracks = localStreamRef.current
+      ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
+      : [];
+
+    // Android Camera2 requires releasing the active video track before opening the opposite lens
+    localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
+
     try {
       let newStream: MediaStream;
       try {
@@ -1121,26 +1380,22 @@ export default function LiveMeetingRoom({
             },
             audio: false
           }),
-          8000
+          25000
         );
-      } catch (_exactErr) {
+      } catch (_exactConstraintsErr) {
         newStream = await withMediaTimeout(
           navigator.mediaDevices.getUserMedia({
-            video: { facingMode: nextFacing },
+            video: { facingMode: { exact: nextFacing } },
             audio: false
           }),
-          8000
+          25000
         );
       }
       const newVideoTrack = newStream.getVideoTracks().find((tr) => tr.readyState === 'live');
       if (!newVideoTrack) {
         newStream.getTracks().forEach((tr) => tr.stop());
-        return;
+        throw new Error('No live video track');
       }
-      const audioTracks = localStreamRef.current
-        ? localStreamRef.current.getAudioTracks().filter((tr) => tr.readyState === 'live')
-        : [];
-      localStreamRef.current?.getVideoTracks().forEach((tr) => tr.stop());
       // Always create a fresh MediaStream reference so VideoStreamTile re-binds srcObject on Android WebView/Safari
       const freshStream = new MediaStream([...audioTracks, newVideoTrack]);
       localStreamRef.current = freshStream;
@@ -1150,11 +1405,61 @@ export default function LiveMeetingRoom({
       await replaceOutgoingVideoTrack(newVideoTrack, false);
       controllerRef.current?.updateLocalState({ isCameraOff: false });
     } catch (_) {
-      // Camera switch unavailable on this device; preserve current facingMode
+      // Switching failed: re-acquire previous camera lens and notify user
+      try {
+        let restoredStream: MediaStream;
+        try {
+          restoredStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: prevFacing,
+                width: { ideal: 640, max: 1280 },
+                height: { ideal: 480, max: 720 }
+              },
+              audio: false
+            }),
+            25000
+          );
+        } catch (_prevConstraintsErr) {
+          restoredStream = await withMediaTimeout(
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false }),
+            25000
+          );
+        }
+        const restoredTrack = restoredStream.getVideoTracks().find((tr) => tr.readyState === 'live');
+        if (restoredTrack) {
+          const restoredMediaStream = new MediaStream([...audioTracks, restoredTrack]);
+          localStreamRef.current = restoredMediaStream;
+          setLocalStream(restoredMediaStream);
+          setIsCameraOff(false);
+          await replaceOutgoingVideoTrack(restoredTrack, false);
+          controllerRef.current?.updateLocalState({ isCameraOff: false });
+        } else {
+          restoredStream.getTracks().forEach((tr) => tr.stop());
+          throw new Error('Could not restore camera');
+        }
+      } catch (_restoreErr) {
+        const audioOnlyStream = audioTracks.length > 0 ? new MediaStream(audioTracks) : null;
+        localStreamRef.current = audioOnlyStream;
+        setLocalStream(audioOnlyStream);
+        setIsCameraOff(true);
+        await replaceOutgoingVideoTrack(null, false);
+        controllerRef.current?.updateLocalState({ isCameraOff: true });
+      }
+      showToast(
+        t(
+          'Could not switch camera on this device.',
+          'تعذر تبديل الكاميرا على هذا الجهاز.',
+          'Impossible de changer de caméra sur cet appareil.'
+        )
+      );
+    } finally {
+      isFlippingCameraRef.current = false;
     }
   };
 
   const stopScreenSharing = useCallback(async () => {
+    pendingCanvasStreamRef.current = false;
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((tr) => tr.stop());
       screenStreamRef.current = null;
@@ -1177,16 +1482,19 @@ export default function LiveMeetingRoom({
     }
 
     const cStream = canvasStreamRef.current;
-    const videoTrack = cStream?.getVideoTracks()[0] || null;
-    if (videoTrack) {
-      if ('contentHint' in videoTrack) {
-        videoTrack.contentHint = 'detail';
-      }
-      setIsSharingScreen(true);
-      setIsStreamingCanvas(true);
-      await replaceOutgoingVideoTrack(videoTrack, true);
-      controllerRef.current?.updateLocalState({ isSharingScreen: true });
+    const videoTrack = cStream?.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
+    if (!videoTrack) {
+      pendingCanvasStreamRef.current = true;
+      return;
     }
+    pendingCanvasStreamRef.current = false;
+    if ('contentHint' in videoTrack) {
+      videoTrack.contentHint = 'detail';
+    }
+    setIsSharingScreen(true);
+    setIsStreamingCanvas(true);
+    await replaceOutgoingVideoTrack(videoTrack, true);
+    controllerRef.current?.updateLocalState({ isSharingScreen: true });
   }, [isTutor, replaceOutgoingVideoTrack]);
 
   const toggleScreenShare = async () => {
@@ -1261,9 +1569,25 @@ export default function LiveMeetingRoom({
     [applyWhiteboardEventToState]
   );
 
-  const handleCanvasStreamReady = useCallback((cStream: MediaStream | null) => {
-    canvasStreamRef.current = cStream;
-  }, []);
+  const handleCanvasStreamReady = useCallback(
+    (cStream: MediaStream | null) => {
+      canvasStreamRef.current = cStream;
+      if (cStream && pendingCanvasStreamRef.current) {
+        pendingCanvasStreamRef.current = false;
+        const videoTrack = cStream.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
+        if (videoTrack) {
+          if ('contentHint' in videoTrack) {
+            videoTrack.contentHint = 'detail';
+          }
+          setIsSharingScreen(true);
+          setIsStreamingCanvas(true);
+          void replaceOutgoingVideoTrack(videoTrack, true);
+          controllerRef.current?.updateLocalState({ isSharingScreen: true });
+        }
+      }
+    },
+    [replaceOutgoingVideoTrack]
+  );
 
   const handleToggleStudentDraw = async (studentId: string, currentlyAllowed: boolean) => {
     if (!isTutor || !controllerRef.current) return;
@@ -1436,6 +1760,10 @@ export default function LiveMeetingRoom({
     }
   }, [showRecordingToast, t]);
 
+  useEffect(() => {
+    stopAndSaveSessionRecordingRef.current = stopAndSaveSessionRecording;
+  }, [stopAndSaveSessionRecording]);
+
   const toggleSessionRecording = useCallback(async () => {
     if (isSavingRecording) return;
     if (sessionRecorderRef.current) {
@@ -1465,13 +1793,27 @@ export default function LiveMeetingRoom({
         return list;
       },
       getWhiteboardCanvas: () => {
-        const el = document.querySelector<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]');
-        if (!el || el.offsetParent === null) return null;
-        return el;
+        const canvases = Array.from(
+          document.querySelectorAll<HTMLCanvasElement>('[data-tm-whiteboard-canvas="true"]')
+        );
+        for (const el of canvases) {
+          if (!el.isConnected || el.width <= 0 || el.height <= 0) continue;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return el;
+        }
+        return null;
       },
       getStageVideos: () => {
-        const videos = Array.from(document.querySelectorAll<HTMLVideoElement>('video'));
-        return videos.filter((v) => v.offsetParent !== null && v.readyState >= 2);
+        const videos = Array.from(
+          document.querySelectorAll<HTMLVideoElement>('video[data-tm-record-video="true"]')
+        );
+        return videos.filter((v) => {
+          if (!v.isConnected || v.readyState < 2 || v.videoWidth <= 0) return false;
+          const rect = v.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        });
       },
       onTick: (sec) => setRecordingSeconds(sec),
       onError: (errMsg) => showRecordingToast(errMsg)
@@ -1494,6 +1836,7 @@ export default function LiveMeetingRoom({
   const handleEndRoomForAll = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    setShowLeaveConfirm(false);
     if (sessionRecorderRef.current) {
       await stopAndSaveSessionRecording();
     }
@@ -1516,15 +1859,12 @@ export default function LiveMeetingRoom({
       stopAllMediaTracks();
       onCloseRef.current();
     }
-  }, [exitStageFullscreen, stopAllMediaTracks]);
+  }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  const handleLeaveRoom = useCallback(async () => {
-    if (isTutor) {
-      await handleEndRoomForAll();
-      return;
-    }
+  const handleLeaveLocally = useCallback(async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
+    setShowLeaveConfirm(false);
     if (sessionRecorderRef.current) {
       await stopAndSaveSessionRecording();
     }
@@ -1538,37 +1878,34 @@ export default function LiveMeetingRoom({
       stopAllMediaTracks();
       onCloseRef.current();
     }
-  }, [isTutor, handleEndRoomForAll, exitStageFullscreen, stopAllMediaTracks]);
+  }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  // Android hardware Back cleanly ends the session for all when pressed by the tutor
+  // Android hardware Back opens safe confirmation dialog instead of abruptly leaving/ending
   useBackHandler(() => {
+    if (showLeaveConfirm) {
+      setShowLeaveConfirm(false);
+      return true;
+    }
     if (isStageFullscreen) {
       exitStageFullscreen();
       return true;
     }
-    void handleEndRoomForAll();
+    setShowLeaveConfirm(true);
     return true;
-  }, isTutor);
+  }, true);
 
-  // Best-effort end-room broadcast when the tutor closes the tab/window
+  // Warn before accidental refresh/close — never end the room for students on page refresh
   useEffect(() => {
-    if (!isTutor) return;
-    const handlePageExit = () => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (isLeavingRef.current) return;
-      isLeavingRef.current = true;
-      try {
-        controllerRef.current?.broadcastHostCommand({ type: 'end-room' });
-      } catch (_) {}
-      stopAllMediaTracks();
-      try {
-        onCloseRef.current();
-      } catch (_) {}
+      e.preventDefault();
+      e.returnValue = '';
     };
-    window.addEventListener('beforeunload', handlePageExit);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
-      window.removeEventListener('beforeunload', handlePageExit);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [isTutor, stopAllMediaTracks]);
+  }, []);
 
   const copyRoomCode = () => {
     const shareUrl =
@@ -1634,13 +1971,26 @@ export default function LiveMeetingRoom({
       ref={rootContainerRef}
       className="fixed inset-0 z-50 flex flex-col tm-canvas font-sans antialiased w-screen h-[100dvh] overflow-hidden"
     >
+      {/* Persistent Remote Audio Elements — never unmounted on Video/Whiteboard/Pin/Fullscreen switches */}
+      <div className="sr-only" aria-hidden="true">
+        {Object.entries(remoteStreams).map(([peerId, stream]) => (
+          <RemoteAudioPlayer
+            key={peerId}
+            peerId={peerId}
+            stream={stream}
+            onAudioBlocked={handleAudioBlocked}
+            onRegisterAudioEl={handleRegisterAudioEl}
+          />
+        ))}
+      </div>
+
       {/* Floating Vector Reactions */}
       {!showCinemaFullscreen && (
         <div className="fixed bottom-24 start-4 sm:start-6 z-50 flex flex-col-reverse gap-2 pointer-events-none">
           {floatingReactions.map((rx) => (
             <div
               key={rx.id}
-              className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg animate-bounce"
+              className="flex items-center gap-2 tm-surface border tm-border px-3 py-1.5 rounded-full shadow-lg tm-reaction-float"
             >
               {renderReactionIcon(rx.emoji)}
               <span className="text-xs font-bold tm-ink">{rx.senderName}</span>
@@ -1649,17 +1999,27 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Live Permission Toast Notification */}
-      {permissionToast && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[75] tm-surface border border-[#2563EB]/30 tm-ink px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 text-xs font-bold whitespace-nowrap max-w-[92vw]">
-          <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
-          <span className="truncate">{permissionToast}</span>
+      {/* Unified Non-Overlapping Stacked Toasts */}
+      {(permissionToast || recordingNotice) && (
+        <div className="fixed top-16 sm:top-20 inset-x-4 z-50 flex flex-col items-center gap-2 pointer-events-none">
+          {permissionToast && (
+            <div className="tm-glass-bar backdrop-blur-md border tm-border tm-ink px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-bold max-w-full animate-slide-down">
+              <ShieldCheck className="w-4 h-4 text-[#2563EB] flex-shrink-0" />
+              <span className="truncate">{permissionToast}</span>
+            </div>
+          )}
+          {recordingNotice && (
+            <div className="tm-glass-bar backdrop-blur-md border tm-border tm-ink px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-bold max-w-full animate-slide-down">
+              <Check className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+              <span className="truncate">{recordingNotice}</span>
+            </div>
+          )}
         </div>
       )}
 
       {/* Cinema Fullscreen Mode Overlay — keeps normal stage, remote audio & whiteboard mounted underneath */}
       {showCinemaFullscreen && pinnedParticipant && (
-        <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh]">
+        <div className="fixed inset-0 z-[60] bg-slate-950 flex items-center justify-center w-screen h-[100dvh] animate-fade-in">
           <VideoStreamTile
             stream={
               pinnedParticipant.userId === localUserId
@@ -1678,7 +2038,7 @@ export default function LiveMeetingRoom({
             <button
               type="button"
               onClick={exitStageFullscreen}
-              className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-all"
+              className="min-h-[42px] px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 active:scale-95 text-white border border-white/20 backdrop-blur-md shadow-xl flex items-center gap-2 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150"
               title={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
               aria-label={t('Exit Fullscreen', 'تصغير الشاشة', 'Quitter le plein écran')}
             >
@@ -1689,53 +2049,59 @@ export default function LiveMeetingRoom({
         </div>
       )}
 
-      {/* Top Header Bar — Official Logo, Generous Negative Space, Option B Tokens */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-4 md:px-6 pt-[calc(0.6rem+env(safe-area-inset-top))] pb-3 flex flex-wrap items-center justify-between gap-3 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Top Header Bar — Official Logo, Single-Row Mobile Header, Option B Tokens */}
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-30">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <img
+            src={isDarkTheme ? '/brand/teach-me-symbol-white.svg' : '/brand/teach-me-symbol.svg'}
+            alt="Teach Me"
+            className="h-6 w-6 sm:hidden block shrink-0"
+          />
           <img
             src={isDarkTheme ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
             alt="Teach Me"
-            className="h-6 sm:h-7 w-auto block shrink-0"
+            className="hidden sm:inline h-7 w-auto shrink-0"
           />
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2.5 py-1 rounded-full shrink-0">
-            <span className={`w-2 h-2 rounded-full ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
+          <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2 sm:px-2.5 py-1 rounded-full shrink-0">
+            <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
             {formatDuration(elapsedSeconds)}
           </span>
           <button
             type="button"
             onClick={copyRoomCode}
-            className="hidden sm:flex items-center gap-1.5 text-[11px] tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full font-semibold transition-opacity hover:opacity-85"
+            aria-label={t('Copy Invite Link', 'نسخ رابط القاعة', 'Copier le lien')}
+            className="flex items-center justify-center gap-1.5 text-[11px] tm-surface-subtle tm-ink border tm-border w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1 rounded-full font-semibold transition-[transform,opacity] duration-150 hover:opacity-85 active:scale-95 shrink-0"
             title={t('Copy Invite Link', 'نسخ رابط القاعة', 'Copier le lien')}
           >
             {copiedRoomId ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{t('Copied', 'تم النسخ', 'Copié')}</span>
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span className="hidden sm:inline text-emerald-600 dark:text-emerald-400 font-bold">{t('Copied', 'تم النسخ', 'Copié')}</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 tm-ink-muted" />
-                <span className="font-mono tm-ink-muted">{roomId.slice(0, 10)}</span>
+                <Copy className="w-3.5 h-3.5 tm-ink-muted shrink-0" />
+                <span className="hidden sm:inline font-mono tm-ink-muted">{roomId.slice(0, 10)}</span>
               </>
             )}
           </button>
         </div>
 
         {/* Clean Segmented Workspace Switcher (Video | Whiteboard) */}
-        <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
+        <div className="flex items-center gap-0.5 sm:gap-1 tm-surface-subtle border tm-border p-0.5 sm:p-1 rounded-full shrink-0">
           <button
             type="button"
             onClick={() => {
               setActiveTab('video');
               if (isTutor) controllerRef.current?.broadcastActiveMode('video');
             }}
-            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold leading-none flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap shrink-0 ${
               activeTab === 'video'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
             }`}
           >
-            <Video className="w-3.5 h-3.5" />
+            <Video className="w-3.5 h-3.5 shrink-0" />
             <span>{t('Video', 'الفيديو', 'Vidéo')}</span>
           </button>
           <button
@@ -1744,19 +2110,19 @@ export default function LiveMeetingRoom({
               setActiveTab('zoom-tool');
               if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
             }}
-            className={`h-8 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+            className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-xs font-bold leading-none flex items-center gap-1 sm:gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 whitespace-nowrap shrink-0 ${
               activeTab === 'zoom-tool'
                 ? 'bg-[#2563EB] text-white shadow-sm'
                 : 'tm-ink-muted hover:opacity-80'
             }`}
           >
-            <PenTool className="w-3.5 h-3.5" />
+            <PenTool className="w-3.5 h-3.5 shrink-0" />
             <span>{t('Whiteboard', 'السبورة', 'Tableau blanc')}</span>
           </button>
         </div>
 
         {/* Role & Participant Count */}
-        <div className="hidden md:flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold tm-surface-subtle tm-ink border tm-border px-3 py-1 rounded-full tabular-nums">
             <Users className="w-3.5 h-3.5 tm-brand-text" />
             {allParticipants.length}
@@ -1767,14 +2133,34 @@ export default function LiveMeetingRoom({
         </div>
       </header>
 
+      {/* Autoplay-Blocked Audio Unblock Banner */}
+      {audioBlocked && (
+        <div className="bg-[#2563EB] text-white px-4 py-2 flex items-center justify-center z-[65] shadow-md animate-slide-down">
+          <button
+            type="button"
+            onClick={handleUnblockAudio}
+            className="min-h-[36px] px-4 py-1.5 rounded-full bg-white text-[#2563EB] hover:bg-blue-50 active:scale-95 text-xs font-extrabold flex items-center gap-2 shadow-sm transition-transform"
+          >
+            <Volume2 className="w-4 h-4 shrink-0" />
+            <span>
+              {t(
+                'Tap to enable classroom audio',
+                'اضغط لتفعيل صوت الحصة',
+                'Appuyez pour activer le son'
+              )}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Optional Media Permission Notice Banner */}
       {mediaNotice && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 flex items-center justify-between text-amber-800 text-xs font-medium z-20">
+        <div className="bg-amber-500/12 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-amber-700 dark:text-amber-300 text-xs font-medium z-20 animate-slide-down">
           <span>{mediaNotice}</span>
           <button
             type="button"
             onClick={() => setMediaNotice(null)}
-            className="text-amber-600 hover:text-amber-900 p-0.5 rounded"
+            className="text-amber-700 dark:text-amber-300 hover:opacity-75 p-0.5 rounded-full transition-opacity"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1796,7 +2182,7 @@ export default function LiveMeetingRoom({
                           ? screenStream || localStream
                           : remoteStreams[pinnedParticipant.userId] || null
                       }
-                      muted={pinnedParticipant.userId === localUserId}
+                      muted={true}
                       mirror={
                         pinnedParticipant.userId === localUserId && facingMode === 'user'
                       }
@@ -1819,7 +2205,7 @@ export default function LiveMeetingRoom({
                                 ? screenStream || localStream
                                 : remoteStreams[p.userId] || null
                             }
-                            muted={p.userId === localUserId}
+                            muted={true}
                             mirror={p.userId === localUserId && facingMode === 'user'}
                             participant={p}
                             isLocal={p.userId === localUserId}
@@ -1849,6 +2235,7 @@ export default function LiveMeetingRoom({
                     mirror={facingMode === 'user' && !screenStream}
                     participant={localParticipant}
                     isLocal={true}
+                    className="lg:h-auto lg:aspect-video lg:self-center"
                     onTogglePin={() => setPinnedUserId(localUserId)}
                     onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                     language={language}
@@ -1859,29 +2246,30 @@ export default function LiveMeetingRoom({
                     <VideoStreamTile
                       key={remote.userId}
                       stream={remoteStreams[remote.userId] || null}
-                      muted={false}
+                      muted={true}
                       mirror={false}
                       participant={remote}
                       isLocal={false}
+                      className="lg:h-auto lg:aspect-video lg:self-center"
                       onTogglePin={() => setPinnedUserId(remote.userId)}
                       onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                       language={language}
                     />
                   ))}
 
-                  {/* Clean White Waiting Card when Alone */}
+                  {/* Theme-Aware Waiting Card when Alone */}
                   {remoteParticipants.length === 0 && (
-                    <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-6 flex flex-col items-center justify-center text-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center">
-                        <Users className="w-7 h-7 text-blue-600" />
+                    <div className="tm-surface rounded-[24px] border tm-border p-6 flex flex-col items-center justify-center text-center gap-4 lg:aspect-video lg:self-center">
+                      <div className="w-14 h-14 rounded-2xl tm-icon-well flex items-center justify-center">
+                        <Users className="w-7 h-7" />
                       </div>
                       <div className="space-y-1.5 max-w-sm">
-                        <h3 className="text-base font-bold text-slate-900">
+                        <h3 className="text-base font-bold tm-ink">
                           {isTutor
                             ? t('Waiting for students to join...', 'بانتظار انضمام الطلاب إلى الحصة...', 'En attente des étudiants...')
                             : t('Waiting for teacher to join...', 'بانتظار انضمام الأستاذ إلى الحصة...', 'En attente du professeur...')}
                         </h3>
-                        <p className="text-xs text-slate-500 leading-relaxed">
+                        <p className="text-xs tm-ink-muted leading-relaxed">
                           {t(
                             'Your camera, microphone, and interactive whiteboard are ready. Audio and video connect automatically once another participant enters.',
                             'الكاميرا والميكروفون والسبورة التفاعلية جاهزة. سيتم الربط الصوتي والمرئي تلقائياً بمجرد دخول الطرف الآخر.'
@@ -1895,7 +2283,7 @@ export default function LiveMeetingRoom({
                             setActiveTab('zoom-tool');
                             if (isTutor) controllerRef.current?.broadcastActiveMode('whiteboard');
                           }}
-                          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
+                          className="px-4 py-2.5 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-[transform,background-color] duration-150 active:scale-95"
                         >
                           <PenTool className="w-4 h-4" />
                           <span>{t('Open Whiteboard', 'فتح السبورة التفاعلية', 'Ouvrir le tableau')}</span>
@@ -1903,9 +2291,9 @@ export default function LiveMeetingRoom({
                         <button
                           type="button"
                           onClick={copyRoomCode}
-                          className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 transition-all"
+                          className="px-3.5 py-2.5 rounded-full tm-surface-subtle tm-ink text-xs font-semibold flex items-center gap-1.5 border tm-border transition-[transform,opacity] duration-150 hover:opacity-90 active:scale-95"
                         >
-                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          <Copy className="w-3.5 h-3.5 tm-ink-muted" />
                           <span>{t('Copy Invite Link', 'نسخ رابط الغرفة', 'Copier le lien')}</span>
                         </button>
                       </div>
@@ -1939,7 +2327,7 @@ export default function LiveMeetingRoom({
                             type="button"
                             disabled={togglingDrawUserId === st.userId}
                             onClick={() => handleToggleStudentDraw(st.userId, canStudentWrite)}
-                            className={`h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-all shrink-0 active:scale-95 disabled:opacity-50 ${
+                            className={`h-7 px-3 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 disabled:opacity-50 ${
                               canStudentWrite
                                 ? 'bg-[#2563EB] text-white shadow-xs'
                                 : 'tm-surface-subtle tm-ink border tm-border'
@@ -1974,7 +2362,6 @@ export default function LiveMeetingRoom({
                     canDraw={localCanDraw}
                     isTutor={isTutor}
                     onBroadcastEvent={handleBroadcastWhiteboardEvent}
-                    incomingSyncEvent={incomingWhiteboardEvent}
                     initialStrokes={whiteboardStrokes}
                     initialObjects={whiteboardObjects}
                     registerSyncHandler={registerWhiteboardSyncHandler}
@@ -2007,6 +2394,7 @@ export default function LiveMeetingRoom({
                       mirror={facingMode === 'user'}
                       participant={localParticipant}
                       isLocal={true}
+                      compact={true}
                       onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                       language={language}
                     />
@@ -2015,9 +2403,10 @@ export default function LiveMeetingRoom({
                     <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
                       <VideoStreamTile
                         stream={remoteStreams[remote.userId] || null}
-                        muted={false}
+                        muted={true}
                         participant={remote}
                         isLocal={false}
+                        compact={true}
                         onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                         language={language}
                       />
@@ -2031,13 +2420,19 @@ export default function LiveMeetingRoom({
 
         {/* Collapsible Side Drawer: Participants & Full Teacher Permissions OR Live Chat */}
         {sidePanel !== 'none' && (
-          <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl">
+          <>
+            <div
+              onClick={() => setSidePanel('none')}
+              aria-hidden="true"
+              className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px] z-20 sm:hidden animate-fade-in"
+            />
+            <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-drawer-in">
             <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
                   type="button"
                   onClick={() => setSidePanel('participants')}
-                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,background-color,border-color,color] duration-150 ${
                     sidePanel === 'participants'
                       ? 'bg-[#2563EB] text-white shadow-xs'
                       : 'tm-ink-muted'
@@ -2051,7 +2446,7 @@ export default function LiveMeetingRoom({
                 <button
                   type="button"
                   onClick={() => setSidePanel('chat')}
-                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,background-color,border-color,color] duration-150 ${
                     sidePanel === 'chat'
                       ? 'bg-[#2563EB] text-white shadow-xs'
                       : 'tm-ink-muted'
@@ -2083,7 +2478,7 @@ export default function LiveMeetingRoom({
                       <button
                         type="button"
                         onClick={handleToggleLockAllMics}
-                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           allMicsLocked
                             ? 'bg-rose-600 text-white border-rose-600'
                             : 'tm-surface tm-ink tm-border'
@@ -2100,7 +2495,7 @@ export default function LiveMeetingRoom({
                       <button
                         type="button"
                         onClick={handleToggleLockAllCameras}
-                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-all active:scale-95 ${
+                        className={`h-9 px-3 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           allCamerasLocked
                             ? 'bg-rose-600 text-white border-rose-600'
                             : 'tm-surface tm-ink tm-border'
@@ -2189,7 +2584,7 @@ export default function LiveMeetingRoom({
                                     });
                                   }
                                 }}
-                                className="p-1.5 bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg"
+                                className="p-1.5 bg-[#F59E0B]/20 text-[#F59E0B] rounded-lg tm-pressable"
                                 title={isTutor ? t('Lower Hand', 'إنزال اليد') : ''}
                               >
                                 <Hand className="w-3.5 h-3.5" />
@@ -2214,7 +2609,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserMicLock(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userMicLocked
                                   ? 'bg-rose-600 text-white border-rose-600'
                                   : 'tm-surface tm-ink tm-border'
@@ -2227,7 +2622,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserCameraLock(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userCamLocked
                                   ? 'bg-rose-600 text-white border-rose-600'
                                   : 'tm-surface tm-ink tm-border'
@@ -2241,7 +2636,7 @@ export default function LiveMeetingRoom({
                               type="button"
                               disabled={togglingDrawUserId === p.userId}
                               onClick={() => handleToggleStudentDraw(p.userId, studentCanDraw)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 disabled:opacity-50 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 disabled:opacity-50 ${
                                 studentCanDraw
                                   ? 'bg-[#2563EB] text-white border-[#2563EB]'
                                   : 'tm-surface tm-ink tm-border'
@@ -2254,7 +2649,7 @@ export default function LiveMeetingRoom({
                             <button
                               type="button"
                               onClick={() => handleToggleUserScreenShare(p.userId)}
-                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-all active:scale-95 ${
+                              className={`h-8 px-2 rounded-xl text-[10.5px] font-bold flex items-center justify-center gap-1 border transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                                 userCanShareScreen
                                   ? 'bg-[#2563EB] text-white border-[#2563EB]'
                                   : 'tm-surface tm-ink tm-border'
@@ -2335,287 +2730,383 @@ export default function LiveMeetingRoom({
                     aria-label={t('Send', 'إرسال', 'Envoyer')}
                     className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full flex items-center justify-center shrink-0 active:scale-95 transition-transform"
                   >
-                    <Send className={`w-4 h-4 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                    <Send className={`w-4 h-4 ${language === 'ar' ? '-scale-x-100' : ''}`} />
                   </button>
                 </form>
               </div>
             )}
-          </aside>
+            </aside>
+          </>
         )}
       </div>
 
-      {/* Session Recording Toast Notice */}
-      {recordingNotice && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[60] bg-[#091747]/95 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-2 whitespace-nowrap">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{recordingNotice}</span>
-        </div>
-      )}
-
       {/* Bottom Control Bar (100dvh safe-area, 44px touch targets, Lock indicators when locked by host) */}
-      <footer className="shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border px-3 sm:px-6 pt-2.5 pb-[calc(0.6rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-2 overflow-x-auto z-30 select-none">
-        {/* Left: Audio & Video Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={
-              !isTutor && isMicLockedByHost
-                ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
-                : isMuted
-                ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
-                : t('Mute', 'كتم الصوت', 'Couper le micro')
-            }
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isMuted
-                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                : 'tm-surface-subtle tm-ink tm-border'
-            }`}
-          >
-            {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-500" />}
-            {!isTutor && isMicLockedByHost && (
-              <Lock className="w-3 h-3 text-rose-500" />
-            )}
-            <span className="hidden md:inline">
-              {!isTutor && isMicLockedByHost
-                ? t('Locked', 'مقفل', 'Verrouillé')
-                : isMuted
-                ? t('Unmute', 'إلغاء الكتم', 'Activer')
-                : t('Mute', 'كتم الصوت', 'Muet')}
-            </span>
-          </button>
+      <footer className="relative shrink-0 tm-glass-bar backdrop-blur-md border-t tm-border z-30 select-none">
+        {/* Reactions Popover rendered outside scrollable inner row so overflow-x-auto never clips it */}
+        {showReactionsMenu && (
+          <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 tm-glass-bar backdrop-blur-md border tm-border rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 z-50 animate-scale-in origin-bottom">
+            {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
+              <button
+                key={id}
+                type="button"
+                aria-label={label}
+                onClick={() => {
+                  controllerRef.current?.sendReaction(id);
+                  setShowReactionsMenu(false);
+                }}
+                className="w-10 h-10 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-[transform,background-color] duration-150 active:scale-95 flex items-center justify-center"
+              >
+                <Icon className={`w-4 h-4 ${color}`} />
+              </button>
+            ))}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={toggleCamera}
-            aria-label={
-              !isTutor && isCameraLockedByHost
-                ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
-                : isCameraOff
-                ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
-                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
-            }
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isCameraOff
-                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                : 'tm-surface-subtle tm-ink tm-border'
-            }`}
-          >
-            {isCameraOff ? (
-              <CameraOff className="w-4 h-4" />
-            ) : (
-              <Camera className="w-4 h-4 tm-brand-text" />
-            )}
-            {!isTutor && isCameraLockedByHost && (
-              <Lock className="w-3 h-3 text-rose-500" />
-            )}
-            <span className="hidden md:inline">
-              {!isTutor && isCameraLockedByHost
-                ? t('Locked', 'مقفلة', 'Verrouillée')
-                : isCameraOff
-                ? t('Start Video', 'تشغيل الكاميرا', 'Activer vidéo')
-                : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter vidéo')}
-            </span>
-          </button>
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-x-auto">
+          {/* Left: Audio & Video Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={
+                !isTutor && isMicLockedByHost
+                  ? t('Microphone locked', 'الميكروفون مقفل', 'Micro verrouillé')
+                  : isMuted
+                  ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
+                  : t('Mute', 'كتم الصوت', 'Couper le micro')
+              }
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isMuted
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-500" />}
+              {!isTutor && isMicLockedByHost && (
+                <Lock className="w-3 h-3 text-rose-500" />
+              )}
+              <span className="hidden md:inline">
+                {!isTutor && isMicLockedByHost
+                  ? t('Locked', 'مقفل', 'Verrouillé')
+                  : isMuted
+                  ? t('Unmute', 'إلغاء الكتم', 'Activer')
+                  : t('Mute', 'كتم الصوت', 'Muet')}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={flipCamera}
-            aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
-            className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
-            title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={toggleCamera}
+              aria-label={
+                !isTutor && isCameraLockedByHost
+                  ? t('Camera locked', 'الكاميرا مقفلة', 'Caméra verrouillée')
+                  : isCameraOff
+                  ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
+                  : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
+              }
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isCameraOff
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isCameraOff ? (
+                <CameraOff className="w-4 h-4" />
+              ) : (
+                <Camera className="w-4 h-4 tm-brand-text" />
+              )}
+              {!isTutor && isCameraLockedByHost && (
+                <Lock className="w-3 h-3 text-rose-500" />
+              )}
+              <span className="hidden md:inline">
+                {!isTutor && isCameraLockedByHost
+                  ? t('Locked', 'مقفلة', 'Verrouillée')
+                  : isCameraOff
+                  ? t('Start Video', 'تشغيل الكاميرا', 'Activer vidéo')
+                  : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter vidéo')}
+              </span>
+            </button>
 
-        {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
-        <div className="flex items-center gap-1.5 sm:gap-2 relative flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => void toggleSessionRecording()}
-            disabled={isSavingRecording}
-            aria-label={
-              isRecordingSession
-                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
-                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
-            }
-            title={
-              isRecordingSession
-                ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
-                : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
-            }
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all border ${
-              isRecordingSession
-                ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                : 'tm-surface-subtle tm-ink tm-border hover:bg-rose-50 hover:text-rose-600'
-            }`}
-          >
-            {isSavingRecording ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : isRecordingSession ? (
-              <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
-            ) : (
-              <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-            )}
-            <span className="tabular-nums">
-              {isSavingRecording
-                ? t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')
-                : isRecordingSession
-                ? `${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
+            <button
+              type="button"
+              onClick={flipCamera}
+              aria-label={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
+              className="min-h-[44px] min-w-[44px] p-2 rounded-full tm-surface-subtle tm-ink border tm-border hover:opacity-90 transition-[transform,background-color,color] duration-150 active:scale-95 flex items-center justify-center"
+              title={t('Switch Front/Back Camera', 'تبديل الكاميرا', 'Changer de caméra')}
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => void toggleSessionRecording()}
+              disabled={isSavingRecording}
+              aria-label={
+                isRecordingSession
+                  ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                  : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+              }
+              title={
+                isRecordingSession
+                  ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
+                  : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
+              }
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isRecordingSession
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              {isSavingRecording ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isRecordingSession ? (
+                <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
+              ) : (
+                <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+              )}
+              {isSavingRecording ? (
+                <span className="tabular-nums hidden sm:inline">
+                  {t('Saving...', 'جاري الحفظ...', 'Sauvegarde...')}
+                </span>
+              ) : isRecordingSession ? (
+                <span className="tabular-nums">
+                  {`${String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:${String(
                     recordingSeconds % 60
-                  ).padStart(2, '0')}`
-                : t('Record', 'تسجيل', 'Enreg.')}
-            </span>
-          </button>
+                  ).padStart(2, '0')}`}
+                </span>
+              ) : (
+                <span className="hidden sm:inline">
+                  {t('Record', 'تسجيل', 'Enreg.')}
+                </span>
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleScreenShare}
-            aria-label={
-              isSharingScreen
-                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
-                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
-            }
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              isSharingScreen
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                : !isTutor && !canShareScreen
-                ? 'bg-slate-100 text-slate-500 border-slate-200 opacity-50 cursor-not-allowed'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-            title={
-              !isTutor && !canShareScreen
-                ? t(
-                    'Screen sharing requires teacher permission.',
-                    'مشاركة الشاشة تتطلب إذن الأستاذ أولاً.',
-                    "Le partage d'écran nécessite l'autorisation du professeur."
-                  )
-                : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة')
-            }
-          >
-            {isSharingScreen ? (
-              <MonitorOff className="w-4 h-4" />
-            ) : (
-              <Monitor className={`w-4 h-4 ${!isTutor && !canShareScreen ? 'text-slate-400' : 'text-blue-600'}`} />
-            )}
-            {!isTutor && !canShareScreen && (
-              <Lock className="w-3 h-3 text-slate-400" />
-            )}
-            <span className="hidden sm:inline">
-              {isSharingScreen
-                ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter')
-                : t('Share', 'مشاركة', 'Partager')}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleScreenShare}
+              aria-label={
+                isSharingScreen
+                  ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
+                  : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
+              }
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isSharingScreen
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : !isTutor && !canShareScreen
+                  ? 'tm-surface-subtle tm-ink-muted tm-border opacity-50 cursor-not-allowed'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+              title={
+                !isTutor && !canShareScreen
+                  ? t(
+                      'Screen sharing requires teacher permission.',
+                      'مشاركة الشاشة تتطلب إذن الأستاذ أولاً.',
+                      "Le partage d'écran nécessite l'autorisation du professeur."
+                    )
+                  : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة')
+              }
+            >
+              {isSharingScreen ? (
+                <MonitorOff className="w-4 h-4" />
+              ) : (
+                <Monitor className={`w-4 h-4 ${!isTutor && !canShareScreen ? 'tm-ink-muted' : 'tm-brand-text'}`} />
+              )}
+              {!isTutor && !canShareScreen && (
+                <Lock className="w-3 h-3 tm-ink-muted" />
+              )}
+              <span className="hidden sm:inline">
+                {isSharingScreen
+                  ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter')
+                  : t('Share', 'مشاركة', 'Partager')}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleRaiseHand}
-            aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              isHandRaised
-                ? 'bg-amber-100 text-amber-800 border-amber-300'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-            title={t('Raise Hand', 'رفع اليد', 'Lever la main')}
-          >
-            <Hand className="w-4 h-4" />
-            <span className="hidden lg:inline">
-              {isHandRaised ? t('Lower Hand', 'إنزال اليد') : t('Raise Hand', 'رفع اليد')}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleRaiseHand}
+              aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                isHandRaised
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+              title={t('Raise Hand', 'رفع اليد', 'Lever la main')}
+            >
+              <Hand className="w-4 h-4" />
+              <span className="hidden lg:inline">
+                {isHandRaised ? t('Lower Hand', 'إنزال اليد') : t('Raise Hand', 'رفع اليد')}
+              </span>
+            </button>
 
-          {/* Vector Reactions Picker */}
-          <div className="relative">
+            {/* Vector Reactions Trigger */}
             <button
               type="button"
               onClick={() => setShowReactionsMenu((prev) => !prev)}
               aria-label={t('Reactions', 'تفاعلات', 'Réactions')}
-              className="min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 border border-slate-200 transition-all flex items-center justify-center"
+              aria-expanded={showReactionsMenu}
+              className={`min-h-[44px] min-w-[44px] p-2 rounded-full border transition-[transform,background-color,color] duration-150 active:scale-95 flex items-center justify-center ${
+                showReactionsMenu
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
               title={t('Reactions', 'تفاعلات', 'Réactions')}
             >
-              <Smile className="w-4 h-4 text-blue-600" />
+              <Smile className={`w-4 h-4 ${showReactionsMenu ? 'text-white' : 'tm-brand-text'}`} />
             </button>
-            {showReactionsMenu && (
-              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 bg-white border border-slate-200 rounded-2xl px-2.5 py-2 flex items-center gap-1 shadow-xl z-50">
-                {REACTION_ITEMS.map(({ id, label, Icon, color }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={label}
-                    onClick={() => {
-                      controllerRef.current?.sendReaction(id);
-                      setShowReactionsMenu(false);
-                    }}
-                    className="w-10 h-10 rounded-xl hover:bg-slate-100 transition-colors flex items-center justify-center"
-                  >
-                    <Icon className={`w-4 h-4 ${color}`} />
-                  </button>
-                ))}
+
+            <button
+              type="button"
+              onClick={() =>
+                setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
+              }
+              aria-label={t('Participants', 'المشاركون', 'Participants')}
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                sidePanel === 'participants'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span className="text-[11px] tabular-nums">{allParticipants.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
+              aria-label={t('Chat', 'الدردشة', 'Chat')}
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+                sidePanel === 'chat'
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                  : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span className="hidden md:inline">{t('Chat', 'الدردشة', 'Chat')}</span>
+              {unreadCount > 0 && (
+                <span className="px-1.5 py-0.5 bg-[#2563EB] text-white text-[10px] font-bold rounded-full leading-none">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Right: Leave / End Meeting */}
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {isTutor && (
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(true)}
+                className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95"
+                title={t('End session for all participants', 'إنهاء الحصة للجميع', 'Terminer pour tous')}
+              >
+                <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowLeaveConfirm(true)}
+              aria-label={isTutor ? t('Leave or end class', 'مغادرة أو إنهاء الحصة', 'Quitter ou terminer') : t('Leave', 'مغادرة', 'Quitter')}
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-full text-xs transition-[transform,background-color,color] duration-150 active:scale-95 shadow-sm"
+            >
+              <PhoneOff className="w-4 h-4" />
+              <span className="hidden sm:inline">{t('Leave', 'مغادرة', 'Quitter')}</span>
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Safe Leave / End-Class Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div
+          className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setShowLeaveConfirm(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tm-leave-confirm-title"
+            className="w-full max-w-sm tm-surface border tm-border rounded-[24px] p-5 shadow-2xl space-y-4 text-start animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 id="tm-leave-confirm-title" className="text-base font-extrabold tm-ink">
+                  {isTutor
+                    ? t('Leave or end class?', 'مغادرة أم إنهاء الحصة؟', 'Quitter ou terminer le cours ?')
+                    : t('Leave classroom?', 'مغادرة القاعة الدراسية؟', 'Quitter la salle ?')}
+                </h2>
+                <p className="text-xs tm-ink-muted leading-relaxed">
+                  {isTutor
+                    ? t(
+                        'Leaving keeps the classroom open so you can rejoin later. Ending closes the class for everyone.',
+                        'المغادرة تُبقي القاعة مفتوحة لتتمكن من العودة لاحقاً. الإنهاء يغلق الحصة للجميع.',
+                        'Quitter laisse la salle ouverte pour revenir plus tard. Terminer ferme le cours pour tous.'
+                      )
+                    : t(
+                        'You can rejoin anytime while the class is still live.',
+                        'يمكنك العودة في أي وقت طالما أن الحصة ما زالت جارية.',
+                        'Vous pourrez revenir tant que le cours est en direct.'
+                      )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                aria-label={t('Cancel', 'إلغاء', 'Annuler')}
+                className="w-8 h-8 rounded-full tm-surface-subtle border tm-border tm-ink flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {isTutor ? (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveLocally()}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
+                >
+                  {t('Leave & rejoin later', 'مغادرة والعودة لاحقاً', 'Quitter et revenir plus tard')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEndRoomForAll()}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
+                >
+                  {t('End class for everyone', 'إنهاء الحصة للجميع', 'Terminer le cours pour tous')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="w-full min-h-[40px] px-4 py-2 rounded-2xl text-xs font-semibold tm-ink-muted hover:opacity-80 transition-opacity"
+                >
+                  {t('Cancel', 'إلغاء', 'Annuler')}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl tm-surface-subtle border tm-border tm-ink hover:opacity-90 text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
+                >
+                  {t('Stay', 'البقاء', 'Rester')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveLocally()}
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98]"
+                >
+                  {t('Leave classroom', 'مغادرة القاعة', 'Quitter la salle')}
+                </button>
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() =>
-              setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
-            }
-            aria-label={t('Participants', 'المشاركون', 'Participants')}
-            className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              sidePanel === 'participants'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span className="text-[11px]">{allParticipants.length}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
-            aria-label={t('Chat', 'الدردشة', 'Chat')}
-            className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all border ${
-              sidePanel === 'chat'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200/70 text-slate-700 border-slate-200'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span className="hidden md:inline">{t('Chat', 'الدردشة', 'Chat')}</span>
-            {unreadCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-blue-600 text-white text-[10px] font-bold rounded-full">
-                {unreadCount}
-              </span>
-            )}
-          </button>
         </div>
-
-        {/* Right: Leave / End Meeting */}
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          {isTutor && (
-            <button
-              type="button"
-              onClick={handleEndRoomForAll}
-              className="hidden sm:flex min-h-[44px] items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold rounded-xl text-xs transition-all"
-              title={t('End session for all participants', 'إنهاء الحصة للجميع')}
-            >
-              <span>{t('End for All', 'إنهاء للجميع', 'Terminer')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleLeaveRoom}
-            aria-label={isTutor ? t('End class', 'إنهاء الحصة', 'Terminer le cours') : t('Leave', 'مغادرة', 'Quitter')}
-            className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-semibold rounded-xl text-xs transition-all shadow-sm"
-          >
-            <PhoneOff className="w-4 h-4" />
-            <span className="hidden sm:inline">{t('Leave', 'مغادرة', 'Quitter')}</span>
-          </button>
-        </div>
-      </footer>
+      )}
     </div>
   );
 }

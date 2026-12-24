@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, useEffect, useCallback } from 'react';
+import { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { makeT, formatUnit as fmtUnit, formatClock as fmtClock, formatDate as fmtDate } from '../i18n';
 import {
   House as PhHouse,
@@ -15,7 +15,6 @@ import {
   ChartLineUp as PhChartLineUp,
   VideoCamera as PhVideoCamera,
   PencilSimple as PhPencilSimple,
-  Clock as PhClock,
   CheckCircle as PhCheckCircle,
   CaretRight as PhCaretRight,
   ShieldWarning as PhShieldWarning,
@@ -30,10 +29,12 @@ import {
   SignOut as PhSignOut,
   SealCheck as PhSealCheck,
   X as PhX,
+  Camera as PhCamera,
 } from '@phosphor-icons/react';
 import { type Question } from '../lib/db';
 import type { TutorProfile } from './TutorRegisterScreen';
 import VideoUploader from './VideoUploader';
+import { Loader2 } from 'lucide-react';
 
 const LiveMeetingRoom = lazy(() => import('./LiveMeetingRoom'));
 import TutorVideoIntro from './TutorVideoIntro';
@@ -100,18 +101,36 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
   // Profile & Schedule Edit Modals (real fields saved to public.tutors)
   const [isEditingProfileModal, setIsEditingProfileModal] = useState(false);
+  const isEditingProfileModalRef = useRef(false);
+  useEffect(() => {
+    isEditingProfileModalRef.current = isEditingProfileModal;
+  }, [isEditingProfileModal]);
   const [editBio, setEditBio] = useState(profile?.bio || '');
+  const [savedBio, setSavedBio] = useState(profile?.bio || '');
   const [editHourlyRate, setEditHourlyRate] = useState<number>(profile?.hourlyRate || 0);
   const [editCategory, setEditCategory] = useState(profile?.category || '');
+  const [savedCategory, setSavedCategory] = useState(profile?.category || '');
   const [editSubjects, setEditSubjects] = useState<string[]>(profile?.subjects || []);
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [editLanguages, setEditLanguages] = useState<string[]>(profile?.languages || []);
   const [newLanguageInput, setNewLanguageInput] = useState('');
   const [editExperienceYears, setEditExperienceYears] = useState<number>(profile?.experienceYears || 0);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string>(profile?.avatarUrl || '');
+  const [editBannerUrl, setEditBannerUrl] = useState<string>(() => {
+    const profileBanner = (profile?.meetingSettings as { bannerUrl?: string } | undefined)?.bannerUrl;
+    if (profileBanner) return profileBanner;
+    if (typeof window !== 'undefined' && user?.id) {
+      return localStorage.getItem(`tm_banner_${user.id}`) || '';
+    }
+    return '';
+  });
+  const meetingSettingsRef = useRef<Record<string, any>>(
+    profile?.meetingSettings ? { ...profile.meetingSettings } : {}
+  );
   const [tutorVideoUrl, setTutorVideoUrl] = useState<string>(profile?.videoUrl || '');
   const [isVideoModalOpen, setIsVideoModalOpen] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSuccessMsg, setProfileSuccessMsg] = useState<string | null>(null);
 
@@ -167,25 +186,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     }
   }, [tutorId, user?.id]);
 
-  useEffect(() => {
-    if (!activeMeetingRoomId) return;
-    const handlePageExit = () => {
-      void supabase.rpc('end_tutor_live_session').then(() => {}, () => {});
-      if (tutorId) {
-        void supabase
-          .from('sessions')
-          .update({ status: 'completed' })
-          .eq('tutor_id', tutorId)
-          .eq('status', 'live')
-          .then(() => {}, () => {});
-      }
-    };
-    window.addEventListener('beforeunload', handlePageExit);
-    return () => {
-      window.removeEventListener('beforeunload', handlePageExit);
-    };
-  }, [activeMeetingRoomId, tutorId]);
-
   useBackHandler(() => {
     if (activeMeetingRoomId) {
       void endTutorLiveBroadcast();
@@ -215,17 +215,49 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   }, true);
 
   useEffect(() => {
+    if (!isEditingProfileModal && !isEditingScheduleModal && !isVideoModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isVideoModalOpen) setIsVideoModalOpen(false);
+      else if (isEditingScheduleModal) setIsEditingScheduleModal(false);
+      else if (isEditingProfileModal) setIsEditingProfileModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isEditingProfileModal, isEditingScheduleModal, isVideoModalOpen]);
+
+  useEffect(() => {
     if (profile) {
       setEditBio(profile.bio || '');
+      setSavedBio(profile.bio || '');
       setEditHourlyRate(profile.hourlyRate || 0);
       setEditCategory(profile.category || '');
+      setSavedCategory(profile.category || '');
       setEditSubjects(profile.subjects || []);
       setEditLanguages(profile.languages || []);
       setEditExperienceYears(profile.experienceYears || 0);
       setEditAvatarUrl(profile.avatarUrl || '');
       if (profile.videoUrl) setTutorVideoUrl(profile.videoUrl);
+      if (profile.meetingSettings) {
+        meetingSettingsRef.current = { ...meetingSettingsRef.current, ...profile.meetingSettings };
+        const profileBanner = (profile.meetingSettings as { bannerUrl?: string }).bannerUrl;
+        if (profileBanner) setEditBannerUrl(profileBanner);
+      }
     }
   }, [profile]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    supabase.auth.getUser().then(({ data }) => {
+      if (cancelled) return;
+      const metaBanner = data?.user?.user_metadata?.banner_url;
+      if (typeof metaBanner === 'string' && metaBanner) {
+        setEditBannerUrl(prev => prev || metaBanner);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user?.id]);
 
   const DAY_NAME_MAP: Record<string, number> = {
     'Sunday': 0, 'Sun': 0,
@@ -263,10 +295,61 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       if (uploadErr) throw uploadErr;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
       setEditAvatarUrl(publicUrl);
+      if (!isEditingProfileModalRef.current) {
+        await Promise.all([
+          supabase.from('tutors').update({ avatar_url: publicUrl }).eq('user_id', user.id),
+          supabase.from('profiles').upsert({ user_id: user.id, full_name: user.name, avatar_url: publicUrl }, { onConflict: 'user_id' }),
+        ]);
+      }
     } catch (err: any) {
       alert(t('Photo upload failed: ', 'فشل رفع الصورة: ') + (err?.message || err));
     } finally {
       setAvatarUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user?.id) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert(t('File size exceeds 5MB', 'حجم الملف يتجاوز 5 ميغابايت', 'La taille dépasse 5 Mo'));
+      e.target.value = '';
+      return;
+    }
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedMimes.includes(file.type)) {
+      alert(t('Only JPG, PNG, WEBP, or GIF images are allowed', 'يسمح بملفات الصور (JPG, PNG, WEBP, GIF) فقط', 'Seules les images JPG, PNG, WEBP ou GIF sont autorisées'));
+      e.target.value = '';
+      return;
+    }
+    setBannerUploading(true);
+    try {
+      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
+      const filePath = `${user.id}/banner-${Date.now()}.${fileExt}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+      if (uploadErr) throw uploadErr;
+      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      setEditBannerUrl(publicUrl);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`tm_banner_${user.id}`, publicUrl);
+      }
+      const mergedSettings = {
+        ...(meetingSettingsRef.current || {}),
+        bannerUrl: publicUrl,
+      };
+      meetingSettingsRef.current = mergedSettings;
+      await Promise.all([
+        supabase.from('tutors').update({ meeting_settings: mergedSettings }).eq('user_id', user.id),
+        supabase.auth.updateUser({ data: { banner_url: publicUrl } }),
+      ]);
+    } catch (err: any) {
+      alert(t('Banner upload failed: ', 'فشل رفع الغلاف: ', 'Échec du téléversement : ') + (err?.message || err));
+    } finally {
+      setBannerUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -326,6 +409,16 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         { onConflict: 'user_id' }
       );
 
+      const cleanCategory = editCategory.trim();
+      setEditBio(cleanBio);
+      setSavedBio(cleanBio);
+      setEditCategory(cleanCategory);
+      setSavedCategory(cleanCategory);
+      setEditHourlyRate(cleanRate);
+      setEditExperienceYears(cleanExp);
+      setEditSubjects(cleanSubjects);
+      setEditLanguages(cleanLanguages);
+
       setProfileSuccessMsg(t('Profile updated successfully!', 'تم تحديث الملف الشخصي بنجاح!', 'Profil mis à jour!'));
       setTimeout(() => {
         setProfileSuccessMsg(null);
@@ -355,6 +448,16 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   };
 
   const handleAddSlot = () => {
+    if (!newSlotStart || !newSlotEnd || newSlotEnd <= newSlotStart) {
+      alert(
+        t(
+          'End time must be after start time.',
+          'يجب أن يكون وقت النهاية بعد وقت البداية.',
+          "L'heure de fin doit être postérieure à l'heure de début."
+        )
+      );
+      return;
+    }
     setEditScheduleList(prev => [...prev, { day: newSlotDay, startTime: newSlotStart, endTime: newSlotEnd }]);
   };
 
@@ -363,6 +466,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   };
 
   const handleSaveScheduleModal = async () => {
+    const invalidSlot = editScheduleList.find(s => !s.startTime || !s.endTime || s.endTime <= s.startTime);
+    if (invalidSlot) {
+      alert(
+        t(
+          `Invalid time slot on ${invalidSlot.day}: end time must be after start time.`,
+          `فترة غير صالحة في يوم ${invalidSlot.day}: يجب أن يكون وقت النهاية بعد وقت البداية.`,
+          `Créneau invalide le ${invalidSlot.day} : l'heure de fin doit être après l'heure de début.`
+        )
+      );
+      return;
+    }
+
     let realTutorId = tutorId;
     if (!realTutorId && user?.id) {
       const { data: tData } = await supabase.from('tutors').select('id').eq('user_id', user.id).maybeSingle();
@@ -400,8 +515,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     setScheduleSuccessMsg(null);
 
     try {
-      await supabase.from('schedules').delete().eq('tutor_id', realTutorId);
-
       const toInsert = editScheduleList.map(s => {
         const dayInt = typeof s.day === 'number' ? s.day : (DAY_NAME_MAP[s.day] ?? 0);
         return {
@@ -413,9 +526,20 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         };
       });
 
+      const { error: deleteErr } = await supabase.from('schedules').delete().eq('tutor_id', realTutorId);
+      if (deleteErr) throw deleteErr;
+
       if (toInsert.length > 0) {
         const { data: newScheds, error: insertErr } = await supabase.from('schedules').insert(toInsert).select('*');
-        if (insertErr) throw insertErr;
+        if (insertErr) {
+          throw new Error(
+            t(
+              `Could not save new slots (${insertErr.message}). Please review your slots and tap Save again.`,
+              `تعذر حفظ المواعيد الجديدة (${insertErr.message}). يرجى مراجعة المواعيد والمحاولة مرة أخرى.`,
+              `Impossible d'enregistrer les nouveaux créneaux (${insertErr.message}). Veuillez réessayer.`
+            )
+          );
+        }
         if (newScheds) setDbSchedules(newScheds);
       } else {
         setDbSchedules([]);
@@ -428,7 +552,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       }, 1200);
     } catch (err: any) {
       console.error('Error saving schedule:', err);
-      alert(t('Failed to save schedule: ', 'فشل حفظ الجدول: ') + (err?.message || err));
+      alert(t('Failed to save schedule: ', 'فشل حفظ الجدول: ', 'Échec de l\'enregistrement du planning : ') + (err?.message || err));
     } finally {
       setIsSavingSchedule(false);
     }
@@ -519,7 +643,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     });
 
     if (sent) {
-      setActiveMessages(prev => prev.map(m => m.id === tempId ? sent : m));
+      setActiveMessages(prev => {
+        if (prev.some(m => m.id === sent.id)) return prev.filter(m => m.id !== tempId);
+        return prev.map(m => m.id === tempId ? sent : m);
+      });
+    } else {
+      setActiveMessages(prev => prev.filter(m => m.id !== tempId));
+      setReplyInput(text);
     }
   };
 
@@ -527,7 +657,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     if (!user?.id) return;
     const { data, error } = await supabase
       .from('tutors')
-      .select('id, status, rating, review_count, bio, hourly_rate, category, subjects, languages, experience_years, avatar_url, video_url')
+      .select('id, status, rating, review_count, bio, hourly_rate, category, subjects, languages, experience_years, avatar_url, video_url, meeting_settings')
       .eq('user_id', user.id)
       .maybeSingle();
 
@@ -543,14 +673,28 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       const revCount = Number(data.review_count || 0);
       setDbReviewCount(revCount);
       setDbRating(revCount > 0 && data.rating != null ? Number(data.rating) : null);
-      setEditBio(data.bio || '');
-      setEditHourlyRate(Number(data.hourly_rate || 0));
-      setEditCategory(data.category || '');
-      setEditSubjects(Array.isArray(data.subjects) ? data.subjects : []);
-      setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
-      setEditExperienceYears(Number(data.experience_years || 0));
-      setEditAvatarUrl(data.avatar_url || '');
+      setSavedBio(data.bio || '');
+      setSavedCategory(data.category || '');
+      if (!isEditingProfileModalRef.current) {
+        setEditBio(data.bio || '');
+        setEditHourlyRate(Number(data.hourly_rate || 0));
+        setEditCategory(data.category || '');
+        setEditSubjects(Array.isArray(data.subjects) ? data.subjects : []);
+        setEditLanguages(Array.isArray(data.languages) ? data.languages : []);
+        setEditExperienceYears(Number(data.experience_years || 0));
+        setEditAvatarUrl(data.avatar_url || '');
+      }
       setTutorVideoUrl(data.video_url || '');
+      if (data.meeting_settings && typeof data.meeting_settings === 'object') {
+        meetingSettingsRef.current = data.meeting_settings as Record<string, any>;
+        const dbBanner = (data.meeting_settings as { bannerUrl?: string }).bannerUrl;
+        if (dbBanner) {
+          setEditBannerUrl(dbBanner);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(`tm_banner_${user.id}`, dbBanner);
+          }
+        }
+      }
 
       const [{ data: scheds }, { data: sessData }, { data: qData }] = await Promise.all([
         supabase.from('schedules').select('*').eq('tutor_id', data.id),
@@ -572,6 +716,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       const studentIds = Array.from(studentIdsSet);
 
       let studentMapping: Record<string, string> = {};
+      let studentAvatarMap: Record<string, string> = {};
       if (studentIds.length > 0) {
         const { data: profiles } = await supabase.rpc('get_participant_profiles', {
           p_user_ids: studentIds
@@ -579,6 +724,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         if (Array.isArray(profiles)) {
           studentMapping = profiles.reduce((acc: any, curr: any) => {
             acc[curr.user_id] = curr.full_name;
+            return acc;
+          }, {});
+          studentAvatarMap = profiles.reduce((acc: any, curr: any) => {
+            if (curr.avatar_url) acc[curr.user_id] = curr.avatar_url;
             return acc;
           }, {});
           setStudentNames(studentMapping);
@@ -595,7 +744,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           return {
             id: q.id,
             studentName: name,
-            studentAvatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=3B82F6&color=fff`,
+            studentAvatar: studentAvatarMap[q.student_id] || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=3B82F6&color=fff`,
             subject: q.subject,
             question: q.question,
             answer: q.answer,
@@ -741,7 +890,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     ? status === 'approved'
     : (status === 'approved' || profile?.status === 'approved');
 
-  const handleStartLesson = async (sessionId: string, _liveRoomId?: string) => {
+  const handleStartLesson = async (sessionId: string, existingLiveRoomId?: string) => {
     if (!isApprovedByAdmin) {
       alert(
         t('Sorry, your tutor account is pending approval by administration. Live class creation will be activated once your profile is approved.', 'عذراً، حسابك كأستاذ ما زال قيد المراجعة والتدقيق من طرف الإدارة. سيتم تفعيل ميزة فتح الحصص المباشرة فور موافقة المسؤول على حسابك.', "Désolé, votre compte enseignant est en attente de validation par l'administration. Les cours en direct seront activés dès l'approbation de votre profil.")
@@ -749,9 +898,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       return;
     }
 
-    // Always create a brand-new unique live room ID for every broadcast so chat & whiteboard start completely fresh
-    const roomId = createFreshLiveRoomId(sessionId || tutorId || user.id);
-    let sessionSubject = profile?.subjects?.[0] || profile?.category || 'Live Lesson';
+    // Reuse an existing non-empty live_room_id so students already in the room are never stranded
+    const matchedSession = sessions.find(s => s.id === sessionId);
+    const reusableRoomId =
+      (existingLiveRoomId || '').trim() ||
+      String(matchedSession?.live_room_id || '').trim();
+    const roomId = reusableRoomId || createFreshLiveRoomId(sessionId || tutorId || user.id);
+    let sessionSubject = matchedSession?.subject || editSubjects[0] || savedCategory || profile?.subjects?.[0] || profile?.category || 'Live Lesson';
     try {
       const { data: updatedSess, error: updateErr } = await supabase
         .from('sessions')
@@ -762,12 +915,27 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
       if (updateErr) {
         console.warn('Notice updating session status to live:', updateErr.message);
-      } else {
-        if (updatedSess?.subject) sessionSubject = updatedSess.subject;
-        setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live', live_room_id: roomId } : s)));
+        alert(
+          t(
+            'Could not start live lesson: ',
+            'تعذر بدء الحصة المباشرة: ',
+            'Impossible de démarrer le cours en direct : '
+          ) + updateErr.message
+        );
+        return;
       }
-    } catch (e) {
+      if (updatedSess?.subject) sessionSubject = updatedSess.subject;
+      setSessions(prev => prev.map(s => (s.id === sessionId ? { ...s, status: 'live', live_room_id: roomId } : s)));
+    } catch (e: any) {
       console.warn('Notice updating session status:', e);
+      alert(
+        t(
+          'Could not start live lesson: ',
+          'تعذر بدء الحصة المباشرة: ',
+          'Impossible de démarrer le cours en direct : '
+        ) + (e?.message || e)
+      );
+      return;
     }
 
     // Broadcast teacher's active live room on public.tutors so booked/following students see LIVE NOW immediately
@@ -806,23 +974,29 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       if (realId) setTutorId(realId);
     }
 
-    // Always generate a fresh unique room ID for every quick live broadcast
-    const roomId = createFreshLiveRoomId(realId || user.id);
-    let liveSubject = profile?.subjects?.[0] || profile?.category || 'Live Zoom Class';
+    let roomId = createFreshLiveRoomId(realId || user.id);
+    let liveSubject = editSubjects[0] || savedCategory || profile?.subjects?.[0] || profile?.category || 'Live Zoom Class';
 
     if (realId) {
       try {
-        const { data: activeSess } = await supabase
+        const { data: todayActiveSessions } = await supabase
           .from('sessions')
-          .select('id, subject')
+          .select('id, subject, status, live_room_id')
           .eq('tutor_id', realId)
           .eq('date', todayStr)
-          .in('status', ['confirmed', 'live'])
-          .order('date', { ascending: true })
-          .limit(1)
-          .maybeSingle();
+          .in('status', ['live', 'confirmed'])
+          .order('start_time', { ascending: true });
+
+        const activeSess =
+          todayActiveSessions?.find(s => s.status === 'live') ||
+          todayActiveSessions?.[0] ||
+          null;
 
         if (activeSess?.id) {
+          const existingRoomId = String(activeSess.live_room_id || '').trim();
+          if (existingRoomId) {
+            roomId = existingRoomId;
+          }
           const { error: liveErr } = await supabase
             .from('sessions')
             .update({ status: 'live', live_room_id: roomId })
@@ -878,14 +1052,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       <Suspense
         fallback={
           <div className="fixed inset-0 z-50 flex items-center justify-center tm-canvas">
-            <div className="w-8 h-8 rounded-full border-[3px] border-[#2563EB]/25 border-t-[#2563EB] animate-spin" />
+            <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
           </div>
         }
       >
         <LiveMeetingRoom
           roomId={activeMeetingRoomId}
           userName={displayName}
-          userAvatar={profile?.avatarUrl}
+          userAvatar={editAvatarUrl || profile?.avatarUrl}
           userId={user.id}
           isTutor={true}
           language={language}
@@ -898,7 +1072,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
       {/* Clean Sticky Glass Header — Maximum Negative Space (Logo + Bell + Avatar only) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20">
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center select-none shrink-0">
             <img
@@ -928,7 +1102,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               className="w-10 h-10 rounded-full overflow-hidden bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white text-sm font-bold select-none shrink-0 ring-2 ring-[var(--tm-border)]"
             >
               {editAvatarUrl ? (
-                <img src={editAvatarUrl} alt={displayName} className="w-full h-full object-cover" />
+                <img
+                  src={editAvatarUrl}
+                  alt={displayName}
+                  onError={() => setEditAvatarUrl('')}
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 displayName.charAt(0).toUpperCase()
               )}
@@ -939,12 +1118,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
       <main key={tab} className="flex-1 overflow-y-auto pb-28">
         {tab === 'home' && (
-          <div className="px-5 pt-6 pb-8 space-y-7">
+          <div className="px-5 pt-6 pb-8 space-y-5">
             {/* Direct Greeting + Compact Quick Action Pills */}
             <section>
               <div className="text-start">
-                <h1 className="text-[24px] font-extrabold leading-[1.3] tm-ink truncate">
-                  {t(`Hi, ${displayName.split(' ')[0]}`, `مرحباً، ${displayName.split(' ')[0]}`, `Bonjour, ${displayName.split(' ')[0]}`)}
+                <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start flex items-baseline gap-1.5 flex-wrap">
+                  <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
+                  <span className="font-black tm-brand-text truncate max-w-full">{displayName.split(' ')[0]}</span>
                 </h1>
                 <p className="text-[13px] tm-ink-muted mt-1 font-medium">
                   {t('Tutor Dashboard', 'لوحة الأستاذ', 'Espace professeur')}
@@ -954,20 +1134,20 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5 mt-5">
+              <div className="grid grid-cols-3 gap-3 mt-5">
                 {[
-                  { Icon: PhPencilSimple, label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
-                  { Icon: PhQuestion, label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
-                  { Icon: PhClock, label: t('Schedule', 'أوقاتي', 'Horaires'), onClick: openScheduleModal },
-                ].map(({ Icon, label, onClick }) => (
+                  { img: '/images/icons/personal.webp', label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
+                  { img: '/images/icons/messages.webp', label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
+                  { img: '/images/icons/schedule.webp', label: t('Schedule', 'أوقاتي', 'Horaires'), onClick: openScheduleModal },
+                ].map(({ img, label, onClick }) => (
                   <button
                     key={label}
                     type="button"
                     onClick={onClick}
-                    className="h-11 px-2 rounded-full tm-surface border tm-card-interactive flex items-center justify-center gap-1.5 select-none"
+                    className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none cursor-pointer"
                   >
-                    <Icon size={16} weight="regular" className="tm-brand-text shrink-0" />
-                    <span className="text-[12px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
+                    <img src={img} alt="" aria-hidden="true" width={20} height={20} decoding="async" className="w-[20px] h-[20px] object-contain shrink-0" />
+                    <span className="text-[12px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
                   </button>
                 ))}
               </div>
@@ -1019,7 +1199,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       className={isAmber ? 'text-[#F59E0B] mb-3.5' : 'tm-brand-text mb-3.5'}
                     />
                     <p className="text-[22px] font-extrabold tm-ink leading-tight tabular-nums">{value}</p>
-                    <p className="text-xs tm-ink-muted font-medium mt-1.5">{label}</p>
+                    <p className="text-xs tm-ink-muted font-medium mt-1">{label}</p>
                   </div>
                 ))}
               </div>
@@ -1036,7 +1216,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <PhChatCircleDots size={24} weight="regular" className="text-white shrink-0" />
                   <div className="min-w-0">
                     <p className="font-bold text-sm truncate">{unanswered} {t('Unanswered Questions', 'أسئلة بانتظار ردك', 'Questions en attente')}</p>
-                    <p className="text-[#DBEAFE] text-xs mt-0.5 truncate">{t('Students are waiting for your reply', 'الطلاب في انتظار إجابتك', 'Les élèves attendent votre réponse')}</p>
+                    <p className="text-[#DBEAFE] text-xs mt-1 truncate">{t('Students are waiting for your reply', 'الطلاب في انتظار إجابتك', 'Les élèves attendent votre réponse')}</p>
                   </div>
                 </div>
                 <PhCaretRight size={18} weight="bold" className={`text-white/80 shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
@@ -1065,8 +1245,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <PhCheckCircle size={20} weight="fill" className="text-emerald-500 shrink-0" />
                         <div className="min-w-0">
-                          <p className="text-sm font-bold tm-ink">{t('Intro video active', 'الفيديو التعريفي مفعّل', 'Vidéo active')}</p>
-                          <p className="text-xs tm-ink-muted truncate mt-0.5">
+                          <p className="text-sm font-bold tm-ink">{t('Intro video active', 'الفيديو التعريفي مفعل', 'Vidéo active')}</p>
+                          <p className="text-xs tm-ink-muted truncate mt-1">
                             {t('Visible on your student profile (≤ 60s)', 'ظاهر للطلاب في ملفك الشخصي (≤ 60 ثانية)', 'Visible sur votre profil (≤ 60s)')}
                           </p>
                         </div>
@@ -1083,7 +1263,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     <>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
-                        <p className="text-xs tm-ink-muted mt-0.5">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصير (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
+                        <p className="text-xs tm-ink-muted mt-1">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصيرا (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
                       </div>
                       <button
                         type="button"
@@ -1116,9 +1296,9 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               </div>
 
               {todaySessions.length > 0 ? (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {todaySessions.map((session) => (
-                    <div key={session.id} className="tm-surface rounded-[20px] border tm-border p-4 text-start space-y-3">
+                    <div key={session.id} className="tm-surface rounded-[20px] border tm-border p-4 text-start space-y-4">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-full bg-[#2563EB] flex items-center justify-center text-white text-sm font-bold shrink-0">
@@ -1126,7 +1306,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold tm-ink text-[15px] truncate">{session.student}</p>
-                            <p className="text-xs tm-ink-muted truncate mt-0.5">{session.subject} · {session.duration}</p>
+                            <p className="text-xs tm-ink-muted truncate mt-1">{session.subject} · {session.duration}</p>
                           </div>
                         </div>
                         <div className="text-end shrink-0">
@@ -1143,7 +1323,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       <button
                         type="button"
                         onClick={() => handleStartLesson(session.id, session.liveRoomId)}
-                        className="w-full h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
+                        className="w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
                       >
                         <PhVideoCamera size={16} weight="fill" />
                         <span>
@@ -1156,18 +1336,18 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   ))}
                 </div>
               ) : (
-                <div className="tm-surface rounded-[20px] border tm-border p-6 text-center flex flex-col items-center">
-                  <PhCalendarBlank size={28} weight="regular" className="tm-brand-text mb-2.5" />
+                <div className="tm-surface rounded-[22px] border tm-border p-6 text-center flex flex-col items-center">
+                  <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" width={44} height={44} loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                   <p className="text-sm font-bold tm-ink">
                     {t('No sessions scheduled today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session aujourd\'hui')}
                   </p>
                   <p className="text-xs tm-ink-muted mt-1 max-w-[240px] leading-relaxed">
-                    {t('Keep your weekly availability updated so students can book with you.', 'حدّث أوقات تفرغك الأسبوعية ليتمكن الطلاب من الحجز معك بسهولة.', 'Mettez à jour vos disponibilités pour recevoir des réservations.')}
+                    {t('Keep your weekly availability updated so students can book with you', 'حدث أوقات تفرغك الأسبوعية ليتمكن الطلاب من الحجز معك بسهولة', 'Mettez à jour vos disponibilités pour recevoir des réservations')}
                   </p>
                   <button
                     type="button"
                     onClick={openScheduleModal}
-                    className="mt-4 h-10 px-5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold active:scale-95 transition-transform"
+                    className="mt-4 h-11 px-5 rounded-full tm-soft-pill tm-brand-text text-xs font-bold cursor-pointer"
                   >
                     {t('Manage Availability', 'تعديل أوقات التفرغ', 'Gérer mes horaires')}
                   </button>
@@ -1178,7 +1358,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         )}
 
         {tab === 'questions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-5">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -1252,6 +1432,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                             value={answerInputs[q.id] || ''}
                             onChange={e => setAnswerInputs(prev => ({ ...prev, [q.id]: e.target.value }))}
                             placeholder={t('Write your answer...', 'اكتب إجابتك هنا...', 'Écrivez votre réponse...')}
+                            aria-label={t('Write your answer', 'اكتب إجابتك هنا', 'Écrivez votre réponse')}
                             rows={2}
                             className="flex-1 px-4 py-3 rounded-2xl tm-surface-subtle border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:outline-none transition-colors resize-none"
                           />
@@ -1283,7 +1464,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           startOfWeek.setDate(today.getDate() - today.getDay());
           const dayLabels =
             language === 'ar'
-              ? ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
+              ? ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت']
               : language === 'fr'
               ? ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam']
               : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -1322,17 +1503,17 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
           };
 
           return (
-            <div className="px-5 pt-6 pb-20 space-y-2 relative">
+            <div className="px-5 pt-6 pb-20 space-y-5 relative">
               {/* Minimal Editorial Top Header (Matches Student Schedule 99%) */}
               <div className="text-start">
                 <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
-                <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-0.5">
+                <h1 className="text-[28px] font-extrabold tm-ink leading-tight mt-1">
                   {headerTitle}
                 </h1>
               </div>
 
               {/* Clean Borderless 7-Day Horizontal Strip */}
-              <section className="pt-4 pb-4">
+              <section className="py-1">
                 <div className="grid grid-cols-7 gap-0.5">
                   {weekDays.map((d, i) => {
                     const isSelected = i === selectedScheduleDayIdx;
@@ -1474,7 +1655,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       >
                         <div className="flex items-baseline justify-between gap-2">
                           <p className="font-bold tm-ink text-[14.5px] truncate">{localizeSlotDay(slot)}</p>
-                          <span className="text-xs tm-brand-text font-bold shrink-0 tabular-nums">
+                          <span dir="ltr" className="text-xs tm-brand-text font-bold shrink-0 tabular-nums">
                             {slot.startTime} – {slot.endTime}
                           </span>
                         </div>
@@ -1486,153 +1667,282 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   );
                 })}
               </section>
-
-              {/* Signature Floating Blue Rounded-Square "+" Action Button */}
-              <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={openScheduleModal}
-                  aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
-                  className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
-                >
-                  <PhPlus size={24} weight="bold" />
-                </button>
-              </div>
             </div>
           );
         })()}
 
         {tab === 'profile' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 text-start">
-            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-              {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
-            </h1>
+          <div className="pb-8 text-start">
+            {/* Full-Bleed Edge-to-Edge Cover Banner */}
+            <div className="relative h-44 sm:h-52 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+              {editBannerUrl && (
+                <img
+                  src={editBannerUrl}
+                  alt=""
+                  onError={() => setEditBannerUrl('')}
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/40 via-black/15 to-transparent"
+              />
+              <label className="absolute top-3 end-3 bg-black/40 backdrop-blur-md text-white border border-white/15 rounded-full px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform select-none shadow-sm">
+                <PhCamera size={14} weight="bold" />
+                <span>{bannerUploading ? t('Uploading', 'جاري الرفع', 'Envoi') : t('Cover', 'الغلاف', 'Couverture')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBannerUpload}
+                  className="hidden"
+                  disabled={bannerUploading}
+                />
+              </label>
+            </div>
 
-            {/* Clean Identity Card */}
-            <section className="tm-surface rounded-[22px] border tm-border p-5 space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="relative shrink-0">
+            {/* Profile Identity & Summary Strip */}
+            <div className="px-5">
+              {/* Overlapping Circular Avatar */}
+              <div className="relative -mt-12 w-24 h-24 shrink-0">
+                <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF] flex items-center justify-center">
                   {editAvatarUrl ? (
                     <img
                       src={editAvatarUrl}
                       alt={displayName}
-                      className="w-16 h-16 rounded-2xl object-cover border tm-border"
+                      onError={() => setEditAvatarUrl('')}
+                      className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-16 h-16 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-extrabold select-none">
+                    <span className="text-[#2563EB] text-3xl font-extrabold select-none">
                       {displayName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                  {status === 'approved' && (
-                    <span className="absolute -bottom-1 -end-1 w-5 h-5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full flex items-center justify-center">
-                      <PhSealCheck size={12} weight="fill" className="text-white" />
                     </span>
                   )}
                 </div>
+                <label
+                  aria-label={t('Upload Profile Photo', 'رفع الصورة الشخصية', 'Changer la photo')}
+                  className="absolute bottom-0 end-0 w-8 h-8 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white ring-2 ring-[var(--tm-canvas)] flex items-center justify-center shadow-sm cursor-pointer active:scale-95 transition-transform"
+                >
+                  <PhCamera size={14} weight="bold" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarUpload}
+                    className="hidden"
+                    disabled={avatarUploading}
+                  />
+                </label>
+              </div>
+
+              {/* Clean Single Header Row */}
+              <div className="flex items-start justify-between gap-3 mt-3">
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-extrabold tm-ink text-[17px] leading-snug truncate">
-                    {language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}
-                  </h2>
-                  <p className="tm-brand-text text-xs font-semibold mt-0.5 truncate">
-                    {profile?.category || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
-                  </p>
-                  <p className="tm-ink-muted text-xs truncate mt-0.5">
-                    <span dir="ltr">{user.email}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h1 className="text-[21px] font-extrabold tm-ink leading-tight truncate">
+                      {language === 'ar' && profile?.nameAr ? profile.nameAr : displayName}
+                    </h1>
+                    {status === 'approved' && (
+                      <PhSealCheck size={19} weight="fill" className="text-[#2563EB] shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-xs font-medium tm-ink-muted mt-1 truncate">
+                    {savedCategory || t('Verified Tutor', 'أستاذ معتمد', 'Professeur vérifié')}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingProfileModal(true)}
+                  className="h-9 px-4 rounded-full bg-[#091747] dark:bg-white text-white dark:text-[#091747] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform select-none"
+                >
+                  <PhPencilSimple size={14} weight="bold" />
+                  <span>{t('Edit', 'تعديل', 'Modifier')}</span>
+                </button>
               </div>
 
-              {profile?.bio && (
-                <p className="text-xs tm-ink-muted leading-relaxed pt-3 border-t tm-border">{profile.bio}</p>
+              {savedBio && (
+                <p dir="auto" className="text-[13.5px] tm-ink-muted leading-relaxed mt-3">
+                  {savedBio}
+                </p>
               )}
 
-              <button
-                type="button"
-                onClick={() => setIsEditingProfileModal(true)}
-                className="w-full h-11 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
-              >
-                <PhPencilSimple size={16} weight="regular" />
-                <span>{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</span>
-              </button>
-            </section>
+              {/* Clean 3-Column Summary Stats Strip */}
+              <div className="mt-5 py-3.5 border-y tm-border grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
+                <div className="px-2">
+                  <PhStar size={16} weight="fill" className="text-[#F59E0B] mx-auto mb-1" />
+                  <p className="tabular-nums text-[15px] font-extrabold tm-ink">
+                    {dbReviewCount > 0 && dbRating != null ? dbRating.toFixed(1) : '—'}
+                  </p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Rating', 'التقييم', 'Note')}</p>
+                </div>
+                <div className="px-2">
+                  <PhUsers size={16} weight="regular" className="tm-brand-text mx-auto mb-1" />
+                  <p className="tabular-nums text-[15px] font-extrabold tm-ink">
+                    {totalStudents}
+                  </p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Students', 'الطلاب', 'Élèves')}</p>
+                </div>
+                <div className="px-2">
+                  <PhWallet size={16} weight="regular" className="tm-brand-text mx-auto mb-1" />
+                  <p className="tabular-nums text-[15px] font-extrabold tm-ink truncate">
+                    {editHourlyRate > 0 ? (
+                      <>
+                        {editHourlyRate}{' '}
+                        <span className="text-xs font-bold">{CURRENCY_CODE}</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </p>
+                  <p className="text-[11px] tm-ink-muted mt-0.5">{t('Rate', 'السعر', 'Tarif')}</p>
+                </div>
+              </div>
+            </div>
 
-            {/* My Stats — Clean Grouped Hairline List */}
-            <section>
-              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                {t('My Stats', 'إحصاءاتي', 'Mes stats')}
-              </h3>
-              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
-                {[
-                  { label: t('Total Students', 'إجمالي الطلاب', 'Total des élèves'), value: String(totalStudents), Icon: PhUsers },
-                  { label: t('Sessions Completed', 'الحصص المكتملة', 'Sessions terminées'), value: String(completedSessions), Icon: PhBookOpenText },
-                  { label: t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne'), value: dbReviewCount > 0 && dbRating != null ? `${dbRating.toFixed(1)} (${dbReviewCount})` : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis'), Icon: PhStar, isAmber: true },
-                  { label: t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels'), value: `${totalEarnings.toLocaleString()} ${CURRENCY_CODE}`, Icon: PhWallet },
-                ].map(({ label, value, Icon, isAmber }) => (
-                  <div key={label} className="flex items-center justify-between gap-3 px-4 py-3.5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Icon size={19} weight="regular" className={isAmber ? 'text-[#F59E0B] shrink-0' : 'tm-brand-text shrink-0'} />
-                      <span className="text-sm tm-ink-muted font-medium truncate">{label}</span>
-                    </div>
-                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">{value}</span>
+            {/* Cohesive Lower Profile Sections */}
+            <div className="px-5 mt-6 space-y-6">
+              {/* Intro Video Section */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="font-extrabold tm-ink text-[16px] inline-flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                    {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setIsVideoModalOpen(true)}
+                    className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                  >
+                    {tutorVideoUrl ? t('Manage', 'إدارة', 'Gérer') : t('Add Video', 'إضافة فيديو', 'Ajouter')}
+                  </button>
+                </div>
+                {tutorVideoUrl ? (
+                  <div className="tm-surface rounded-[20px] border tm-border p-3.5">
+                    <TutorVideoIntro
+                      videoUrl={tutorVideoUrl}
+                      tutorName={displayName}
+                      language={language}
+                      hideHeading
+                    />
                   </div>
-                ))}
-              </div>
-            </section>
+                ) : (
+                  <div className="tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold tm-ink">{t('No intro video yet', 'لا يوجد فيديو تعريفي بعد', 'Pas encore de vidéo')}</p>
+                      <p className="text-xs tm-ink-muted mt-1">{t('Add a short intro (max 1 min) to attract students', 'أضف فيديو قصيرا (دقيقة كحد أقصى) لجذب الطلاب', 'Ajoutez une vidéo (1 min max) pour attirer les élèves')}</p>
+                    </div>
+                    <PhVideoCamera size={22} weight="regular" className="tm-brand-text shrink-0" />
+                  </div>
+                )}
+              </section>
 
-            {/* Settings — Language & Dark Mode */}
-            <section>
-              <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                {t('Settings', 'الإعدادات', 'Paramètres')}
-              </h3>
-              <div className="tm-surface rounded-[22px] border tm-border overflow-hidden tm-divider">
+              {/* My Stats — Clean Grouped Hairline List */}
+              <section>
+                <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  {t('My Stats', 'إحصاءاتي', 'Mes stats')}
+                </h3>
+                <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhUsers size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Total Students', 'إجمالي الطلاب', 'Total des élèves')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      {totalStudents}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhBookOpenText size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Sessions Completed', 'الحصص المكتملة', 'Sessions terminées')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      {completedSessions}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhStar size={19} weight="regular" className="text-[#F59E0B] shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      {dbReviewCount > 0 && dbRating != null
+                        ? `${dbRating.toFixed(1)} (${dbReviewCount})`
+                        : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PhWallet size={19} weight="regular" className="tm-brand-text shrink-0" />
+                      <span className="text-sm tm-ink-muted font-medium truncate">
+                        {t('Monthly Earnings', 'الأرباح الشهرية', 'Revenus mensuels')}
+                      </span>
+                    </div>
+                    <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
+                      {totalEarnings} {CURRENCY_CODE}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Settings — Language & Dark Mode */}
+              <section>
+                <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  {t('Settings', 'الإعدادات', 'Paramètres')}
+                </h3>
+                <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
+                    className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  >
+                    <PhTranslate size={20} weight="regular" className="tm-brand-text shrink-0" />
+                    <span className="flex-1 text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
+                    <span className="text-xs font-medium tm-ink-muted shrink-0">
+                      {language === 'en' ? 'English' : language === 'ar' ? 'العربية' : 'Français'}
+                    </span>
+                    <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
+                    className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  >
+                    {themeMode === 'light'
+                      ? <PhMoonStars size={20} weight="regular" className="tm-brand-text shrink-0" />
+                      : <PhSunDim size={20} weight="regular" className="text-amber-400 shrink-0" />}
+                    <span className="flex-1 text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
+                    <span className="text-xs font-medium tm-ink-muted shrink-0">
+                      {themeMode === 'light' ? t('Light', 'نهاري', 'Clair') : t('Dark', 'ليلي', 'Sombre')}
+                    </span>
+                    <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </section>
+
+              {/* Sign Out */}
+              <section className="pt-1 pb-2">
                 <button
                   type="button"
-                  onClick={() => onChangeLanguage(language === 'en' ? 'ar' : language === 'ar' ? 'fr' : 'en')}
-                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
+                  onClick={onLogout}
+                  className="w-full h-12 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
                 >
-                  <PhTranslate size={20} weight="regular" className="tm-brand-text shrink-0" />
-                  <span className="flex-1 text-sm font-bold tm-ink">{t('Language', 'اللغة', 'Langue')}</span>
-                  <span className="text-xs font-medium tm-ink-muted shrink-0">
-                    {language === 'en' ? 'English' : language === 'ar' ? 'العربية' : 'Français'}
-                  </span>
-                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
+                  <PhSignOut size={18} weight="regular" />
+                  <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setThemeMode(prev => prev === 'light' ? 'dark' : 'light')}
-                  className="w-full flex items-center gap-3.5 px-4 py-3.5 text-start active:opacity-80 transition-opacity select-none"
-                >
-                  {themeMode === 'light'
-                    ? <PhMoonStars size={20} weight="regular" className="tm-brand-text shrink-0" />
-                    : <PhSunDim size={20} weight="regular" className="text-amber-400 shrink-0" />}
-                  <span className="flex-1 text-sm font-bold tm-ink">{t('Appearance', 'المظهر', 'Apparence')}</span>
-                  <span className="text-xs font-medium tm-ink-muted shrink-0">
-                    {themeMode === 'light' ? t('Light', 'نهاري', 'Clair') : t('Dark', 'ليلي', 'Sombre')}
-                  </span>
-                  <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-            </section>
-
-            {/* Sign Out */}
-            <section className="pt-1 pb-2">
-              <button
-                type="button"
-                onClick={onLogout}
-                className="w-full h-12 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none"
-              >
-                <PhSignOut size={18} weight="regular" />
-                <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
-              </button>
-              <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
-            </section>
+                <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
+              </section>
+            </div>
           </div>
         )}
         {tab === 'messages' && (
-          <div className="px-5 pt-6 pb-8 space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-5">
             {!selectedConv ? (
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-3">
@@ -1653,13 +1963,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     value={convSearch}
                     onChange={e => setConvSearch(e.target.value)}
                     placeholder={t('Search student or message...', 'ابحث عن طالب أو رسالة...', 'Rechercher un élève ou un message...')}
+                    aria-label={t('Search student or message', 'ابحث عن طالب أو رسالة', 'Rechercher un élève ou un message')}
                     className="w-full h-12 ps-11 pe-4 rounded-full tm-surface border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                   />
                 </div>
 
                 {conversations.length === 0 ? (
                   <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
-                    <PhChatCircleDots size={34} weight="regular" className="tm-brand-text mb-1" />
+                    <img src="/images/icons/messages.webp" alt="" aria-hidden="true" width={48} height={48} loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
                     <p className="text-sm font-bold tm-ink">
                       {t('No student conversations yet', 'لا توجد محادثات طلاب حتى الآن', 'Aucune conversation pour le moment')}
                     </p>
@@ -1726,7 +2037,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   />
                   <div className="min-w-0 flex-1">
                     <h2 className="font-bold tm-ink text-[15px] truncate">{selectedConv.participantName}</h2>
-                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">{t('Active conversation', 'محادثة نشطة', 'Conversation active')}</p>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-1">{t('Active conversation', 'محادثة نشطة', 'Conversation active')}</p>
                   </div>
                 </div>
 
@@ -1769,13 +2080,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 tm-surface p-2 rounded-full border tm-border">
+                <div className="flex items-center gap-2 tm-surface p-2 rounded-full border tm-border focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-blue-500/20 transition-colors">
                   <input
                     type="text"
                     value={replyInput}
                     onChange={e => setReplyInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleTeacherSendReply()}
-                    placeholder={t('Write a reply...', 'اكتب رداً للطالب...', 'Écrire une réponse...')}
+                    placeholder={t('Write a reply...', 'اكتب ردا للطالب...', 'Écrire une réponse...')}
+                    aria-label={t('Write a reply', 'اكتب ردا للطالب', 'Écrire une réponse')}
                     className="flex-1 h-10 px-4 bg-transparent text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:outline-none"
                   />
                   <button
@@ -1794,6 +2106,20 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         )}
       </main>
 
+      {/* Signature Floating Blue Rounded-Square "+" Action Button (sibling of main so tm-stagger transform never traps fixed positioning) */}
+      {tab === 'schedule' && (
+        <div className="fixed bottom-[86px] left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+          <button
+            type="button"
+            onClick={openScheduleModal}
+            aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
+            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
+          >
+            <PhPlus size={24} weight="bold" />
+          </button>
+        </div>
+      )}
+
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (Matches StudentApp) */}
       {(() => {
         const navTabs: { id: Tab; Icon: any; label: string; badge?: number }[] = [
@@ -1806,7 +2132,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         const activeIdx = Math.max(0, navTabs.findIndex(item => item.id === tab));
         const isRtl = language === 'ar';
         return (
-          <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+          <nav
+            aria-label={t('Main navigation', 'التنقل الرئيسي', 'Navigation principale')}
+            className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full"
+          >
             <div className="relative grid grid-cols-5 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto">
               <div
                 aria-hidden="true"
@@ -1819,6 +2148,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <button
                     key={id}
                     type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       setTab(id);
                       if (id !== 'messages') setSelectedConv(null);
@@ -1846,29 +2176,34 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 );
               })}
             </div>
-          </div>
+          </nav>
         );
       })()}
 
       {/* Profile Edit Modal */}
       {isEditingProfileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingProfileModal(false)} />
-          <div className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsEditingProfileModal(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}
+            className="relative w-full max-w-md max-h-[88dvh] overflow-y-auto tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 text-start tm-dialog-pop"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Profile', 'تعديل الملف الشخصي', 'Modifier le profil')}</h3>
               <button
                 type="button"
                 onClick={() => setIsEditingProfileModal(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {profileSuccessMsg && (
-              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2 animate-slide-down">
                 <PhCheckCircle size={16} weight="fill" />
                 <span>{profileSuccessMsg}</span>
               </div>
@@ -1943,7 +2278,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       setNewSubjectInput('');
                     }}
                     aria-label={t('Add', 'إضافة', 'Ajouter')}
-                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 tm-pressable"
                   >
                     <PhPlus size={18} weight="bold" />
                   </button>
@@ -1952,7 +2287,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   {editSubjects.map(s => (
                     <span key={s} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-brand-text border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {s}
-                      <button type="button" onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))} className="hover:text-red-500">
+                      <button
+                        type="button"
+                        onClick={() => setEditSubjects(prev => prev.filter(x => x !== s))}
+                        aria-label={t(`Remove ${s}`, `حذف ${s}`, `Supprimer ${s}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500 tm-pressable"
+                      >
                         <PhX size={12} weight="bold" />
                       </button>
                     </span>
@@ -1987,7 +2327,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       setNewLanguageInput('');
                     }}
                     aria-label={t('Add', 'إضافة', 'Ajouter')}
-                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 active:scale-95 transition-transform"
+                    className="w-11 h-11 bg-[#2563EB] text-white rounded-2xl flex items-center justify-center shrink-0 tm-pressable"
                   >
                     <PhPlus size={18} weight="bold" />
                   </button>
@@ -1996,7 +2336,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   {editLanguages.map(l => (
                     <span key={l} className="inline-flex items-center gap-1.5 tm-surface-subtle tm-ink border tm-border text-xs font-semibold px-3 py-1 rounded-full">
                       {l}
-                      <button type="button" onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))} className="hover:text-red-500">
+                      <button
+                        type="button"
+                        onClick={() => setEditLanguages(prev => prev.filter(x => x !== l))}
+                        aria-label={t(`Remove ${l}`, `حذف ${l}`, `Supprimer ${l}`)}
+                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center rounded-full hover:text-red-500 tm-pressable"
+                      >
                         <PhX size={12} weight="bold" />
                       </button>
                     </span>
@@ -2005,7 +2350,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               </div>
 
               {/* Experience & Hourly Price */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-bold tm-ink block mb-1.5">{t('Years of Experience', 'سنوات الخبرة', 'Années d\'expérience')}</label>
                   <input
@@ -2030,7 +2375,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-4 pt-2">
               <button
                 type="button"
                 onClick={() => setIsEditingProfileModal(false)}
@@ -2054,22 +2399,27 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {/* Schedule Edit Modal */}
       {isEditingScheduleModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsEditingScheduleModal(false)} />
-          <div className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsEditingScheduleModal(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}
+            className="relative w-full max-w-md tm-surface rounded-[26px] p-5 shadow-2xl space-y-4 border tm-border z-10 max-h-[85vh] overflow-y-auto text-start tm-dialog-pop"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <h3 className="font-extrabold tm-ink text-base">{t('Edit Availability', 'تعديل أوقات التفرغ', 'Modifier le planning')}</h3>
               <button
                 type="button"
                 onClick={() => setIsEditingScheduleModal(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink active:scale-95 transition-transform"
+                className="w-9 h-9 rounded-full tm-surface-subtle border tm-border flex items-center justify-center tm-ink tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>
             </div>
 
             {scheduleSuccessMsg && (
-              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2">
+              <div className="p-3 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold text-xs rounded-2xl flex items-center gap-2 animate-slide-down">
                 <PhCheckCircle size={16} weight="fill" />
                 <span>{scheduleSuccessMsg}</span>
               </div>
@@ -2090,7 +2440,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     >
                       {[
                         { val: 'Sunday', ar: 'الأحد', fr: 'Dimanche' },
-                        { val: 'Monday', ar: 'الإثنين', fr: 'Lundi' },
+                        { val: 'Monday', ar: 'الاثنين', fr: 'Lundi' },
                         { val: 'Tuesday', ar: 'الثلاثاء', fr: 'Mardi' },
                         { val: 'Wednesday', ar: 'الأربعاء', fr: 'Mercredi' },
                         { val: 'Thursday', ar: 'الخميس', fr: 'Jeudi' },
@@ -2103,7 +2453,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       ))}
                     </select>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="min-w-0">
                       <label className="block text-[11px] font-semibold tm-ink-muted mb-1">
                         {t('From', 'من', 'De')}
@@ -2133,7 +2483,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <button
                   type="button"
                   onClick={handleAddSlot}
-                  className="w-full h-10 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
+                  className="w-full h-11 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full text-xs font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-1.5"
                 >
                   <PhPlus size={15} weight="bold" />
                   <span>{t('Add Slot', 'إضافة موعد', 'Ajouter')}</span>
@@ -2144,24 +2494,24 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <p className="text-xs font-bold tm-ink">{t('Current Slots', 'المواعيد الحالية', 'Créneaux actuels')}</p>
                 {editScheduleList.map((slot, i) => (
                   <div key={i} className="flex items-center justify-between px-4 py-3 tm-surface border tm-border rounded-2xl">
-                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · {slot.startTime} – {slot.endTime}</span>
+                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · <span dir="ltr">{slot.startTime} – {slot.endTime}</span></span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSlot(i)}
                       aria-label={t('Remove', 'حذف', 'Supprimer')}
-                      className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center"
+                      className="w-8 h-8 rounded-full text-red-500 hover:bg-red-500/10 flex items-center justify-center tm-pressable"
                     >
                       <PhX size={16} weight="bold" />
                     </button>
                   </div>
                 ))}
                 {editScheduleList.length === 0 && (
-                  <p className="text-xs tm-ink-muted text-center py-4">{t('No slots added yet', 'لم يتم إضافة مواعيد بعد', 'Aucun créneau ajouté')}</p>
+                  <p className="text-xs tm-ink-muted text-center py-4">{t('No slots added yet', 'لم تتم إضافة مواعيد بعد', 'Aucun créneau ajouté')}</p>
                 )}
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-4 pt-2">
               <button
                 type="button"
                 onClick={() => setIsEditingScheduleModal(false)}
@@ -2185,14 +2535,19 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
       {/* Tutor Intro Video Modal (Strict <= 60s, Direct Supabase Storage Upload) */}
       {isVideoModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsVideoModalOpen(false)} />
-          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setIsVideoModalOpen(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
+            className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto tm-surface rounded-t-[28px] sm:rounded-[26px] border-t sm:border tm-border p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] sm:pb-5 shadow-2xl space-y-5 z-10 text-start tm-sheet-rise sm:tm-dialog-pop"
+          >
             <div className="flex items-center justify-between border-b tm-border pb-3.5">
               <div>
                 <h3 className="font-extrabold tm-ink text-base">
                   {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
                 </h3>
-                <p className="text-xs tm-ink-muted mt-0.5">
+                <p className="text-xs tm-ink-muted mt-1">
                   {t('Shown to students on your profile (max 60s)', 'يظهر للطلاب في صفحتك التعريفية (الحد الأقصى دقيقة)', 'Visible sur votre profil élève (60s max)')}
                 </p>
               </div>
@@ -2200,7 +2555,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 type="button"
                 onClick={() => setIsVideoModalOpen(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center shrink-0 tm-pressable"
               >
                 <PhX size={18} weight="regular" />
               </button>

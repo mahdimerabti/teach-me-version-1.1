@@ -1094,6 +1094,22 @@ body.theme-dark .glass-nav-bar {
   opacity: 0;
 }
 
+/* Flat pill surface used by ported interactive controls. */
+.tm-soft-pill {
+  background-color: var(--tm-surface-muted);
+  border: 1px solid var(--tm-border);
+  color: var(--tm-ink);
+}
+
+/* Small tactile press feedback shared by interactive controls. */
+.tm-pressable {
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.tm-pressable:active {
+  transform: scale(0.96);
+  transition-duration: 70ms;
+}
+
 /* ==========================================================================
    Reduced motion: users who ask the OS to calm animations get a still UI.
    ========================================================================== */

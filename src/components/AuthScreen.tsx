@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { makeT } from '../i18n';
 import { CircleNotch, CheckCircle, Warning, Globe, CaretDown, Check } from '@phosphor-icons/react';
 import { supabase, authLog } from '../lib/supabase';
 import { isAndroidNative, performAndroidGoogleSignIn, getSafeRedirectUrl, checkGoogleProviderEnabled } from '../lib/androidAuth';
 import { validatePasswordStrength } from '../lib/security';
 import { pushBackHistoryState, useBackHandler } from '../lib/backNavigation';
+import OtpVerifyStep from './OtpVerifyStep';
 
 type Role = 'student' | 'tutor' | 'admin';
 type AuthMode = 'welcome' | 'login' | 'register' | 'forgot';
@@ -89,6 +90,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState('');
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [showOtpVerify, setShowOtpVerify] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langPickerRef = useRef<HTMLDivElement>(null);
@@ -122,15 +126,61 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       setMode('login');
       if (initialBanner.type === 'error' || initialBanner.type === 'warning') {
         setError(initialBanner.message);
+        if (initialBanner.type === 'warning') {
+          setShowResendVerification(true);
+        }
       } else {
         setSuccessInfo(initialBanner.message);
       }
     }
   }, [initialBanner]);
 
+  const handleResendVerification = async () => {
+    const trimmedEmail = form.email.trim();
+    if (!trimmedEmail) {
+      setError(
+        t(
+          'Please enter your email address first',
+          'يرجى إدخال بريدك الإلكتروني أولاً',
+          'Veuillez d\'abord saisir votre adresse e-mail'
+        )
+      );
+      return;
+    }
+    setResendingVerification(true);
+    setError('');
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: trimmedEmail,
+        options: { emailRedirectTo: getSafeRedirectUrl() }
+      });
+      if (resendErr) throw resendErr;
+      setSuccessInfo(
+        t(
+          'Verification code resent! Please check your inbox and spam folder.',
+          'تمت إعادة إرسال رمز التحقق! يرجى التحقق من صندوق الوارد والبريد العشوائي.',
+          'Code de vérification renvoyé ! Vérifiez votre boîte de réception et vos spams.'
+        )
+      );
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          t(
+            'Could not resend verification email. Please try again shortly.',
+            'تعذرت إعادة إرسال رسالة التفعيل. يرجى المحاولة بعد قليل.',
+            'Impossible de renvoyer l\'e-mail de vérification. Réessayez plus tard.'
+          )
+      );
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setShowResendVerification(false);
     const trimmedEmail = form.email.trim();
     const inputPassword = form.password.trim();
 
@@ -260,13 +310,13 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
         if (!activeSession) {
           setSuccessInfo(
             t(
-              'Account created! We sent a confirmation email to your inbox. Please click the confirmation link before signing in.',
-              'تم إنشاء الحساب! أرسلنا رسالة تأكيد إلى بريدك الإلكتروني. يرجى فتح الرسالة والضغط على رابط التأكيد قبل تسجيل الدخول.',
-              'Compte créé ! Un e-mail de confirmation a été envoyé. Veuillez cliquer sur le lien avant de vous connecter.'
+              'We sent an 8-digit verification code to your email. Enter it below to activate your account.',
+              'أرسلنا رمز تحقق مكوّناً من 8 أرقام إلى بريدك الإلكتروني. أدخله بالأسفل لتفعيل حسابك.',
+              'Nous avons envoyé un code de vérification à 8 chiffres à votre e-mail. Saisissez-le ci-dessous.'
             )
           );
-          setForm((prev) => ({ ...prev, password: '' }));
-          setMode('login');
+          setShowResendVerification(true);
+          setShowOtpVerify(true);
           setLoading(false);
           return;
         }
@@ -467,11 +517,24 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           'البريد الإلكتروني أو كلمة المرور غير صالحة. يرجى المحاولة مرة أخرى.',
           'E-mail ou mot de passe incorrect. Veuillez réessayer.'
         );
-      } else if (err.message?.includes('Email not confirmed')) {
+      } else if (err.message?.toLowerCase().includes('email not confirmed')) {
+        setShowResendVerification(true);
         msg = t(
           'Email not confirmed. Please check your inbox for the confirmation link.',
-          'البريد الإلكتروني غير مأكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
+          'البريد الإلكتروني غير مؤكد. يرجى مراجعة صندوق البريد لرابط التأكيد.',
           'Veuillez confirmer votre adresse e-mail.'
+        );
+      } else if (err.message?.toLowerCase().includes('error sending confirmation email') || err.message?.toLowerCase().includes('error sending')) {
+        msg = t(
+          'We could not send the confirmation email right now. Please try again shortly or sign in with Google.',
+          'تعذر إرسال رسالة التأكيد حاليا. يرجى المحاولة بعد قليل أو استخدام تسجيل الدخول بجوجل.',
+          'Impossible d\'envoyer l\'e-mail de confirmation pour le moment. Réessayez plus tard ou continuez avec Google.'
+        );
+      } else if (err.message?.toLowerCase().includes('rate limit') || err.status === 429) {
+        msg = t(
+          'Too many attempts. Please wait a minute and try again.',
+          'محاولات كثيرة متتالية. يرجى الانتظار دقيقة والمحاولة مرة أخرى.',
+          'Trop de tentatives. Veuillez patienter une minute avant de réessayer.'
         );
       } else if (err.message?.toLowerCase().includes('failed to fetch') || err.name === 'TypeError') {
         msg = t(
@@ -579,6 +642,94 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     }
   };
 
+  const handleVerifyOtp = useCallback(async (rawCode: string) => {
+    const trimmedEmail = form.email.trim();
+    const token = rawCode.trim().replace(/\D/g, '');
+    if (token.length < 8) {
+      setError(
+        t(
+          'Please enter the 8-digit verification code',
+          'يرجى إدخال رمز التحقق المكوّن من 8 أرقام',
+          'Veuillez saisir le code de vérification à 8 chiffres'
+        )
+      );
+      return;
+    }
+
+    setError('');
+    setLoading(true);
+    try {
+      const { data: verifyData, error: verifyErr } = await supabase.auth.verifyOtp({
+        email: trimmedEmail,
+        token,
+        type: 'signup'
+      });
+      if (verifyErr) throw verifyErr;
+
+      const user = verifyData?.user;
+      if (!user) {
+        throw new Error(
+          t(
+            'Verification failed. Please request a new code.',
+            'فشل التحقق. يرجى طلب رمز جديد.',
+            'Échec de la vérification. Veuillez demander un nouveau code.'
+          )
+        );
+      }
+
+      const createdRole: Role = role === 'tutor' ? 'tutor' : 'student';
+      const defaultName = (
+        form.name.trim() ||
+        user.user_metadata?.full_name ||
+        trimmedEmail.split('@')[0]
+      ).slice(0, 100);
+
+      try {
+        await supabase.from('profiles').upsert(
+          { user_id: user.id, full_name: defaultName, role: createdRole },
+          { onConflict: 'user_id' }
+        );
+      } catch (_) { }
+
+      if (createdRole === 'tutor') {
+        try {
+          await supabase.from('tutors').upsert(
+            {
+              user_id: user.id,
+              name: defaultName,
+              name_ar: defaultName,
+              email: trimmedEmail,
+              status: 'pending',
+              is_verified: false
+            },
+            { onConflict: 'user_id', ignoreDuplicates: true }
+          );
+        } catch (_) { }
+      }
+
+      const newUser = { name: defaultName, email: trimmedEmail, role: createdRole, id: user.id };
+      localStorage.setItem('tm_user_session', JSON.stringify(newUser));
+      setShowOtpVerify(false);
+      onAuth(newUser);
+    } catch (err: any) {
+      setSuccessInfo('');
+      const lowerMsg = (err?.message || '').toLowerCase();
+      if (lowerMsg.includes('expired') || lowerMsg.includes('invalid') || lowerMsg.includes('token')) {
+        setError(
+          t(
+            'Invalid or expired code. Please check it or resend a new code.',
+            'الرمز غير صحيح أو منتهي الصلاحية. تأكد منه أو أعد إرسال رمز جديد.',
+            'Code invalide ou expiré. Vérifiez-le ou demandez un nouveau code.'
+          )
+        );
+      } else {
+        setError(err?.message || t('Verification failed', 'فشل التحقق', 'Échec de la vérification'));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [form.email, form.name, role, onAuth, t]);
+
   const switchMode = (next: AuthMode, fromBack = false) => {
     if (!fromBack && next !== 'welcome' && next !== mode) {
       pushBackHistoryState(`auth-${next}`);
@@ -587,9 +738,17 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
     setMode(next);
     setError('');
     setSuccessInfo('');
+    setShowResendVerification(false);
+    setShowOtpVerify(false);
   };
 
   useBackHandler(() => {
+    if (showOtpVerify) {
+      setShowOtpVerify(false);
+      setError('');
+      setSuccessInfo('');
+      return true;
+    }
     if (mode === 'forgot') {
       switchMode('login', true);
       return true;
@@ -599,7 +758,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
       return true;
     }
     return false;
-  }, mode !== 'welcome');
+  }, mode !== 'welcome' || showOtpVerify);
 
   const AnimatedEyeIcon = (
     <svg
@@ -761,7 +920,15 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => switchMode(mode === 'forgot' ? 'login' : 'welcome', true)}
+              onClick={() => {
+                if (showOtpVerify) {
+                  setShowOtpVerify(false);
+                  setError('');
+                  setSuccessInfo('');
+                } else {
+                  switchMode(mode === 'forgot' ? 'login' : 'welcome', true);
+                }
+              }}
               aria-label={t('Back', 'رجوع', 'Retour')}
               className="w-9 h-9 rounded-full border border-white/40 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white inline-flex items-center justify-center active:scale-90 transition-all duration-150 select-none lg:border-slate-300/70 lg:bg-white lg:text-[#0F172A] lg:shadow-[0_1px_2px_rgba(15,23,42,0.06)] lg:backdrop-blur-none lg:hover:bg-slate-50"
             >
@@ -788,19 +955,22 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
           <div className="w-10 h-1 rounded-full bg-slate-900/15 mx-auto mb-5 lg:hidden" />
 
           <h1 className="text-[28px] font-extrabold leading-tight text-[#0F172A] mb-5 lg:mb-4 text-start">
-            {mode === 'login'
+            {showOtpVerify
+              ? t('Verify Email', '????? ?????? ??????????', 'V?rifier l\'e-mail')
+              : mode === 'login'
               ? t('Sign In', 'تسجيل الدخول', 'Connexion')
               : mode === 'register'
                 ? t('Sign Up', 'إنشاء حساب', 'Inscription')
                 : t('Reset Password', 'استعادة كلمة المرور', 'Mot de passe oublié')}
           </h1>
 
-          {mode !== 'forgot' && (
+          {mode !== 'forgot' && !showOtpVerify && (
             <div className="flex bg-[#F5F8FF]/90 border border-slate-300/60 p-1 rounded-full mb-5 lg:mb-4 gap-1">
               <button
                 type="button"
+                aria-pressed={role === 'student'}
                 onClick={() => setRole('student')}
-                className={`flex-1 h-10 rounded-full text-base font-bold transition-colors duration-150 select-none ${role === 'student'
+                className={`flex-1 h-10 rounded-full text-base font-bold tm-pressable select-none ${role === 'student'
                   ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
                   : 'text-slate-600 hover:text-[#0F172A]'
                   }`}
@@ -809,8 +979,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               </button>
               <button
                 type="button"
+                aria-pressed={role === 'tutor'}
                 onClick={() => setRole('tutor')}
-                className={`flex-1 h-10 rounded-full text-base font-bold transition-colors duration-150 select-none ${role === 'tutor'
+                className={`flex-1 h-10 rounded-full text-base font-bold tm-pressable select-none ${role === 'tutor'
                   ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
                   : 'text-slate-600 hover:text-[#0F172A]'
                   }`}
@@ -820,6 +991,25 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
             </div>
           )}
 
+          {showOtpVerify ? (
+            <OtpVerifyStep
+              email={form.email.trim()}
+              role={role}
+              language={language}
+              loading={loading}
+              resending={resendingVerification}
+              error={error}
+              successInfo={successInfo}
+              onVerify={handleVerifyOtp}
+              onResend={handleResendVerification}
+              onClearError={() => setError('')}
+              onChangeEmail={() => {
+                setShowOtpVerify(false);
+                setError('');
+                setSuccessInfo('');
+              }}
+            />
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4 lg:space-y-3">
             {mode === 'register' && (
               <div>
@@ -834,7 +1024,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                   placeholder={t('Your full name', 'الاسم الكامل', 'Nom complet')}
                   value={form.name}
                   onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  className="w-full h-[52px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-400 text-base font-medium focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                  className="w-full h-[52px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-500 text-base font-medium focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                 />
               </div>
             )}
@@ -852,7 +1042,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                 placeholder="name@email.com"
                 value={form.email}
                 onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                className="w-full h-[52px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-400 text-base font-medium text-start focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                className="w-full h-[52px] px-5 rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-500 text-base font-medium text-start focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
               />
             </div>
 
@@ -870,7 +1060,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                     placeholder="••••••••"
                     value={form.password}
                     onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                    className="w-full h-[52px] ps-5 pe-[52px] rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-400 text-base font-medium focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
+                    className="w-full h-[52px] ps-5 pe-[52px] rounded-full border-[1.5px] border-slate-300/70 bg-white/85 text-[#0F172A] placeholder:text-slate-500 text-base font-medium focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15 transition-colors"
                   />
                   <button
                     type="button"
@@ -897,7 +1087,7 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
                           }`}
                       >
                         <span
-                          className={`absolute top-[2px] left-[2px] w-3 h-3 rounded-full shadow-xs transition-transform duration-200 ease-out ${rememberMe ? 'bg-[#2563EB] translate-x-[14px]' : 'bg-white translate-x-0'
+                          className={`absolute top-[2px] start-[2px] w-3 h-3 rounded-full shadow-xs transition-transform duration-200 ease-out ${rememberMe ? 'bg-[#2563EB] ltr:translate-x-[14px] rtl:-translate-x-[14px]' : 'bg-white translate-x-0'
                             }`}
                         />
                       </span>
@@ -933,6 +1123,24 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               </div>
             )}
 
+            {showResendVerification && (successInfo || error) && (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resendingVerification || loading}
+                className="w-full h-11 px-4 rounded-full border border-[#2563EB]/30 bg-blue-50/80 hover:bg-blue-100/80 text-[#2563EB] text-sm font-bold tm-pressable flex items-center justify-center gap-2 disabled:opacity-60 select-none"
+              >
+                {resendingVerification ? (
+                  <>
+                    <CircleNotch size={16} weight="bold" className="animate-spin" />
+                    {t('Sending...', 'جاري الإرسال...', 'Envoi...')}
+                  </>
+                ) : (
+                  t('Resend verification email', 'إعادة إرسال رابط التفعيل', 'Renvoyer l\'e-mail de vérification')
+                )}
+              </button>
+            )}
+
             <button
               type="submit"
               disabled={loading}
@@ -945,8 +1153,9 @@ export default function AuthScreen({ onAuth, language, onChangeLanguage, initial
               )}
             </button>
           </form>
+          )}
 
-          {mode !== 'forgot' && (
+          {!showOtpVerify && (mode === 'login' || mode === 'register') && (
             <div className="mt-4 lg:mt-3">
               <div className="flex items-center gap-3">
                 <span aria-hidden="true" className="h-px flex-1 bg-slate-200" />

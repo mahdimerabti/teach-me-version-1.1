@@ -15,6 +15,7 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -36,7 +37,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -47,6 +50,8 @@ public class MainActivity extends BridgeActivity {
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36";
 
     private final List<PermissionRequest> pendingWebPermissionRequests = new ArrayList<>();
+    private final Set<String> requestedAndroidPermissions = new HashSet<>();
+    private int activePermissionDialogCount = 0;
     private final ConcurrentHashMap<String, ActiveDownloadTransfer> activeDownloadTransfers = new ConcurrentHashMap<>();
     private int lastSafeTopDp = 0;
     private int lastSafeBottomDp = 0;
@@ -184,6 +189,12 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // Capacitor's super.onNewIntent already delivers appUrlOpen for OAuth deep links;
+        // do not reload the WebView mid-PKCE exchange.
+        Uri data = intent != null ? intent.getData() : null;
+        if (isOAuthCallbackUri(data)) {
+            return;
+        }
         handleDeepLinkIntent(intent);
     }
 
@@ -283,15 +294,22 @@ public class MainActivity extends BridgeActivity {
         if (missingPermissions.isEmpty()) {
             grantAuthorizedWebResources(request);
         } else {
-            boolean shouldRequest;
+            List<String> newlyNeededPermissions = new ArrayList<>();
             synchronized (pendingWebPermissionRequests) {
                 pendingWebPermissionRequests.add(request);
-                shouldRequest = pendingWebPermissionRequests.size() == 1;
+                for (String perm : missingPermissions) {
+                    if (requestedAndroidPermissions.add(perm)) {
+                        newlyNeededPermissions.add(perm);
+                    }
+                }
+                if (!newlyNeededPermissions.isEmpty()) {
+                    activePermissionDialogCount++;
+                }
             }
-            if (shouldRequest) {
+            if (!newlyNeededPermissions.isEmpty()) {
                 ActivityCompat.requestPermissions(
                         this,
-                        missingPermissions.toArray(new String[0]),
+                        newlyNeededPermissions.toArray(new String[0]),
                         WEBRTC_PERMISSION_REQUEST_CODE
                 );
             }
@@ -325,13 +343,50 @@ public class MainActivity extends BridgeActivity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
         if (requestCode == WEBRTC_PERMISSION_REQUEST_CODE) {
-            List<PermissionRequest> drained;
+            List<PermissionRequest> drained = new ArrayList<>();
+            List<String> remainingToRequest = new ArrayList<>();
             synchronized (pendingWebPermissionRequests) {
+                activePermissionDialogCount = Math.max(0, activePermissionDialogCount - 1);
                 if (pendingWebPermissionRequests.isEmpty()) {
+                    requestedAndroidPermissions.clear();
                     return;
                 }
-                drained = new ArrayList<>(pendingWebPermissionRequests);
-                pendingWebPermissionRequests.clear();
+                for (String p : permissions) {
+                    requestedAndroidPermissions.remove(p);
+                }
+                if (permissions.length == 0 && activePermissionDialogCount > 0) {
+                    // Android rejected an overlapping request while an earlier dialog is still open
+                    return;
+                }
+                if (permissions.length == 0 || requestedAndroidPermissions.isEmpty()) {
+                    requestedAndroidPermissions.clear();
+                    drained.addAll(pendingWebPermissionRequests);
+                    pendingWebPermissionRequests.clear();
+                } else if (activePermissionDialogCount > 0) {
+                    // Another system permission dialog is still queued/active; wait for it to finish
+                    return;
+                } else {
+                    for (String perm : new ArrayList<>(requestedAndroidPermissions)) {
+                        if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                            remainingToRequest.add(perm);
+                        } else {
+                            requestedAndroidPermissions.remove(perm);
+                        }
+                    }
+                    if (remainingToRequest.isEmpty()) {
+                        drained.addAll(pendingWebPermissionRequests);
+                        pendingWebPermissionRequests.clear();
+                    } else {
+                        activePermissionDialogCount++;
+                    }
+                }
+            }
+            if (!remainingToRequest.isEmpty()) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        remainingToRequest.toArray(new String[0]),
+                        WEBRTC_PERMISSION_REQUEST_CODE
+                );
             }
             for (PermissionRequest req : drained) {
                 if (req != null) {
@@ -450,6 +505,23 @@ public class MainActivity extends BridgeActivity {
                 e.printStackTrace();
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public void setKeepScreenOn(final boolean keepOn) {
+            runOnUiThread(() -> {
+                try {
+                    Window window = getWindow();
+                    if (window == null) return;
+                    if (keepOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            });
         }
 
         @JavascriptInterface

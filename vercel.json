@@ -15,7 +15,19 @@
       ]
     },
     {
+      "source": "/assets/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
       "source": "/fonts/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/images/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
@@ -29,7 +41,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|brand/|fonts/|sw\\.js|splash-failsafe\\.js|favicon\\.ico).*)",
+      "source": "/((?!assets/|brand/|fonts/|images/|sw\\.js|splash-failsafe\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

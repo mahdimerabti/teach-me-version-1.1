@@ -1,9 +1,9 @@
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import AuthScreen from './components/AuthScreen';
 import type { TutorProfile } from './components/TutorRegisterScreen';
 import { Loader2 } from 'lucide-react';
 import { supabase, authLog } from './lib/supabase';
-import { handleOAuthDeepLink } from './lib/androidAuth';
+import { handleOAuthDeepLink, ALLOWED_REDIRECT_ORIGINS } from './lib/androidAuth';
 import { runBackNavigation } from './lib/backNavigation';
 import { trackEvent, requestNotificationPermission } from './lib/firebase';
 
@@ -41,6 +41,7 @@ type User = {
   email: string;
   role: 'student' | 'tutor' | 'admin';
   id: string;
+  avatarUrl?: string | null;
 };
 
 type AppState = 'auth' | 'tutor-register' | 'tutor-dashboard' | 'student-app' | 'admin-verify' | 'admin-dashboard';
@@ -55,8 +56,13 @@ type AppProps = {
 export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
   const [user, setUser] = useState<User | null>(null);
   const [appState, setAppState] = useState<AppState>('auth');
+  const activeUserIdRef = useRef<string | null>(null);
+  const appStateRef = useRef<AppState>('auth');
+  activeUserIdRef.current = user?.id ?? null;
+  appStateRef.current = appState;
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isSetPasswordOpen, setIsSetPasswordOpen] = useState(false);
+  const consumedOAuthCodesRef = useRef<Set<string>>(new Set());
   const [tutorProfile, setTutorProfile] = useState<TutorProfile | null>(null);
   const [language, setLanguage] = useState<'en' | 'ar' | 'fr'>(() => {
     if (initialLang) return initialLang;
@@ -136,8 +142,10 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       const isDarkSurface =
         appState === 'admin-verify' || document.body.classList.contains('theme-dark');
       const style = isDarkSurface ? 'DARK' : 'LIGHT';
-      plugins.SystemBars?.setStyle?.({ style }).catch?.(() => {});
-      plugins.StatusBar?.setStyle?.({ style }).catch?.(() => {});
+      try {
+        Promise.resolve(plugins.SystemBars?.setStyle?.({ style })).catch(() => {});
+        Promise.resolve(plugins.StatusBar?.setStyle?.({ style })).catch(() => {});
+      } catch (_) {}
     };
 
     syncSystemBars();
@@ -152,14 +160,18 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     const CapacitorApp = (window as any).Capacitor?.Plugins?.App;
 
     if (CapacitorApp?.addListener) {
-      CapacitorApp.addListener('backButton', () => {
-        const handled = runBackNavigation();
-        if (!handled) {
-          CapacitorApp.exitApp?.();
-        }
-      }).then((listener: { remove: () => Promise<void> }) => {
-        backListener = listener;
-      }).catch(() => { });
+      try {
+        Promise.resolve(
+          CapacitorApp.addListener('backButton', () => {
+            const handled = runBackNavigation();
+            if (!handled) {
+              CapacitorApp.exitApp?.();
+            }
+          })
+        ).then((listener: { remove?: () => Promise<void> | void }) => {
+          backListener = listener as { remove: () => Promise<void> };
+        }).catch(() => {});
+      } catch (_) {}
     }
 
     const onPopState = () => {
@@ -169,7 +181,9 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
 
     return () => {
       window.removeEventListener('popstate', onPopState);
-      backListener?.remove?.().catch(() => { });
+      try {
+        Promise.resolve(backListener?.remove?.()).catch(() => {});
+      } catch (_) {}
     };
   }, []);
 
@@ -181,6 +195,10 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       const searchParams = new URLSearchParams(search);
       const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
       const oauthErrorDesc = searchParams.get('error_description') || hashParams.get('error_description') || searchParams.get('error') || hashParams.get('error');
+      const hasAuthParams =
+        searchParams.has('code') ||
+        hashParams.has('access_token') ||
+        hashParams.has('refresh_token');
 
       if (search.includes('error_code=otp_expired') || hash.includes('error_code=otp_expired') || search.includes('expired') || hash.includes('expired')) {
         setInitialAuthBanner({
@@ -189,17 +207,26 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
             ? 'رابط تفعيل البريد الإلكتروني انتهت صلاحيته. يرجى إدخال بريدك والنقر على "إعادة إرسال رابط التفعيل".'
             : 'Your email verification link has expired. Please enter your email and click "Resend Verification Email".'
         });
-        window.history.replaceState(null, '', window.location.pathname);
+        if (!hasAuthParams && window.location.protocol !== 'file:') {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       } else if (oauthErrorDesc) {
+        let safeMsg = oauthErrorDesc.replace(/\+/g, ' ');
+        try {
+          safeMsg = decodeURIComponent(safeMsg);
+        } catch {
+          // already decoded by URLSearchParams or contains literal '%'
+        }
         setInitialAuthBanner({
           type: 'error',
-          message: decodeURIComponent(oauthErrorDesc.replace(/\+/g, ' '))
+          message: safeMsg
         });
-        window.history.replaceState(null, '', window.location.pathname);
+        if (!hasAuthParams && window.location.protocol !== 'file:') {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       } else if (hash.includes('type=recovery') || search.includes('type=recovery')) {
         authLog('Detected password recovery redirect link in URL!');
         setIsSetPasswordOpen(true);
-        window.history.replaceState(null, '', window.location.pathname);
       } else if (hash.includes('type=signup') || search.includes('type=signup')) {
         setInitialAuthBanner({
           type: 'success',
@@ -207,7 +234,6 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
             ? 'تم تفعيل حسابك وبريدك الإلكتروني بنجاح! يمكنك الآن تسجيل الدخول.'
             : 'Your email has been successfully verified! You can now sign in to your account.'
         });
-        window.history.replaceState(null, '', window.location.pathname);
       }
     }
   }, [language]);
@@ -231,22 +257,65 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     let isMounted = true;
     let initialResolved = false;
 
-    // 1. Global Capacitor Deep-Link listener for Mobile App
+    const extractOAuthCode = (url: string): string | null => {
+      try {
+        const qIdx = url.indexOf('?');
+        const hIdx = url.indexOf('#');
+        const queryStr = qIdx >= 0 ? url.slice(qIdx + 1, hIdx > qIdx ? hIdx : undefined) : '';
+        return new URLSearchParams(queryStr).get('code');
+      } catch {
+        return null;
+      }
+    };
+
+    // 1. Global Capacitor Deep-Link listener for Mobile App (single authoritative PKCE handler)
     const CapacitorApp = (window as any).Capacitor?.Plugins?.App;
     if (CapacitorApp?.addListener) {
       authLog('Registering global Capacitor appUrlOpen deep-link listener...');
-      CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
-        authLog(`Global appUrlOpen received deep link: ${event.url}`);
-        if (event.url) {
-          const ok = await handleOAuthDeepLink(event.url);
-          if (ok) {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
-              await handleSessionUser(session.user);
+      Promise.resolve(
+        CapacitorApp.addListener('appUrlOpen', async (event: { url: string }) => {
+          authLog(`Global appUrlOpen received deep link: ${event.url}`);
+          if (!event.url) return;
+          const isOAuthOrigin = ALLOWED_REDIRECT_ORIGINS.some((origin) => {
+            if (origin.includes('://') && !origin.startsWith('http')) {
+              return event.url.startsWith(origin);
+            }
+            try {
+              return new URL(event.url).origin === new URL(origin).origin;
+            } catch {
+              return false;
+            }
+          });
+          if (!isOAuthOrigin) {
+            authLog('Ignoring deep link from unrecognized origin');
+            return;
+          }
+          const code = extractOAuthCode(event.url);
+          if (code) {
+            if (consumedOAuthCodesRef.current.has(code)) {
+              authLog('Skipping duplicate PKCE code exchange in appUrlOpen');
+              return;
+            }
+            consumedOAuthCodesRef.current.add(code);
+          }
+          try {
+            const ok = await handleOAuthDeepLink(event.url);
+            if (ok) {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session?.user) {
+                await handleSessionUser(session.user);
+              }
+            }
+          } finally {
+            if (isOAuthOrigin) {
+              try {
+                const CapacitorBrowser = (window as any).Capacitor?.Plugins?.Browser;
+                await CapacitorBrowser?.close?.();
+              } catch (_) {}
             }
           }
-        }
-      }).then((l: any) => { appUrlListener = l; });
+        })
+      ).then((l: any) => { appUrlListener = l; }).catch(() => {});
     }
 
     // Safety ceiling timer so splash can never hang indefinitely on offline networks
@@ -258,8 +327,12 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       if (typeof window === 'undefined') return;
       const hasParams =
         window.location.search.includes('code=') ||
+        window.location.search.includes('type=recovery') ||
+        window.location.search.includes('type=signup') ||
         window.location.hash.includes('access_token=') ||
-        window.location.hash.includes('refresh_token=');
+        window.location.hash.includes('refresh_token=') ||
+        window.location.hash.includes('type=recovery') ||
+        window.location.hash.includes('type=signup');
       if (!hasParams) return;
       if (window.location.protocol !== 'file:') {
         window.history.replaceState(null, '', window.location.pathname);
@@ -305,6 +378,12 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('tm_messages_')) {
+            localStorage.removeItem(key);
+          }
+        }
         sessionStorage.removeItem(ADMIN_OTP_SESSION_KEY);
         inFlightUserId = null;
         if (isMounted) {
@@ -337,6 +416,15 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
           event === 'USER_UPDATED')
       ) {
         cleanOAuthParamsFromUrl();
+        const sameActiveUser = activeUserIdRef.current === session.user.id;
+        const inActiveWorkspace =
+          appStateRef.current === 'tutor-dashboard' ||
+          appStateRef.current === 'student-app' ||
+          appStateRef.current === 'admin-dashboard';
+        // Never re-route or kick an already-authenticated user on token refresh or tab-refocus SIGNED_IN
+        if (sameActiveUser && (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED' || inActiveWorkspace)) {
+          return;
+        }
         scheduleSessionUser(session.user);
       }
     });
@@ -362,11 +450,15 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         if (!session && typeof window !== 'undefined') {
           const fullUrl = window.location.href;
           if (fullUrl.includes('access_token=') || fullUrl.includes('code=')) {
-            authLog('Session not yet hydrated from URL; running handleOAuthDeepLink fallback...');
-            const ok = await handleOAuthDeepLink(fullUrl);
-            if (ok) {
-              const retry = await supabase.auth.getSession();
-              session = retry.data.session;
+            const code = extractOAuthCode(fullUrl);
+            if (!code || !consumedOAuthCodesRef.current.has(code)) {
+              if (code) consumedOAuthCodesRef.current.add(code);
+              authLog('Session not yet hydrated from URL; running handleOAuthDeepLink fallback...');
+              const ok = await handleOAuthDeepLink(fullUrl);
+              if (ok) {
+                const retry = await supabase.auth.getSession();
+                session = retry.data.session;
+              }
             }
           }
         }
@@ -407,7 +499,9 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       isMounted = false;
       clearTimeout(loadingTimeout);
       subscription.unsubscribe();
-      if (appUrlListener?.remove) appUrlListener.remove();
+      try {
+        Promise.resolve(appUrlListener?.remove?.()).catch(() => {});
+      } catch (_) {}
     };
   }, []);
 
@@ -436,7 +530,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
     let tutorRow: any = null;
 
     try {
-      const [{ data: profData, error: profErr }, { data: tutData }, { data: isAdminRpc }] = await Promise.all([
+      const [{ data: profData, error: profErr }, { data: tutData, error: tutErr }, { data: isAdminRpc }] = await Promise.all([
         fastFetch(
           supabase
             .from('profiles')
@@ -450,13 +544,16 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
             .select('*')
             .eq('user_id', authUser.id)
             .maybeSingle()
-        ).catch(() => ({ data: null } as any)),
+        ).catch((err) => ({ data: null, error: err } as any)),
         fastFetch(
           supabase.rpc('is_admin')
         ).catch(() => ({ data: false } as any))
       ]);
       if (profErr) {
         authLog(`Profile query notice: ${profErr?.message || profErr}`);
+      }
+      if (tutErr) {
+        authLog(`Tutor query notice: ${tutErr?.message || tutErr}`);
       }
       profile = profData;
       tutorRow = tutData;
@@ -498,8 +595,8 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         }
       }
 
-      // Ensure a pending tutors row exists for brand-new Google tutors immediately
-      if (resolvedRole === 'tutor' && !tutorRow?.id) {
+      // Ensure a pending tutors row exists for brand-new Google tutors immediately — NEVER overwrite if SELECT errored
+      if (resolvedRole === 'tutor' && !tutErr && !tutorRow?.id) {
         try {
           const { data: createdTutor } = await fastFetch(
             supabase
@@ -514,7 +611,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
                   status: 'pending',
                   is_verified: false
                 },
-                { onConflict: 'user_id' }
+                { onConflict: 'user_id', ignoreDuplicates: true }
               )
               .select('*')
               .maybeSingle(),
@@ -534,7 +631,8 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
         id: authUser.id,
         name: profile?.full_name || defaultName,
         email: authUser.email || '',
-        role: resolvedRole
+        role: resolvedRole,
+        avatarUrl: profile?.avatar_url || authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null
       };
 
       localStorage.setItem('tm_user_session', JSON.stringify(updatedUser));
@@ -546,9 +644,15 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
       } else if (resolvedRole === 'student') {
         setAppState('student-app');
       } else {
+        const wasAlreadyRegistered =
+          localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true' ||
+          appStateRef.current === 'tutor-dashboard';
         if (isTutorProfileComplete(tutorRow)) {
           localStorage.setItem(`tm_tutor_reg_${authUser.id}`, 'true');
           setTutorProfile(mapDbTutorToProfile(tutorRow));
+          setAppState('tutor-dashboard');
+        } else if ((tutErr || !tutorRow) && wasAlreadyRegistered) {
+          // Transient fetch error for an already-registered tutor — never kick back to registration step 1
           setAppState('tutor-dashboard');
         } else {
           if (tutorRow) setTutorProfile(mapDbTutorToProfile(tutorRow));
@@ -626,6 +730,8 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
 
     if (u.role === 'student') {
       setAppState('student-app');
+    } else if (localStorage.getItem(`tm_tutor_reg_${u.id}`) === 'true') {
+      setAppState('tutor-dashboard');
     } else {
       setAppState('tutor-register');
     }
@@ -738,6 +844,13 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
   const handleLogout = () => {
     localStorage.removeItem('tm_user_session');
     localStorage.removeItem('tm_pending_oauth_role');
+    localStorage.removeItem('tm_session_reviews');
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('tm_messages_')) {
+        localStorage.removeItem(key);
+      }
+    }
     sessionStorage.clear();
     setUser(null);
     setTutorProfile(null);
@@ -753,7 +866,7 @@ export default function App({ initialAuthMode, initialLang }: AppProps = {}) {
           <span className={`text-4xl font-black tracking-tight bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent mb-4 ${language === 'ar' ? 'font-cairo py-1' : ''}`}>
             {language === 'ar' ? 'علمني' : 'Teach Me'}
           </span>
-          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <Loader2 className="w-6 h-6 animate-spin text-[#2563EB]" />
         </div>
       </div>
     );

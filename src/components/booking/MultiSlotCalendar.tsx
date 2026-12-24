@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { makeT } from '../../i18n';
 import { CalendarClock, X } from 'lucide-react';
 import type { ScheduleSlot } from '../../lib/db';
+import { PAID_PLANS_ENABLED } from '../../lib/config';
 import {
   formatMinutes,
   parseTimeToMinutes,
@@ -20,6 +21,7 @@ type Props = {
 };
 
 export function creditCostFor(hourlyRate: number): number {
+  if (!PAID_PLANS_ENABLED) return 1;
   return Math.max(1, Math.round(hourlyRate / 25));
 }
 
@@ -54,12 +56,8 @@ export default function MultiSlotCalendar({
   const t = makeT(language);
 
   const effectiveSchedule = useMemo(() => {
-    if (schedule && schedule.length > 0) return schedule;
-    return [0, 1, 2, 3, 4, 5, 6].flatMap(d => [
-      { id: `def-am-${d}`, tutorId, dayOfWeek: d, startTime: '09:00', endTime: '12:00', isAvailable: true },
-      { id: `def-pm-${d}`, tutorId, dayOfWeek: d, startTime: '14:00', endTime: '18:00', isAvailable: true }
-    ]);
-  }, [schedule, tutorId]);
+    return schedule && schedule.length > 0 ? schedule : [];
+  }, [schedule]);
 
   const days = useMemo(() => {
     const list: { iso: string; label: string; isToday: boolean; slots: { start: number; end: number }[] }[] = [];
@@ -124,7 +122,7 @@ export default function MultiSlotCalendar({
           </p>
         </div>
 
-        <div className="space-y-4 max-h-[350px] overflow-y-auto pr-1">
+        <div className="space-y-4 max-h-[350px] overflow-y-auto pe-1">
           {days
             .filter(d => d.slots.length > 0)
             .map(d => (
@@ -141,11 +139,12 @@ export default function MultiSlotCalendar({
                     return (
                       <button
                         key={key}
+                        type="button"
                         onClick={() => toggle(d.iso, d.label, slot)}
                         disabled={taken || past}
-                        className={`py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                        className={`py-2.5 rounded-xl text-xs font-semibold ${
                           isSelected
-                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-200'
+                            ? 'bg-blue-600 text-white shadow-[0_6px_16px_rgba(37,99,235,0.24)]'
                             : taken || past
                             ? 'bg-gray-50 text-gray-300 line-through cursor-not-allowed dark:bg-slate-800 dark:text-gray-600'
                             : 'bg-gray-100 text-gray-600 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-800 dark:text-gray-300'
@@ -160,7 +159,17 @@ export default function MultiSlotCalendar({
             ))}
           {days.every(d => d.slots.length === 0) && (
             <p className="text-sm text-gray-400 text-center py-4">
-              {t('No available slots for the next 14 days.', 'لا توجد مواعيد متاحة خلال الـ 14 يوماً القادمة.')}
+              {effectiveSchedule.length === 0
+                ? t(
+                    "This tutor hasn't published their availability yet.",
+                    'لم ينشر هذا الأستاذ أوقات توفره بعد.',
+                    "Ce professeur n'a pas encore publié ses disponibilités."
+                  )
+                : t(
+                    'No available slots for the next 14 days.',
+                    'لا توجد مواعيد متاحة خلال الـ 14 يوماً القادمة.',
+                    'Aucun créneau disponible pour les 14 prochains jours.'
+                  )}
             </p>
           )}
         </div>
@@ -172,7 +181,9 @@ export default function MultiSlotCalendar({
             <h3 className="font-semibold text-gray-800 flex items-center gap-2">
               <CalendarClock className="w-4 h-4 text-blue-600" /> {t('Selected Sessions', 'الحصص المختارة')}
             </h3>
-            <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">{selected.length}</span>
+            <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-full">
+              {selected.length}
+            </span>
           </div>
           <div className="space-y-2">
             {[...selected]

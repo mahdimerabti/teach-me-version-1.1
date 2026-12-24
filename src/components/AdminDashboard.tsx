@@ -26,8 +26,10 @@ import {
   Info,
   PauseCircle,
   FileText,
+  Coins,
 } from '@phosphor-icons/react';
 import { supabase } from '../lib/supabase';
+import { adminListUserWallets, adminAdjustUserCredits, type AdminUserWallet } from '../lib/api';
 import { CURRENCY_CODE } from '../lib/config';
 import { makeT } from '../i18n';
 import { useBackHandler } from '../lib/backNavigation';
@@ -39,7 +41,7 @@ interface AdminDashboardProps {
   onChangeLanguage: (lang: 'en' | 'ar' | 'fr') => void;
 }
 
-type AdminTab = 'overview' | 'tutors' | 'sessions' | 'finance';
+type AdminTab = 'overview' | 'tutors' | 'sessions' | 'credits' | 'finance';
 
 export default function AdminDashboard({ user, onLogout, language, onChangeLanguage }: AdminDashboardProps) {
   const t = makeT(language);
@@ -71,11 +73,105 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const [tutorStatusFilter, setTutorStatusFilter] = useState('all');
   const [sessionFilter, setSessionFilter] = useState('all');
   const [selectedTutor, setSelectedTutor] = useState<any | null>(null);
+  const [signedIdDocUrl, setSignedIdDocUrl] = useState<string>('');
+  const [loadingIdDoc, setLoadingIdDoc] = useState<boolean>(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [updatingTutorId, setUpdatingTutorId] = useState<string | null>(null);
+  const [wallets, setWallets] = useState<AdminUserWallet[]>([]);
+  const [walletSearch, setWalletSearch] = useState('');
+  const [loadingWallets, setLoadingWallets] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const [walletSuccess, setWalletSuccess] = useState<string | null>(null);
+  const [selectedWallet, setSelectedWallet] = useState<AdminUserWallet | null>(null);
+  const [creditDelta, setCreditDelta] = useState('5');
+  const [creditReason, setCreditReason] = useState('');
+  const [adjustingCredits, setAdjustingCredits] = useState(false);
+
+  const selectedRawIdDocUrl = String(
+    selectedTutor?.id_document_url || selectedTutor?.identity_document_url || ''
+  ).trim();
+  const selectedTutorUserId = String(selectedTutor?.user_id || '').trim();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!selectedRawIdDocUrl) {
+      setSignedIdDocUrl('');
+      setLoadingIdDoc(false);
+      return;
+    }
+
+    const isValidIdDocPath = (path: string) => {
+      if (!path) return false;
+      let decoded = path;
+      try {
+        decoded = decodeURIComponent(path);
+      } catch {
+        return false;
+      }
+      if (path.includes('..') || decoded.includes('..')) return false;
+      if (selectedTutorUserId && !decoded.startsWith(`${selectedTutorUserId}/`)) return false;
+      return true;
+    };
+
+    let storagePath: string | null = null;
+    if (selectedRawIdDocUrl.startsWith('id-documents:')) {
+      storagePath = selectedRawIdDocUrl.slice('id-documents:'.length);
+    } else if (/^https:\/\//i.test(selectedRawIdDocUrl)) {
+      try {
+        const parsed = new URL(selectedRawIdDocUrl);
+        const marker = '/id-documents/';
+        if (parsed.protocol === 'https:' && parsed.pathname.includes('/storage/v1/object/') && parsed.pathname.includes(marker)) {
+          storagePath = parsed.pathname.slice(parsed.pathname.indexOf(marker) + marker.length);
+        } else if (parsed.protocol === 'https:') {
+          setSignedIdDocUrl(selectedRawIdDocUrl);
+          setLoadingIdDoc(false);
+          return;
+        }
+      } catch {
+        setSignedIdDocUrl('');
+        setLoadingIdDoc(false);
+        return;
+      }
+    }
+
+    if (storagePath !== null) {
+      if (!isValidIdDocPath(storagePath)) {
+        setSignedIdDocUrl('');
+        setLoadingIdDoc(false);
+        return;
+      }
+      setSignedIdDocUrl('');
+      setLoadingIdDoc(true);
+      supabase.storage
+        .from('id-documents')
+        .createSignedUrl(storagePath, 300)
+        .then(({ data, error }) => {
+          if (cancelled) return;
+          if (!error && data?.signedUrl) {
+            setSignedIdDocUrl(data.signedUrl);
+          } else {
+            console.warn('Failed to create signed URL for ID document:', error?.message);
+            setSignedIdDocUrl('');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSignedIdDocUrl('');
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingIdDoc(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setSignedIdDocUrl('');
+    setLoadingIdDoc(false);
+    return undefined;
+  }, [selectedRawIdDocUrl, selectedTutorUserId]);
 
   useBackHandler(() => {
     if (showLogoutConfirm) {
@@ -84,6 +180,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
     if (showSettingsSheet) {
       setShowSettingsSheet(false);
+      return true;
+    }
+    if (selectedWallet) {
+      setSelectedWallet(null);
       return true;
     }
     if (selectedTutor) {
@@ -95,7 +195,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       return true;
     }
     return false;
-  }, showLogoutConfirm || showSettingsSheet || Boolean(selectedTutor) || activeTab !== 'overview');
+  }, showLogoutConfirm || showSettingsSheet || Boolean(selectedWallet) || Boolean(selectedTutor) || activeTab !== 'overview');
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -163,6 +263,79 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   }, []);
 
+  const fetchWallets = useCallback(async (searchTerm: string) => {
+    setLoadingWallets(true);
+    setWalletError(null);
+    try {
+      const { data, error } = await adminListUserWallets(searchTerm);
+      if (error) {
+        setWalletError(error.message);
+      } else {
+        setWallets(Array.isArray(data) ? data : []);
+      }
+    } catch (err: any) {
+      setWalletError(err?.message || 'Failed to load user wallets');
+    } finally {
+      setLoadingWallets(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'credits') return;
+    const timer = setTimeout(() => {
+      fetchWallets(walletSearch);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [activeTab, walletSearch, fetchWallets]);
+
+  const handleAdjustCredits = async () => {
+    if (!selectedWallet) return;
+    const parsedAmount = Number.parseInt(creditDelta, 10);
+    if (!Number.isFinite(parsedAmount) || parsedAmount === 0 || Math.abs(parsedAmount) > 1000) {
+      setWalletError(t(
+        'Enter a non-zero integer between -1000 and 1000.',
+        'أدخل عدداً صحيحاً غير صفري بين -1000 و 1000.',
+        'Entrez un entier non nul entre -1000 et 1000.'
+      ));
+      return;
+    }
+    setAdjustingCredits(true);
+    setWalletError(null);
+    setWalletSuccess(null);
+    try {
+      const { data, error } = await adminAdjustUserCredits(
+        selectedWallet.user_id,
+        parsedAmount,
+        creditReason
+      );
+      if (error) throw new Error(error.message);
+      const nextBalance = data?.balance ?? Math.max(0, selectedWallet.balance + parsedAmount);
+      const prevBalance = data?.previous_balance ?? selectedWallet.balance;
+      setWallets(prev =>
+        prev.map(w =>
+          w.user_id === selectedWallet.user_id
+            ? { ...w, balance: nextBalance, updated_at: new Date().toISOString() }
+            : w
+        )
+      );
+      const displayName = selectedWallet.full_name || selectedWallet.email || selectedWallet.user_id;
+      setWalletSuccess(
+        t(
+          `Updated ${displayName}: ${prevBalance} → ${nextBalance} credits`,
+          `تم تحديث رصيد ${displayName}: ${prevBalance} ← ${nextBalance} رصيد`,
+          `${displayName} mis à jour : ${prevBalance} → ${nextBalance} crédits`
+        )
+      );
+      setSelectedWallet(null);
+      setCreditDelta('5');
+      setCreditReason('');
+    } catch (err: any) {
+      setWalletError(err?.message || 'Failed to adjust credits');
+    } finally {
+      setAdjustingCredits(false);
+    }
+  };
+
   const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -200,6 +373,12 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const handlePerformLogout = async () => {
     try {
       localStorage.removeItem('tm_user_session');
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('tm_messages_')) {
+          localStorage.removeItem(key);
+        }
+      }
       sessionStorage.clear();
       await supabase.auth.signOut().catch(() => {});
     } catch (e) {
@@ -432,6 +611,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     { id: 'overview', Icon: SquaresFour, label: t('Overview', 'الرئيسية', 'Aperçu') },
     { id: 'tutors', Icon: UsersThree, label: t('Tutors', 'المعلمون', 'Profs'), badge: pendingTutors > 0 ? pendingTutors : undefined },
     { id: 'sessions', Icon: CalendarBlank, label: t('Sessions', 'الحصص', 'Cours') },
+    { id: 'credits', Icon: Coins, label: t('Credits', 'الرصيد', 'Crédits') },
     { id: 'finance', Icon: Wallet, label: t('Sales', 'المبيعات', 'Ventes') },
   ];
 
@@ -477,7 +657,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       <main key={activeTab} className="flex-1 overflow-y-auto pb-28">
         {(fetchError || actionError) && (
           <div className="px-5 pt-5">
-            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start">
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start animate-slide-down">
               <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="font-bold">{t('Notice', 'تنبيه', 'Remarque')}</p>
@@ -487,7 +667,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 <button
                   type="button"
                   onClick={() => setActionError(null)}
-                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0"
+                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0 tm-pressable"
                   aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
                 >
                   <X size={14} weight="bold" />
@@ -499,7 +679,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="px-5 pt-6 pb-8 space-y-7 animate-fade-in">
+          <div className="px-5 pt-6 pb-8 space-y-7">
             {/* Greeting + Admin Identity */}
             <section className="text-start">
               <div className="flex items-center justify-between gap-3">
@@ -528,7 +708,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0 animate-pulse" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
                     <div className="min-w-0">
                       <p className="text-sm font-bold tm-ink truncate">
                         {t(
@@ -677,7 +857,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 2: TUTORS MANAGEMENT */}
         {activeTab === 'tutors' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+          <div className="px-5 pt-6 pb-8 space-y-6">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -700,7 +880,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 placeholder={t('Search by name, email or subject...', 'بحث بالاسم، البريد أو المادة...', 'Rechercher un professeur...')}
                 value={tutorSearch}
                 onChange={e => setTutorSearch(e.target.value)}
-                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all"
+                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
               />
             </div>
 
@@ -713,7 +893,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     key={opt.id}
                     type="button"
                     onClick={() => setTutorStatusFilter(opt.id)}
-                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 ${
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 ${
                       active
                         ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
                         : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
@@ -819,7 +999,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 3: SESSIONS AUDIT */}
         {activeTab === 'sessions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+          <div className="px-5 pt-6 pb-8 space-y-6">
             <div className="flex items-center justify-between gap-3">
               <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -839,7 +1019,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     key={opt.id}
                     type="button"
                     onClick={() => setSessionFilter(opt.id)}
-                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 active:scale-95 ${
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 ${
                       active
                         ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
                         : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
@@ -885,9 +1065,144 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
           </div>
         )}
 
-        {/* TAB 4: SALES & FINANCE */}
+        {/* TAB 4: CREDITS TOP-UP */}
+        {activeTab === 'credits' && (
+          <div className="px-5 pt-6 pb-8 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <span>{t('Credits Management', 'إدارة الرصيد', 'Gestion des crédits')}</span>
+              </h1>
+              <button
+                type="button"
+                onClick={() => fetchWallets(walletSearch)}
+                disabled={loadingWallets}
+                className="h-9 px-3.5 rounded-full tm-surface border tm-border text-xs font-bold tm-ink inline-flex items-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50 shrink-0"
+              >
+                <ArrowsClockwise size={15} weight="regular" className={loadingWallets ? 'animate-spin' : ''} />
+                <span>{t('Refresh', 'تحديث', 'Actualiser')}</span>
+              </button>
+            </div>
+
+            {walletSuccess && (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between gap-2.5 text-start animate-slide-down">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle size={18} weight="fill" className="shrink-0" />
+                  <span className="break-words">{walletSuccess}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWalletSuccess(null)}
+                  className="p-1 rounded-full hover:bg-emerald-500/10 shrink-0 tm-pressable"
+                  aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
+                >
+                  <X size={14} weight="bold" />
+                </button>
+              </div>
+            )}
+
+            {walletError && (
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-between gap-2.5 text-start animate-slide-down">
+                <div className="flex items-center gap-2 min-w-0">
+                  <WarningCircle size={18} weight="fill" className="shrink-0" />
+                  <span className="break-words">{walletError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWalletError(null)}
+                  className="p-1 rounded-full hover:bg-rose-500/10 shrink-0 tm-pressable"
+                  aria-label={t('Dismiss', 'إغلاق', 'Fermer')}
+                >
+                  <X size={14} weight="bold" />
+                </button>
+              </div>
+            )}
+
+            <div className="relative">
+              <MagnifyingGlass
+                size={18}
+                weight="regular"
+                className="absolute start-4 top-1/2 -translate-y-1/2 tm-ink-muted pointer-events-none"
+              />
+              <input
+                type="text"
+                placeholder={t('Search by user name or email...', 'بحث باسم المستخدم أو البريد الإلكتروني...', 'Rechercher par nom ou e-mail...')}
+                value={walletSearch}
+                onChange={e => setWalletSearch(e.target.value)}
+                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {wallets.map(wallet => {
+                const roleLabel =
+                  wallet.role === 'tutor'
+                    ? t('Tutor', 'أستاذ', 'Prof')
+                    : wallet.role === 'admin'
+                    ? t('Admin', 'مشرف', 'Admin')
+                    : t('Student', 'طالب', 'Élève');
+                const rolePillClass =
+                  wallet.role === 'tutor'
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : wallet.role === 'admin'
+                    ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                    : 'tm-surface-subtle tm-brand-text';
+                return (
+                  <div
+                    key={wallet.user_id}
+                    className="tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 text-start"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold tm-ink text-sm truncate">
+                          {wallet.full_name || t('Unnamed User', 'مستخدم بدون اسم', 'Utilisateur')}
+                        </p>
+                        <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${rolePillClass}`}>
+                          {roleLabel}
+                        </span>
+                      </div>
+                      <p dir="ltr" className="text-xs tm-ink-muted truncate mt-0.5 text-start">
+                        {wallet.email || '—'}
+                      </p>
+                      <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        <Coins size={14} weight="fill" />
+                        <span>{wallet.balance} {t('credits', 'رصيد', 'crédits')}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWalletError(null);
+                        setSelectedWallet(wallet);
+                        setCreditDelta('5');
+                        setCreditReason('');
+                      }}
+                      className="h-10 px-4 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shrink-0 active:scale-95 transition-transform"
+                    >
+                      {t('Top Up', 'تزويد', 'Créditer')}
+                    </button>
+                  </div>
+                );
+              })}
+
+              {!loadingWallets && wallets.length === 0 && (
+                <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center md:col-span-2">
+                  <Coins size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">
+                    {t('No accounts found', 'لم يتم العثور على حسابات', 'Aucun compte trouvé')}
+                  </p>
+                  <p className="text-xs tm-ink-muted mt-1">
+                    {t('Try a different name or email.', 'جرّب اسماً أو بريداً إلكترونياً آخر.', 'Essayez un autre nom ou e-mail.')}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: SALES & FINANCE */}
         {activeTab === 'finance' && (
-          <div className="px-5 pt-6 pb-8 space-y-6 animate-fade-in">
+          <div className="px-5 pt-6 pb-8 space-y-6">
             <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
               <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>
@@ -944,15 +1259,15 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         )}
       </main>
 
-      {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (4 Tabs) */}
+      {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (5 Tabs) */}
       <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
         <nav
           aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
-          className="relative grid grid-cols-4 w-full max-w-[520px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
+          className="relative grid grid-cols-5 w-full max-w-[560px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
         >
           <div
             aria-hidden="true"
-            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
+            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
             style={{ transform: `translateX(${(isRtl ? -activeTabIdx : activeTabIdx) * 100}%)` }}
           />
           {navTabs.map(({ id, Icon, label, badge }) => {
@@ -992,8 +1307,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       {/* Tutor Moderation Bottom Sheet */}
       {selectedTutor && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedTutor(null)} />
-          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 animate-slide-up shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setSelectedTutor(null)} />
+          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 tm-sheet-rise sm:tm-dialog-pop shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
             <div className="flex items-center justify-between mb-4">
               <div className="w-9" />
               <div className="w-11 h-1 bg-[var(--tm-border)] rounded-full" />
@@ -1001,7 +1316,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 type="button"
                 onClick={() => setSelectedTutor(null)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center transition-colors"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
               >
                 <X size={18} weight="regular" />
               </button>
@@ -1080,7 +1395,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       const parts = c.split('|');
                       const title = parts[0];
                       const rawUrl = (parts[1] || '').trim();
-                      const safeUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+                      const safeUrl = /^https:\/\//i.test(rawUrl) ? rawUrl : '';
                       return safeUrl ? (
                         <a
                           key={idx}
@@ -1109,17 +1424,19 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 )}
               </div>
 
-              {(() => {
-                const rawDocUrl = String(selectedTutor.id_document_url || selectedTutor.identity_document_url || '').trim();
-                const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
-                return safeDocUrl ? (
-                  <div className="tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
-                    <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
-                      <IdentificationCard size={18} weight="regular" />
-                      <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
-                    </h4>
+              {selectedRawIdDocUrl && (
+                <div className="tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
+                  <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
+                    <IdentificationCard size={18} weight="regular" />
+                    <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
+                  </h4>
+                  {loadingIdDoc ? (
+                    <p className="text-xs tm-ink-muted font-medium">
+                      {t('Preparing secure document link...', 'جارٍ تجهيز رابط الوثيقة الآمن...', 'Préparation du lien sécurisé...')}
+                    </p>
+                  ) : signedIdDocUrl ? (
                     <a
-                      href={safeDocUrl}
+                      href={signedIdDocUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[42px] inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-full font-bold text-xs transition-colors"
@@ -1127,9 +1444,13 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       <FileText size={16} weight="regular" />
                       <span>{t('View Uploaded Identity Document', 'فتح معاينة وثيقة الهوية', 'Voir le document')}</span>
                     </a>
-                  </div>
-                ) : null;
-              })()}
+                  ) : (
+                    <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                      {t('Unable to load secure document link.', 'تعذر تحميل رابط الوثيقة الآمن.', 'Impossible de charger le lien du document.')}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Verification & Status Actions */}
@@ -1140,7 +1461,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => toggleVerification(selectedTutor.id, selectedTutor.is_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 disabled:opacity-50 active:scale-95 ${
                     selectedTutor.is_verified
                       ? 'tm-surface-subtle tm-ink border tm-border'
                       : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
@@ -1154,7 +1475,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => toggleIdentityVerification(selectedTutor.id, selectedTutor.identity_verified)}
                   disabled={updatingTutorId === selectedTutor.id}
-                  className={`h-11 px-3 rounded-full text-xs font-bold transition-all disabled:opacity-50 active:scale-95 ${
+                  className={`h-11 px-3 rounded-full text-xs font-bold transition-[transform,background-color,border-color,color] duration-150 disabled:opacity-50 active:scale-95 ${
                     selectedTutor.identity_verified
                       ? 'tm-surface-subtle tm-ink border tm-border'
                       : 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -1172,7 +1493,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'approved')}
                   disabled={selectedTutor.status === 'approved' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
                 >
                   <Check size={15} weight="bold" />
                   <span>{t('Approve', 'موافقة', 'Approuver')}</span>
@@ -1181,7 +1502,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'rejected')}
                   disabled={selectedTutor.status === 'rejected' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
                 >
                   <Prohibit size={15} weight="regular" />
                   <span>{t('Reject', 'رفض', 'Refuser')}</span>
@@ -1190,7 +1511,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'info_requested')}
                   disabled={selectedTutor.status === 'info_requested' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
                 >
                   <Info size={15} weight="regular" />
                   <span>{t('Request Info', 'طلب معلومات', 'Infos')}</span>
@@ -1199,7 +1520,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'suspended')}
                   disabled={selectedTutor.status === 'suspended' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-all inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
                 >
                   <PauseCircle size={16} weight="regular" />
                   <span>{t('Suspend', 'إيقاف مؤقت', 'Suspendre')}</span>
@@ -1210,18 +1531,133 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         </div>
       )}
 
+      {/* Credit Top-Up Bottom Sheet */}
+      {selectedWallet && (() => {
+        const parsedDelta = Number.parseInt(creditDelta, 10);
+        const isValidDelta = Number.isFinite(parsedDelta) && parsedDelta !== 0 && Math.abs(parsedDelta) <= 1000;
+        const previewBalance = isValidDelta ? Math.max(0, selectedWallet.balance + parsedDelta) : selectedWallet.balance;
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => !adjustingCredits && setSelectedWallet(null)} />
+            <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-4 text-start">
+              <div className="flex items-center justify-between">
+                <h3 className="font-extrabold tm-ink text-base inline-flex items-center gap-2">
+                  <Coins size={20} weight="fill" className="tm-brand-text" />
+                  <span>{t('Adjust User Credits', 'تزويد رصيد الحساب', 'Ajuster les crédits')}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !adjustingCredits && setSelectedWallet(null)}
+                  aria-label={t('Close', 'إغلاق', 'Fermer')}
+                  className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
+                >
+                  <X size={18} weight="regular" />
+                </button>
+              </div>
+
+              <div className="tm-surface-subtle rounded-2xl border tm-border p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold tm-ink truncate">
+                    {selectedWallet.full_name || t('Unnamed User', 'مستخدم بدون اسم', 'Utilisateur')}
+                  </p>
+                  <p dir="ltr" className="text-xs tm-ink-muted truncate text-start">
+                    {selectedWallet.email || '—'}
+                  </p>
+                </div>
+                <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0 tabular-nums">
+                  {selectedWallet.balance} {t('credits', 'رصيد', 'crédits')}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-bold tm-ink-muted">{t('Quick Presets', 'إضافة سريعة', 'Montants rapides')}</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[1, 5, 10].map(preset => {
+                    const active = creditDelta === String(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCreditDelta(String(preset))}
+                        className={`h-10 rounded-full text-xs font-extrabold tabular-nums transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
+                          active
+                            ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                            : 'tm-surface-subtle border tm-border tm-ink'
+                        }`}
+                      >
+                        +{preset}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="admin-credit-delta" className="font-bold tm-ink-muted">
+                    {t('Custom Amount (+/-)', 'كمية مخصصة (+ أو -)', 'Montant personnalisé (+/-)')}
+                  </label>
+                  <span className="font-bold tm-brand-text tabular-nums">
+                    {t('New balance:', 'الرصيد الجديد:', 'Nouveau solde :')} {previewBalance}
+                  </span>
+                </div>
+                <input
+                  id="admin-credit-delta"
+                  type="number"
+                  min={-1000}
+                  max={1000}
+                  step={1}
+                  value={creditDelta}
+                  onChange={e => setCreditDelta(e.target.value)}
+                  className="w-full h-11 px-4 rounded-2xl tm-surface-subtle border tm-border text-[16px] font-bold tm-ink tabular-nums focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="admin-credit-reason" className="text-xs font-bold tm-ink-muted block">
+                  {t('Note / Reason (optional)', 'ملاحظة / السبب (اختياري)', 'Motif (optionnel)')}
+                </label>
+                <input
+                  id="admin-credit-reason"
+                  type="text"
+                  maxLength={200}
+                  placeholder={t('e.g. Bank transfer confirmed', 'مثال: تأكيد تحويل بريدي موب', 'ex. Virement confirmé')}
+                  value={creditReason}
+                  onChange={e => setCreditReason(e.target.value)}
+                  className="w-full h-11 px-4 rounded-2xl tm-surface-subtle border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleAdjustCredits}
+                disabled={adjustingCredits || !isValidDelta}
+                className="w-full h-12 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-sm inline-flex items-center justify-center gap-2 active:scale-[0.98] transition-transform disabled:opacity-45"
+              >
+                {adjustingCredits ? (
+                  <ArrowsClockwise size={18} weight="bold" className="animate-spin" />
+                ) : (
+                  <Check size={18} weight="bold" />
+                )}
+                <span>{t('Grant Credits', 'تأكيد التزويد', 'Confirmer')}</span>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Admin Settings Bottom Sheet (Language + Dark Mode + Sign Out) */}
       {showSettingsSheet && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowSettingsSheet(false)} />
-          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 animate-slide-up shadow-2xl space-y-5 text-start">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowSettingsSheet(false)} />
+          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-5 text-start">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold tm-ink text-base">{t('Admin Settings', 'إعدادات المشرف', 'Paramètres Admin')}</h3>
               <button
                 type="button"
                 onClick={() => setShowSettingsSheet(false)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
               >
                 <X size={18} weight="regular" />
               </button>
@@ -1315,8 +1751,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       {/* Sign Out Confirmation Modal */}
       {showLogoutConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowLogoutConfirm(false)} />
-          <div className="relative tm-surface rounded-[28px] border tm-border p-6 w-full max-w-xs text-center shadow-2xl animate-bounce-in">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowLogoutConfirm(false)} />
+          <div className="relative tm-surface rounded-[28px] border tm-border p-6 w-full max-w-xs text-center shadow-2xl tm-dialog-pop">
             <div className="flex justify-center mb-3">
               <SignOut size={34} weight="regular" className="text-rose-500" />
             </div>

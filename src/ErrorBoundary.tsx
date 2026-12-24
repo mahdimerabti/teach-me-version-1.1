@@ -21,12 +21,15 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    if (import.meta.env.DEV) {
-      console.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
-    }
+    console.error('Uncaught error caught by ErrorBoundary:', error, errorInfo);
   }
 
   private handleReset = () => {
+    try {
+      sessionStorage.removeItem('tm_vite_preload_reloaded');
+    } catch {
+      // ignore storage errors
+    }
     this.setState({ hasError: false, error: null });
     window.location.reload();
   };
@@ -41,9 +44,17 @@ export class ErrorBoundary extends Component<Props, State> {
           <h2 className="text-xl font-bold text-gray-900 mb-2">
             حدث خطأ بسيط في النظام
           </h2>
-          <p className="text-xs text-gray-500 mb-6 max-w-xs leading-relaxed">
+          <p className="text-xs text-gray-500 mb-4 max-w-xs leading-relaxed">
             حدث خطأ غير متوقع أثناء عرض هذه الصفحة. يرجى الضغط على زر إعادة التحميل لمتابعة العمل.
           </p>
+          {this.state.error?.message && (
+            <p
+              dir="ltr"
+              className="text-[11px] font-mono text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mb-5 max-w-xs break-words"
+            >
+              {this.state.error.message}
+            </p>
+          )}
           <button
             onClick={this.handleReset}
             className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-sm shadow-lg shadow-blue-200 transition-all flex items-center gap-2 touch-press"
