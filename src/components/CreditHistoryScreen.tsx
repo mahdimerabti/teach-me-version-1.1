@@ -2,7 +2,6 @@ import {
   ArrowCounterClockwise,
   ArrowLeft,
   Clock,
-  Coins,
   Gift,
   ShoppingBag,
   UserPlus,
@@ -58,8 +57,17 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         <h1 className="font-extrabold tm-ink text-[18px] leading-tight flex-1 text-start truncate">
           {t('Credit History', 'سجل الرصيد', 'Historique des crédits')}
         </h1>
-        <span className="h-9 px-3 rounded-full tm-soft-pill tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0 tabular-nums">
-          <Coins size={16} weight="duotone" />
+        <span className="h-9 px-2.5 rounded-full tm-soft-pill tm-ink text-xs font-extrabold flex items-center gap-1.5 shrink-0 tabular-nums">
+          <img
+            src="/images/icons/credits.webp"
+            alt=""
+            aria-hidden="true"
+            width={18}
+            height={18}
+            loading="eager"
+            decoding="async"
+            className="w-[18px] h-[18px] object-contain shrink-0"
+          />
           <span>{balance}</span>
         </span>
       </header>
@@ -87,8 +95,17 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
 
         {history.length === 0 ? (
           <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100 lg:py-16 lg:max-w-[1280px]">
-            <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center mb-3.5">
-              <Coins size={27} weight="duotone" />
+            <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 flex items-center justify-center mb-3.5">
+              <img
+                src="/images/icons/credits.webp"
+                alt=""
+                aria-hidden="true"
+                width={32}
+                height={32}
+                loading="eager"
+                decoding="async"
+                className="w-8 h-8 object-contain"
+              />
             </div>
             <p className="text-sm font-extrabold tm-ink">
               {t('No credit activity yet', 'لا يوجد نشاط للرصيد بعد', 'Aucune activité de crédit')}

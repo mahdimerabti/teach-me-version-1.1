@@ -204,6 +204,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       '/images/icons/schedule.webp',
       '/images/icons/progress.webp',
       '/images/icons/messages.webp',
+      '/images/icons/credits.webp',
     ];
     urls.forEach((src) => {
       const img = new Image();
@@ -1764,13 +1765,20 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         type="button"
         onClick={() => nav('packages')}
         aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-        className="h-9 px-3 rounded-full tm-soft-pill inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        className="h-9 px-2.5 rounded-full tm-soft-pill inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
-        <PhCoins size={17} weight="duotone" className="text-[#2563EB] shrink-0" />
+        <img
+          src="/images/icons/credits.webp"
+          alt=""
+          aria-hidden="true"
+          width={20}
+          height={20}
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
+          className="w-5 h-5 object-contain shrink-0"
+        />
         <span className="tm-ink text-xs font-extrabold tabular-nums leading-none">{creditBalance}</span>
-        <span className="tm-ink-muted text-[11px] font-bold leading-none">
-          {t('cr', 'رصيد', 'cr')}
-        </span>
       </button>
       <button
         type="button"
@@ -2846,7 +2854,16 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <div className="mt-4 tm-surface rounded-[20px] border tm-border py-3.5 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
               <div className="min-w-0 px-2">
                 <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhCoins size={16} weight="duotone" className="tm-brand-text shrink-0" />
+                  <img
+                    src="/images/icons/credits.webp"
+                    alt=""
+                    aria-hidden="true"
+                    width={18}
+                    height={18}
+                    loading="eager"
+                    decoding="async"
+                    className="w-[18px] h-[18px] object-contain shrink-0"
+                  />
                   <CountUpText value={creditBalance} format={(n) => fmtNumber(language, n)} className="tabular-nums text-[16px] font-extrabold tm-ink" />
                 </div>
                 <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Credits', 'الرصيد', 'Crédits')}</p>
@@ -3208,13 +3225,20 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               type="button"
               onClick={() => nav('packages')}
               aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-              className="h-9 px-2.5 sm:px-3 rounded-full tm-soft-pill inline-flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer shrink-0"
+              className="h-9 px-2.5 rounded-full tm-soft-pill inline-flex items-center justify-center gap-1.5 select-none cursor-pointer shrink-0"
             >
-              <PhCoins size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+              <img
+                src="/images/icons/credits.webp"
+                alt=""
+                aria-hidden="true"
+                width={20}
+                height={20}
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
+                className="w-5 h-5 object-contain shrink-0"
+              />
               <CountUpText value={creditBalance} className="tm-ink text-xs font-extrabold tabular-nums leading-none" />
-              <span className="hidden min-[400px]:inline tm-ink-muted text-[11px] font-bold leading-none">
-                {t('cr', 'رصيد', 'cr')}
-              </span>
             </button>
             <button
               type="button"
