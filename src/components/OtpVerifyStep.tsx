@@ -212,7 +212,7 @@ export default function OtpVerifyStep({
                   error
                     ? 'border-red-400 bg-red-50/70 text-red-900 focus:border-red-500 focus:ring-4 focus:ring-red-500/15'
                     : filled
-                      ? 'tm-otp-cell-filled border-[#2563EB] bg-blue-50/55 text-[#0F172A] shadow-[0_4px_14px_rgba(37,99,235,0.12)] focus:ring-4 focus:ring-blue-500/15'
+                      ? 'tm-otp-cell-filled border-[#2563EB] bg-blue-50/55 text-[#0F172A] focus:ring-4 focus:ring-blue-500/15'
                       : 'border-slate-300/80 bg-white/90 text-[#0F172A] focus:bg-white focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/15'
                 }`}
               />
@@ -257,7 +257,7 @@ export default function OtpVerifyStep({
         <button
           type="submit"
           disabled={code.length < CODE_LEN}
-          className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold shadow-[0_10px_24px_rgba(37,99,235,0.28)] tm-pressable flex items-center justify-center gap-2 disabled:opacity-60 select-none"
+          className="w-full h-[54px] rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-base font-bold tm-pressable flex items-center justify-center gap-2 disabled:opacity-60 select-none"
         >
           <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et continuer')}</span>
         </button>

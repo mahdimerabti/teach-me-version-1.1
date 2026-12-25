@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   SquaresFour,
   UsersThree,
@@ -336,36 +336,36 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
     }
   };
 
-  const realtimeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const realtimeRefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     fetchData();
 
-    const scheduleRealtimeFetch = () => {
-      if (realtimeDebounceRef.current !== null) {
-        clearTimeout(realtimeDebounceRef.current);
+    const scheduleRealtimeRefetch = () => {
+      if (realtimeRefetchTimerRef.current) {
+        clearTimeout(realtimeRefetchTimerRef.current);
       }
-      realtimeDebounceRef.current = setTimeout(() => {
-        realtimeDebounceRef.current = null;
-        fetchData();
+      realtimeRefetchTimerRef.current = setTimeout(() => {
+        realtimeRefetchTimerRef.current = null;
+        void fetchData();
       }, 250);
     };
 
     const channel = supabase
       .channel('admin-dashboard-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, scheduleRealtimeFetch)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, scheduleRealtimeFetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tutors' }, scheduleRealtimeRefetch)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, scheduleRealtimeRefetch)
       .subscribe();
 
     const onFocus = () => fetchData();
     window.addEventListener('focus', onFocus);
 
     return () => {
-      window.removeEventListener('focus', onFocus);
-      if (realtimeDebounceRef.current !== null) {
-        clearTimeout(realtimeDebounceRef.current);
-        realtimeDebounceRef.current = null;
+      if (realtimeRefetchTimerRef.current) {
+        clearTimeout(realtimeRefetchTimerRef.current);
+        realtimeRefetchTimerRef.current = null;
       }
+      window.removeEventListener('focus', onFocus);
       supabase.removeChannel(channel);
     };
   }, [fetchData]);
@@ -584,7 +584,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
   const getSessionStatusPillClass = (status?: string | null) => {
     const st = (status || '').toLowerCase();
-    if (st === 'live') return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+    if (st === 'live') return 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
     if (st === 'confirmed') return 'tm-surface-subtle tm-brand-text';
     if (st === 'completed') return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
     return 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
@@ -621,9 +621,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden select-none">
       {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Refresh + Settings only) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 select-none shrink-0">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 lg:px-8 xl:px-10 lg:pt-4 lg:pb-2 lg:bg-transparent lg:backdrop-blur-none lg:border-b-0">
+        <div className="flex items-center justify-between gap-4 lg:justify-end">
+          <div className="flex items-center gap-2.5 select-none shrink-0 lg:hidden">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
               alt="Teach Me"
@@ -637,7 +637,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               onClick={fetchData}
               disabled={loading}
               aria-label={t('Refresh Data', 'تحديث البيانات', 'Actualiser')}
-              className="w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center disabled:opacity-60"
+              className="w-10 h-10 rounded-full tm-surface-subtle active:scale-95 transition-transform duration-150 flex items-center justify-center disabled:opacity-60 lg:cursor-pointer lg:hover:border lg:hover:border-[var(--tm-border)] lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB]"
             >
               <ArrowsClockwise size={20} weight="regular" className={`tm-ink ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -645,7 +645,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               type="button"
               onClick={() => setShowSettingsSheet(true)}
               aria-label={t('Admin Settings', 'إعدادات المشرف', 'Paramètres')}
-              className="w-10 h-10 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white ring-2 ring-[var(--tm-border)]"
+              className="w-10 h-10 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white ring-2 ring-[var(--tm-border)] lg:cursor-pointer lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB]"
             >
               <GearSix size={20} weight="regular" />
             </button>
@@ -654,9 +654,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       </header>
 
       {/* Main Scrollable Content */}
-      <main key={activeTab} className="flex-1 overflow-y-auto pb-28 tm-stagger">
+      <main key={activeTab} className="flex-1 overflow-y-auto pb-28 lg:pb-10">
         {(fetchError || actionError) && (
-          <div className="px-5 pt-5">
+          <div className="px-5 pt-5 lg:px-8 xl:px-10 lg:pt-4">
             <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-start gap-2.5 text-start animate-slide-down">
               <WarningCircle size={18} weight="fill" className="shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
@@ -679,7 +679,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="px-5 pt-6 pb-8 space-y-7">
+          <div className="px-5 pt-6 pb-8 space-y-7 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-6">
             {/* Greeting + Admin Identity */}
             <section className="text-start">
               <div className="flex items-center justify-between gap-3">
@@ -705,7 +705,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     setTutorStatusFilter('pending');
                     setActiveTab('tutors');
                   }}
-                  className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start"
+                  className="mt-5 w-full tm-surface rounded-[20px] border border-amber-500/30 p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-amber-500/60 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B] shrink-0" />
@@ -727,12 +727,12 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               )}
             </section>
 
-            {/* 2x2 (Phone) / 4-col (Tablet) KPI Grid — Option B Cards + Borderless Phosphor Regular Icons */}
-            <section className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+            {/* 2x2 (Phone) / 4-col (Tablet & Desktop) KPI Grid — Option B Cards + Borderless Phosphor Regular Icons */}
+            <section className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-3.5 lg:gap-5">
               <button
                 type="button"
                 onClick={() => setActiveTab('tutors')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <UsersThree size={24} weight="regular" className="tm-brand-text mb-3" />
                 <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalTutors}</p>
@@ -748,7 +748,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <button
                 type="button"
                 onClick={() => setActiveTab('sessions')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <CalendarBlank size={24} weight="regular" className="tm-brand-text mb-3" />
                 <p className="text-[24px] font-extrabold tm-ink leading-none tabular-nums">{totalSessions}</p>
@@ -768,7 +768,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <button
                 type="button"
                 onClick={() => setActiveTab('finance')}
-                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0"
+                className="tm-surface rounded-[22px] border tm-border p-5 text-start active:scale-[0.98] transition-transform min-w-0 lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-md)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
               >
                 <TrendUp size={24} weight="regular" className="text-emerald-600 dark:text-emerald-400 mb-3" />
                 <p className="text-[20px] font-extrabold text-emerald-600 dark:text-emerald-400 leading-tight tabular-nums truncate">
@@ -797,27 +797,26 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             {/* Recent Tutor Applications */}
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[17px] font-extrabold tm-ink inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                  <span>{t('Recent Tutor Applications', 'أحدث طلبات المعلمين', 'Demandes récentes')}</span>
+                <h2 className="text-[17px] font-extrabold tm-ink">
+                  {t('Recent Tutor Applications', 'أحدث طلبات المعلمين', 'Demandes récentes')}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveTab('tutors')}
-                  className="text-xs tm-brand-text font-bold inline-flex items-center gap-0.5 py-1 active:opacity-75 shrink-0"
+                  className="text-xs tm-brand-text font-bold inline-flex items-center gap-0.5 py-1 active:opacity-75 shrink-0 lg:cursor-pointer lg:hover:opacity-80"
                 >
                   <span>{t('View All', 'عرض الكل', 'Tout voir')}</span>
                   <CaretRight size={15} weight="bold" className={isRtl ? 'rotate-180' : ''} />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-5">
                 {tutors.slice(0, 4).map(tutor => (
                   <button
                     key={tutor.id}
                     type="button"
                     onClick={() => setSelectedTutor(tutor)}
-                    className="w-full tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start"
+                    className="w-full tm-surface rounded-[20px] border tm-border p-4 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform text-start lg:cursor-pointer lg:hover:border-[#2563EB]/35 lg:hover:shadow-[var(--tm-shadow-sm)] lg:transition-[transform,border-color,box-shadow] lg:duration-150"
                   >
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <img
@@ -832,7 +831,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         <p className="font-bold tm-ink text-sm truncate">{tutor.name}</p>
                         <p className="text-xs tm-ink-muted truncate mt-0.5">
                           {Array.isArray(tutor.subjects) && tutor.subjects.length > 0
-                            ? tutor.subjects.join(' · ')
+                            ? tutor.subjects.join(', ')
                             : tutor.category || tutor.email || '—'}
                         </p>
                         <span className={`inline-block text-[10.5px] font-bold px-2.5 py-0.5 rounded-full mt-1.5 ${getTutorStatusPillClass(tutor.status)}`}>
@@ -845,7 +844,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 ))}
 
                 {tutors.length === 0 && !loading && (
-                  <div className="tm-surface rounded-[22px] border tm-border px-6 py-10 text-center flex flex-col items-center">
+                  <div className="tm-surface rounded-[22px] border tm-border px-6 py-10 text-center flex flex-col items-center lg:col-span-2 xl:col-span-4">
                     <UsersThree size={32} weight="regular" className="tm-brand-text mb-2.5" />
                     <p className="text-sm font-bold tm-ink">{t('No tutor applications yet', 'لا توجد طلبات معلمين بعد', 'Aucune demande')}</p>
                   </div>
@@ -857,56 +856,57 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 2: TUTORS MANAGEMENT */}
         {activeTab === 'tutors' && (
-          <div className="px-5 pt-6 pb-8 space-y-6">
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Tutors Management', 'إدارة المعلمين', 'Gestion des profs')}</span>
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                {t('Tutors Management', 'إدارة المعلمين', 'Gestion des profs')}
               </h1>
               <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
                 {pendingTutors} {t('pending', 'قيد الانتظار', 'en attente')}
               </span>
             </div>
 
-            {/* Search Input (16px to prevent mobile zoom) */}
-            <div className="relative">
-              <MagnifyingGlass
-                size={18}
-                weight="regular"
-                className="absolute start-4 top-1/2 -translate-y-1/2 tm-ink-muted pointer-events-none"
-              />
-              <input
-                type="text"
-                placeholder={t('Search by name, email or subject...', 'بحث بالاسم، البريد أو المادة...', 'Rechercher un professeur...')}
-                value={tutorSearch}
-                onChange={e => setTutorSearch(e.target.value)}
-                className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
-              />
+            <div className="space-y-6 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
+              {/* Search Input (16px to prevent mobile zoom) */}
+              <div className="relative lg:w-full lg:max-w-sm lg:shrink-0">
+                <MagnifyingGlass
+                  size={18}
+                  weight="regular"
+                  className="absolute start-4 top-1/2 -translate-y-1/2 tm-ink-muted pointer-events-none"
+                />
+                <input
+                  type="text"
+                  placeholder={t('Search by name, email or subject...', 'بحث بالاسم، البريد أو المادة...', 'Rechercher un professeur...')}
+                  value={tutorSearch}
+                  onChange={e => setTutorSearch(e.target.value)}
+                  className="w-full h-12 ps-11 pe-4 rounded-2xl tm-surface border tm-border text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] focus:border-[#2563EB] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-[transform,background-color,border-color,color] duration-150"
+                />
+              </div>
+
+              {/* Clean Single-Row Status Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar lg:pb-0 lg:flex-wrap lg:overflow-visible">
+                {tutorFilterOptions.map(opt => {
+                  const active = tutorStatusFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setTutorStatusFilter(opt.id)}
+                      className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
+                        active
+                          ? 'bg-[#2563EB] text-white'
+                          : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Clean Single-Row Status Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {tutorFilterOptions.map(opt => {
-                const active = tutorStatusFilter === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setTutorStatusFilter(opt.id)}
-                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 ${
-                      active
-                        ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
-                        : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Tutor Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {/* Mobile & Portrait Tablet Tutor Cards (< 1024px) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 lg:hidden">
               {filteredTutors.map(tutor => (
                 <div
                   key={tutor.id}
@@ -942,10 +942,11 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         </p>
                       )}
                       <p className="text-xs tm-ink-muted truncate mt-1">
-                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(' · ') : tutor.category || '—'}
+                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : tutor.category || '—'}
                       </p>
-                      <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
-                        {tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')} · {tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}
+                      <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums flex items-center gap-2.5 flex-wrap">
+                        <span>{tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')}</span>
+                        <span className="tm-ink-muted font-medium">{tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}</span>
                       </p>
                     </div>
                   </div>
@@ -994,24 +995,138 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 </div>
               )}
             </div>
+
+            {/* Desktop Dense Moderation Table (>= 1024px) */}
+            <div className="hidden lg:block tm-surface rounded-[22px] border tm-border overflow-hidden">
+              {filteredTutors.length > 0 ? (
+                <div className="lg:overflow-x-auto">
+                  <table className="w-full min-w-[860px] text-start border-collapse">
+                    <thead>
+                      <tr className="tm-surface-subtle border-b tm-border text-[11px] font-bold tm-ink-muted">
+                        <th className="py-3.5 px-5 text-start min-w-[240px]">{t('Tutor', 'المعلم', 'Professeur')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[180px]">{t('Subjects', 'المواد', 'Matières')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[140px]">{t('Rate', 'التسعيرة', 'Tarif')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[120px]">{t('Status', 'الحالة', 'Statut')}</th>
+                        <th className="py-3.5 px-5 text-end min-w-[210px]">{t('Actions', 'الإجراءات', 'Actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTutors.map(tutor => (
+                        <tr
+                          key={tutor.id}
+                          onClick={() => setSelectedTutor(tutor)}
+                          className="border-t tm-border cursor-pointer hover:bg-[var(--tm-surface-subtle)]/55 transition-colors"
+                        >
+                          <td className="py-3.5 px-5">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative shrink-0">
+                                <img
+                                  src={
+                                    tutor.avatar_url ||
+                                    `https://ui-avatars.com/api/?name=${encodeURIComponent(tutor.name || 'Tutor')}&background=2563EB&color=fff`
+                                  }
+                                  alt={tutor.name}
+                                  className="w-10 h-10 rounded-xl object-cover border tm-border"
+                                />
+                                <span
+                                  className={`absolute -bottom-0.5 -end-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-[var(--tm-surface)] ${
+                                    tutor.is_online ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
+                                  }`}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-bold tm-ink text-sm truncate">{tutor.name}</p>
+                                {tutor.email && (
+                                  <p dir="ltr" className="text-xs tm-ink-muted truncate text-start">
+                                    {tutor.email}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs tm-ink-muted max-w-[240px]">
+                            <p className="truncate">
+                              {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : tutor.category || '—'}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs tabular-nums whitespace-nowrap">
+                            <p className="tm-brand-text font-bold">
+                              {tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')}
+                            </p>
+                            <p className="tm-ink-muted text-[11px] mt-0.5">
+                              {tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span className={`inline-block text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${getTutorStatusPillClass(tutor.status)}`}>
+                              {formatTutorStatus(tutor.status)}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-2">
+                              {(tutor.status || 'pending').toLowerCase() !== 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    updateTutorStatus(tutor.id, 'approved');
+                                  }}
+                                  disabled={updatingTutorId === tutor.id}
+                                  className="h-9 px-3.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Check size={14} weight="bold" />
+                                  <span>{t('Approve', 'موافقة', 'Approuver')}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  toggleVerification(tutor.id, tutor.is_verified);
+                                }}
+                                disabled={updatingTutorId === tutor.id}
+                                className={`h-9 px-3.5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-95 transition-transform disabled:opacity-50 cursor-pointer ${
+                                  tutor.is_verified
+                                    ? 'tm-surface-subtle tm-brand-text border tm-border'
+                                    : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white'
+                                }`}
+                              >
+                                <UserCheck size={14} weight="regular" />
+                                <span>{tutor.is_verified ? t('Verified', 'موثّق', 'Vérifié') : t('Verify', 'توثيق', 'Vérifier')}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="px-6 py-12 text-center flex flex-col items-center">
+                  <UsersThree size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No tutors found', 'لم يتم العثور على معلمين', 'Aucun professeur trouvé')}</p>
+                  <p className="text-xs tm-ink-muted mt-1">{t('Try another search or filter.', 'جرّب كلمة بحث أو تصفية أخرى.', 'Essayez un autre filtre.')}</p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
         {/* TAB 3: SESSIONS AUDIT */}
         {activeTab === 'sessions' && (
-          <div className="px-5 pt-6 pb-8 space-y-6">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Sessions Audit', 'تدقيق الحصص', 'Audit des cours')}</span>
-              </h1>
-              <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
-                {filteredSessions.length}
-              </span>
-            </div>
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+            <div className="space-y-6 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
+              <div className="flex items-center justify-between gap-3 lg:justify-start">
+                <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                  {t('Sessions Audit', 'تدقيق الحصص', 'Audit des cours')}
+                </h1>
+                <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
+                  {filteredSessions.length}
+                </span>
+              </div>
 
-            {/* Clean Filter Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {/* Clean Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar lg:pb-0 lg:flex-wrap lg:overflow-visible">
               {sessionFilterOptions.map(opt => {
                 const active = sessionFilter === opt.id;
                 return (
@@ -1019,9 +1134,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     key={opt.id}
                     type="button"
                     onClick={() => setSessionFilter(opt.id)}
-                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 ${
+                    className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
                       active
-                        ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                        ? 'bg-[#2563EB] text-white'
                         : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
                     }`}
                   >
@@ -1029,9 +1144,11 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   </button>
                 );
               })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Mobile & Portrait Tablet Sessions Cards (< 1024px) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
               {filteredSessions.map(session => (
                 <div
                   key={session.id}
@@ -1041,15 +1158,16 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     <p className="font-bold tm-ink text-sm truncate">
                       {session.subject || t('Private Session', 'حصة خاصة', 'Cours particulier')}
                     </p>
-                    <p className="text-xs tm-ink-muted mt-1 tabular-nums">
-                      {session.date} · {session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}
+                    <p className="text-xs tm-ink-muted mt-1 tabular-nums flex items-center gap-2 flex-wrap">
+                      <span>{session.date}</span>
+                      <span>{session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}</span>
                     </p>
                     <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
                       {t('Cost:', 'التكلفة:', 'Coût :')} {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
                     </p>
                   </div>
                   <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full shrink-0 ${getSessionStatusPillClass(session.status)}`}>
-                    {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />}
+                    {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
                     <span>{formatSessionStatus(session.status)}</span>
                   </span>
                 </div>
@@ -1062,6 +1180,61 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 </div>
               )}
             </div>
+
+            {/* Desktop Sessions Audit Table (>= 1024px) */}
+            <div className="hidden lg:block tm-surface rounded-[22px] border tm-border overflow-hidden">
+              {filteredSessions.length > 0 ? (
+                <div className="lg:overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-start border-collapse">
+                    <thead>
+                      <tr className="tm-surface-subtle border-b tm-border text-[11px] font-bold tm-ink-muted">
+                        <th className="py-3.5 px-5 text-start min-w-[220px]">{t('Subject', 'المادة', 'Matière')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[200px]">{t('Date & Time', 'التاريخ والوقت', 'Date & heure')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[130px]">{t('Cost', 'التكلفة', 'Coût')}</th>
+                        <th className="py-3.5 px-5 text-end min-w-[130px]">{t('Status', 'الحالة', 'Statut')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredSessions.map(session => (
+                        <tr key={session.id} className="border-t tm-border hover:bg-[var(--tm-surface-subtle)]/40 transition-colors">
+                          <td className="py-3.5 px-5 font-bold tm-ink text-sm">
+                            {session.subject || t('Private Session', 'حصة خاصة', 'Cours particulier')}
+                          </td>
+                          <td className="py-3.5 px-4 text-xs tm-ink-muted tabular-nums whitespace-nowrap">
+                            <span className="inline-flex items-center gap-2">
+                              <span>{session.date}</span>
+                              <span>{session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}</span>
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs tm-brand-text font-bold tabular-nums whitespace-nowrap">
+                            {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
+                          </td>
+                          <td className="py-3.5 px-5 text-end whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full ${
+                                (session.status || '').toLowerCase() === 'live'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : getSessionStatusPillClass(session.status)
+                              }`}
+                            >
+                              {(session.status || '').toLowerCase() === 'live' && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              )}
+                              <span>{formatSessionStatus(session.status)}</span>
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="px-6 py-12 text-center flex flex-col items-center">
+                  <CalendarBlank size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No sessions found', 'لا توجد حصص مسجلة', 'Aucun cours trouvé')}</p>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1069,9 +1242,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         {activeTab === 'credits' && (
           <div className="px-5 pt-6 pb-8 space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Credits Management', 'إدارة الرصيد', 'Gestion des crédits')}</span>
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                {t('Credits Management', 'إدارة الرصيد', 'Gestion des crédits')}
               </h1>
               <button
                 type="button"
@@ -1202,14 +1374,13 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
         {/* TAB 5: SALES & FINANCE */}
         {activeTab === 'finance' && (
-          <div className="px-5 pt-6 pb-8 space-y-6">
-            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-              <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>
+          <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
+            <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+              {t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}
             </h1>
 
             {/* Total Sales Summary Card */}
-            <div className="tm-surface rounded-[24px] border tm-border p-5 flex items-center justify-between gap-4 text-start">
+            <div className="tm-surface rounded-[24px] border tm-border p-5 lg:p-6 flex items-center justify-between gap-4 text-start">
               <div>
                 <p className="text-xs tm-ink-muted font-semibold">
                   {t('Total Revenue', 'إجمالي المبيعات', 'Revenu total')}
@@ -1224,8 +1395,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               <Wallet size={36} weight="regular" className="tm-brand-text shrink-0" />
             </div>
 
-            {/* Transactions List */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {/* Mobile & Portrait Tablet Transactions List (< 1024px) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
               {transactions.map(tx => (
                 <div
                   key={tx.id}
@@ -1255,68 +1426,124 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                 </div>
               )}
             </div>
+
+            {/* Desktop Transactions Table (>= 1024px) */}
+            <div className="hidden lg:block tm-surface rounded-[22px] border tm-border overflow-hidden">
+              {transactions.length > 0 ? (
+                <div className="lg:overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-start border-collapse">
+                    <thead>
+                      <tr className="tm-surface-subtle border-b tm-border text-[11px] font-bold tm-ink-muted">
+                        <th className="py-3.5 px-5 text-start min-w-[260px]">{t('Transaction', 'المعاملة', 'Transaction')}</th>
+                        <th className="py-3.5 px-4 text-start min-w-[160px]">{t('Date', 'التاريخ', 'Date')}</th>
+                        <th className="py-3.5 px-5 text-end min-w-[140px]">{t('Amount', 'الرصيد', 'Montant')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transactions.map(tx => (
+                        <tr key={tx.id} className="border-t tm-border hover:bg-[var(--tm-surface-subtle)]/40 transition-colors">
+                          <td className="py-3.5 px-5">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <CreditCard size={20} weight="regular" className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="font-bold tm-ink text-sm truncate">
+                                {tx.label || t('Package Purchase', 'شراء باقة رصيد', 'Achat de pack')}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-xs tm-ink-muted tabular-nums whitespace-nowrap">
+                            {new Date(tx.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="py-3.5 px-5 text-end font-extrabold text-emerald-600 dark:text-emerald-400 text-sm whitespace-nowrap tabular-nums">
+                            +{tx.amount} {t('cr', 'رصيد', 'cr')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="px-6 py-12 text-center flex flex-col items-center">
+                  <CreditCard size={34} weight="regular" className="tm-brand-text mb-2.5" />
+                  <p className="text-sm font-bold tm-ink">{t('No transactions yet', 'لا توجد معاملات بعد', 'Aucune transaction')}</p>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
 
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (5 Tabs) */}
-      <div className="sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full">
+      <div className="tm-desktop-topnav sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:order-first lg:top-0 lg:bottom-auto lg:p-0 lg:pointer-events-auto lg:shrink-0">
         <nav
           aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
-          className="relative grid grid-cols-5 w-full max-w-[560px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto"
+          className="tm-desktop-topnav-bar relative grid grid-cols-5 w-full max-w-[560px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4 lg:w-full lg:max-w-none lg:mx-0 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b lg:px-8 lg:py-2.5 lg:shadow-none"
         >
           <div
             aria-hidden="true"
-            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none"
+            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] pointer-events-none lg:hidden"
             style={{ transform: `translateX(${(isRtl ? -activeTabIdx : activeTabIdx) * 100}%)` }}
           />
-          {navTabs.map(({ id, Icon, label, badge }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className="relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none"
-              >
-                <div className="relative">
-                  <Icon
-                    size={20}
-                    weight={isActive ? 'fill' : 'regular'}
-                    className={isActive ? 'text-white' : 'tm-ink-muted'}
-                  />
-                  {badge != null && badge > 0 && (
-                    <span className="absolute -top-1.5 -end-2 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
-                      {badge > 9 ? '9+' : badge}
-                    </span>
-                  )}
-                </div>
-                <span
-                  className={`text-[10.5px] font-bold tracking-tight leading-[1.4] whitespace-nowrap transition-colors duration-150 ${
-                    isActive ? 'text-white' : 'tm-ink-muted'
+          {/* Desktop Brand Logo (Start column — RTL & Dark Mode aware) */}
+          <div className="hidden lg:flex items-center justify-self-start gap-2.5 shrink-0 select-none">
+            <img
+              src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
+              alt="Teach Me"
+              className="h-7 w-auto block"
+            />
+          </div>
+          <div className="contents lg:inline-flex lg:items-center lg:justify-self-center lg:gap-1 lg:p-1 lg:rounded-2xl lg:bg-[var(--tm-surface-subtle)]/90 lg:border lg:border-[var(--tm-border)]">
+            {navTabs.map(({ id, Icon, label, badge }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => setActiveTab(id)}
+                  className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
+                    isActive ? 'lg:bg-[#2563EB]' : ''
                   }`}
                 >
-                  {label}
-                </span>
-              </button>
-            );
-          })}
+                  <div className="relative">
+                    <Icon
+                      size={20}
+                      weight={isActive ? 'fill' : 'regular'}
+                      className={isActive ? 'text-white' : 'tm-ink-muted'}
+                    />
+                    {badge != null && badge > 0 && (
+                      <span className="absolute -top-1.5 -end-2 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+                        {badge > 9 ? '9+' : badge}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10.5px] font-bold tracking-tight leading-[1.4] whitespace-nowrap transition-colors duration-150 ${
+                      isActive ? 'text-white' : 'tm-ink-muted'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="hidden lg:block justify-self-end" aria-hidden="true" />
         </nav>
       </div>
 
       {/* Tutor Moderation Bottom Sheet */}
       {selectedTutor && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 lg:items-center lg:p-6">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setSelectedTutor(null)} />
-          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 tm-sheet-rise sm:tm-dialog-pop shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-9" />
-              <div className="w-11 h-1 bg-[var(--tm-border)] rounded-full" />
+          <div className="relative w-full max-w-md lg:max-w-2xl tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-5 lg:p-7 lg:max-h-[85dvh] tm-sheet-rise sm:tm-dialog-pop shadow-2xl max-h-[90dvh] overflow-y-auto text-start">
+            <div className="flex items-center justify-between lg:justify-end mb-4">
+              <div className="w-9 lg:hidden" />
+              <div className="w-11 h-1 bg-[var(--tm-border)] rounded-full lg:hidden" />
               <button
                 type="button"
                 onClick={() => setSelectedTutor(null)}
                 aria-label={t('Close', 'إغلاق', 'Fermer')}
-                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable"
+                className="w-9 h-9 rounded-full tm-surface-subtle tm-ink-muted hover:tm-ink flex items-center justify-center tm-pressable lg:cursor-pointer"
               >
                 <X size={18} weight="regular" />
               </button>
@@ -1364,8 +1591,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             </div>
 
             {/* Tutor Details */}
-            <div className="space-y-4 text-xs tm-ink-muted mb-5">
-              <div>
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 text-xs tm-ink-muted mb-5">
+              <div className="lg:col-span-2">
                 <h4 className="font-bold tm-ink mb-1.5">{t('Biography', 'السيرة الذاتية', 'Biographie')}</h4>
                 <p className="leading-relaxed tm-surface-subtle rounded-2xl p-3.5 border tm-border tm-ink break-words">
                   {selectedTutor.bio || t('No bio provided', 'لا توجد سيرة ذاتية', 'Aucune biographie')}
@@ -1425,7 +1652,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               </div>
 
               {selectedRawIdDocUrl && (
-                <div className="tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
+                <div className="lg:col-span-2 tm-surface-subtle rounded-2xl p-3.5 border border-emerald-500/25">
                   <h4 className="font-bold text-emerald-700 dark:text-emerald-300 mb-2.5 flex items-center gap-1.5 text-xs">
                     <IdentificationCard size={18} weight="regular" />
                     <span>{t('Government ID Document', 'وثيقة الهوية الرسمية', 'Pièce d\'identité')}</span>
@@ -1488,12 +1715,12 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
               </div>
 
               <h4 className="font-bold tm-ink text-xs pt-1">{t('Application Decision', 'قرار الطلب', 'Décision')}</h4>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <button
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'approved')}
                   disabled={selectedTutor.status === 'approved' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white border border-transparent disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Check size={15} weight="bold" />
                   <span>{t('Approve', 'موافقة', 'Approuver')}</span>
@@ -1502,7 +1729,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'rejected')}
                   disabled={selectedTutor.status === 'rejected' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-rose-500/12 hover:bg-rose-500/20 active:scale-95 text-rose-600 dark:text-rose-400 border border-rose-500/25 disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Prohibit size={15} weight="regular" />
                   <span>{t('Reject', 'رفض', 'Refuser')}</span>
@@ -1511,7 +1738,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'info_requested')}
                   disabled={selectedTutor.status === 'info_requested' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <Info size={15} weight="regular" />
                   <span>{t('Request Info', 'طلب معلومات', 'Infos')}</span>
@@ -1520,7 +1747,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   type="button"
                   onClick={() => updateTutorStatus(selectedTutor.id, 'suspended')}
                   disabled={selectedTutor.status === 'suspended' || updatingTutorId === selectedTutor.id}
-                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5"
+                  className="h-11 px-3 bg-[var(--tm-surface-subtle)] hover:bg-[var(--tm-surface)] active:scale-95 text-[var(--tm-ink)] border border-[var(--tm-border)] disabled:opacity-45 text-xs font-bold rounded-full transition-[transform,background-color,border-color,color] duration-150 inline-flex items-center justify-center gap-1.5 lg:cursor-pointer"
                 >
                   <PauseCircle size={16} weight="regular" />
                   <span>{t('Suspend', 'إيقاف مؤقت', 'Suspendre')}</span>
@@ -1581,7 +1808,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         onClick={() => setCreditDelta(String(preset))}
                         className={`h-10 rounded-full text-xs font-extrabold tabular-nums transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           active
-                            ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                            ? 'bg-[#2563EB] text-white'
                             : 'tm-surface-subtle border tm-border tm-ink'
                         }`}
                       >
@@ -1648,9 +1875,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
       {/* Admin Settings Bottom Sheet (Language + Dark Mode + Sign Out) */}
       {showSettingsSheet && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 lg:items-center lg:p-6">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowSettingsSheet(false)} />
-          <div className="relative w-full max-w-md tm-surface rounded-t-[30px] sm:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-5 text-start">
+          <div className="relative w-full max-w-md lg:max-w-lg tm-surface rounded-t-[30px] sm:rounded-[28px] lg:rounded-[28px] border-t sm:border tm-border p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:pb-6 lg:p-6 tm-sheet-rise sm:tm-dialog-pop shadow-2xl space-y-5 text-start">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold tm-ink text-base">{t('Admin Settings', 'إعدادات المشرف', 'Paramètres Admin')}</h3>
               <button
@@ -1750,9 +1977,9 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
 
       {/* Sign Out Confirmation Modal */}
       {showLogoutConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-5 lg:p-6">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => setShowLogoutConfirm(false)} />
-          <div className="relative tm-surface rounded-[28px] border tm-border p-6 w-full max-w-xs text-center shadow-2xl tm-dialog-pop">
+          <div className="relative tm-surface rounded-[28px] border tm-border p-6 lg:p-7 w-full max-w-xs lg:max-w-sm text-center shadow-2xl tm-dialog-pop">
             <div className="flex justify-center mb-3">
               <SignOut size={34} weight="regular" className="text-rose-500" />
             </div>

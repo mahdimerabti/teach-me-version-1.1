@@ -296,25 +296,26 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   return (
     <div className="min-h-[100dvh] w-full tm-canvas flex justify-center">
       <div
-        className="min-h-[100dvh] w-full tm-auth-shell flex flex-col justify-between relative overflow-hidden select-none"
-        style={{
-          background:
-            'radial-gradient(125% 75% at 80% 10%, #2563EB 0%, #1746A2 42%, #0C2358 76%, #091747 100%)',
-        }}
+        className="min-h-[100dvh] w-full tm-auth-shell flex flex-col justify-between relative overflow-hidden select-none bg-[#1D4ED8] lg:min-h-[100dvh] lg:flex lg:flex-col lg:items-center lg:justify-center lg:p-8 lg:bg-[var(--tm-canvas)]"
       >
         {/* Top Open Ambient Area — Enlarged Reversed Teach Me Logo */}
-        <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-10">
+        <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-10 lg:flex-none lg:px-0 lg:pt-0 lg:pb-6">
           <img
             src="/brand/teach-me-horizontal-reversed.svg"
             alt="Teach Me"
-            className="h-12 w-auto block drop-shadow-[0_8px_24px_rgba(9,23,71,0.35)]"
+            className="h-12 w-auto block lg:hidden lg:dark:block lg:h-9"
+          />
+          <img
+            src="/brand/teach-me-horizontal.svg"
+            alt="Teach Me"
+            className="hidden lg:block lg:dark:hidden h-9 w-auto"
           />
         </div>
 
         {/* Flush Mobile App Bottom Sheet — Option B Tokens + Borderless Phosphor Regular Icon */}
-        <div className="w-full tm-surface tm-sheet-rise rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))]">
+        <div className="w-full tm-surface tm-sheet-rise rounded-t-[32px] border-t tm-border shadow-[0_-12px_32px_rgba(15,23,42,0.18)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))] lg:max-w-md lg:mx-auto lg:rounded-[28px] lg:border lg:border-[var(--tm-border)] lg:shadow-[var(--tm-shadow-lg)] lg:px-8 lg:py-8">
           {/* Top Centered Sheet Handle */}
-          <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7" />
+          <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7 lg:hidden" />
 
           {/* Clean Borderless Phosphor Regular Icon */}
           <div className="flex justify-center mb-4">
@@ -402,7 +403,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             /* 8-Digit OTP Input + Primary Pill CTA */
             <form onSubmit={handleVerify} className="space-y-5">
               <Shake triggerKey={errorShakeKey}>
-                <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5">
+                <div dir="ltr" className="grid grid-cols-8 gap-1 sm:gap-1.5 lg:gap-2">
                   {digits.map((digit, idx) => (
                     <input
                       key={idx}
@@ -430,7 +431,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                 state={verifying ? 'loading' : 'idle'}
                 disabled={code.length !== OTP_LENGTH}
                 heightClass="h-13"
-                className="text-[15px]"
+                className="text-[15px] lg:cursor-pointer"
               >
                 <span>{t('Verify & Continue', 'تأكيد الرمز والدخول', 'Vérifier et continuer')}</span>
               </MorphButton>
@@ -467,7 +468,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                 state={verifying ? 'loading' : 'idle'}
                 disabled={!password}
                 heightClass="h-13"
-                className="text-[15px]"
+                className="text-[15px] lg:cursor-pointer"
               >
                 <span>{t('Verify & Enter', 'تأكيد والدخول', 'Vérifier et entrer')}</span>
               </MorphButton>
@@ -481,7 +482,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
                 type="button"
                 disabled={sending || cooldown > 0}
                 onClick={sendEmailCode}
-                className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 tm-pressable py-1"
+                className="text-[13px] font-bold tm-ink hover:opacity-80 disabled:opacity-50 tm-pressable py-1 lg:cursor-pointer"
               >
                 {sending
                   ? t('Sending...', 'جاري الإرسال...', 'Envoi...')
@@ -494,7 +495,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             <button
               type="button"
               onClick={() => switchMode(mode === 'otp' ? 'password' : 'otp')}
-              className="text-[13px] font-semibold tm-brand-text hover:opacity-80 tm-pressable py-1"
+              className="text-[13px] font-semibold tm-brand-text hover:opacity-80 tm-pressable py-1 lg:cursor-pointer"
             >
               {mode === 'otp'
                 ? t('Verify with Password', 'تأكيد بكلمة المرور', 'Vérifier par mot de passe')
@@ -504,7 +505,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 tm-pressable py-1"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold tm-ink-muted hover:text-rose-600 tm-pressable py-1 lg:cursor-pointer"
             >
               <SignOut size={14} weight="regular" />
               <span>{t('Sign out', 'تسجيل الخروج', 'Se déconnecter')}</span>

@@ -17,7 +17,7 @@ const StudentWelcomeIntro = lazy(() => import('./components/StudentWelcomeIntro'
 
 const ADMIN_OTP_SESSION_KEY = 'tm_admin_otp_verified_uid';
 
-function RouteFallback({ language }: { language: 'en' | 'ar' | 'fr' }) {
+function RouteFallback() {
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-6"
@@ -26,11 +26,8 @@ function RouteFallback({ language }: { language: 'en' | 'ar' | 'fr' }) {
       aria-live="polite"
     >
       <div className="flex flex-col items-center gap-3">
-        <span
-          className={`text-3xl font-black tracking-tight bg-gradient-to-r from-[#2563EB] to-indigo-600 bg-clip-text text-transparent ${language === 'ar' ? 'font-cairo py-1' : ''}`}
-        >
-          {language === 'ar' ? 'علمني' : 'Teach Me'}
-        </span>
+        <img src="/brand/teach-me-horizontal.svg" alt="Teach Me" className="h-9 w-auto dark:hidden" />
+        <img src="/brand/teach-me-horizontal-reversed.svg" alt="Teach Me" className="hidden dark:block h-9 w-auto" />
         <PetalLoader size={48} />
       </div>
     </div>
@@ -363,6 +360,13 @@ export default function App() {
       authLog(`onAuthStateChange event fired: "${event}", userId: "${session?.user?.id || 'none'}"`);
 
       if (event === 'SIGNED_OUT') {
+        // Protect active live classroom from transient offline / token-refresh network blips
+        const hasActiveTutorRoom = Boolean(sessionStorage.getItem('tm_active_tutor_room_id'));
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (hasActiveTutorRoom && (isOffline || appStateRef.current === 'tutor-dashboard')) {
+          authLog('Ignoring transient SIGNED_OUT while teacher live classroom is active.');
+          return;
+        }
         authLog('User signed out event received. Clearing state & directing to login.');
         localStorage.removeItem('tm_user_session');
         localStorage.removeItem('tm_pending_oauth_role');
@@ -552,12 +556,28 @@ export default function App() {
         isAdminRpc === true ||
         authUser.app_metadata?.role === 'admin';
 
+      const cachedSession = (() => {
+        try {
+          const raw = localStorage.getItem('tm_user_session');
+          const parsed = raw ? JSON.parse(raw) : null;
+          return parsed && parsed.id === authUser.id ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
+      const wasActiveTutor =
+        appStateRef.current === 'tutor-dashboard' ||
+        cachedSession?.role === 'tutor' ||
+        localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true';
+
       let resolvedRole: 'student' | 'tutor' | 'admin';
       if (isServerAdmin) {
         resolvedRole = 'admin';
       } else if (tutorRow?.id || profile?.role === 'tutor') {
         resolvedRole = 'tutor';
       } else if (pendingRole === 'tutor' || authUser.user_metadata?.role === 'tutor') {
+        resolvedRole = 'tutor';
+      } else if ((profErr || tutErr) && wasActiveTutor) {
         resolvedRole = 'tutor';
       } else {
         resolvedRole = 'student';
@@ -652,14 +672,21 @@ export default function App() {
       requestNotificationPermission().catch(() => {});
     } catch (err: any) {
       authLog(`handleSessionUser unexpected error: ${err?.message || err}`);
-      const fallbackUser: User = {
-        id: authUser.id,
-        name: defaultName,
-        email: authUser.email || '',
-        role: 'student'
-      };
-      setUser(fallbackUser);
-      setAppState('student-app');
+      const keepTutor =
+        appStateRef.current === 'tutor-dashboard' ||
+        localStorage.getItem(`tm_tutor_reg_${authUser.id}`) === 'true';
+      if (keepTutor) {
+        setAppState('tutor-dashboard');
+      } else {
+        const fallbackUser: User = {
+          id: authUser.id,
+          name: defaultName,
+          email: authUser.email || '',
+          role: 'student'
+        };
+        setUser(fallbackUser);
+        setAppState('student-app');
+      }
     } finally {
       setIsAuthLoading(false);
     }
@@ -849,11 +876,10 @@ export default function App() {
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-[100dvh] w-full bg-white flex flex-col items-center justify-center p-6">
-        <div className="flex flex-col items-center">
-          <span className={`text-4xl font-black tracking-tight bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent mb-4 ${language === 'ar' ? 'font-cairo py-1' : ''}`}>
-            {language === 'ar' ? 'علمني' : 'Teach Me'}
-          </span>
+      <div className="min-h-[100dvh] w-full tm-canvas flex flex-col items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-4">
+          <img src="/brand/teach-me-horizontal.svg" alt="Teach Me" className="h-9 w-auto dark:hidden" />
+          <img src="/brand/teach-me-horizontal-reversed.svg" alt="Teach Me" className="hidden dark:block h-9 w-auto" />
           <PetalLoader size={48} />
         </div>
       </div>
@@ -866,7 +892,7 @@ export default function App() {
     screen = <AuthScreen onAuth={handleAuth} language={language} onChangeLanguage={setLanguage} initialBanner={initialAuthBanner} />;
   } else if (appState === 'tutor-register' && user) {
     screen = (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <TutorRegisterScreen
           user={user}
           onBack={handleLogout}
@@ -877,7 +903,7 @@ export default function App() {
     );
   } else if (appState === 'tutor-dashboard' && user) {
     screen = (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <TutorDashboard
           user={user}
           profile={tutorProfile}
@@ -890,7 +916,7 @@ export default function App() {
     );
   } else if (appState === 'student-app' && user) {
     screen = (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <StudentApp
           user={user}
           onLogout={handleLogout}
@@ -910,7 +936,7 @@ export default function App() {
     );
   } else if (appState === 'admin-verify' && user && user.role === 'admin') {
     screen = (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <AdminOtpGate
           user={user}
           language={language}
@@ -921,7 +947,7 @@ export default function App() {
     );
   } else if (appState === 'admin-dashboard' && user) {
     screen = user.role !== 'admin' ? (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <StudentApp
           user={user}
           onLogout={handleLogout}
@@ -931,7 +957,7 @@ export default function App() {
         />
       </Suspense>
     ) : (
-      <Suspense fallback={<RouteFallback language={language} />}>
+      <Suspense fallback={<RouteFallback />}>
         <AdminDashboard
           user={user}
           onLogout={handleLogout}

@@ -39,7 +39,6 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   const [justPurchased, setJustPurchased] = useState<CreditPackage | null>(null);
   const [claimingTrial, setClaimingTrial] = useState(false);
   const [trialBanner, setTrialBanner] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
 
   // Swipe-to-claim slider state
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -51,12 +50,6 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   const movedRef = useRef(false);
 
   const isTrialUnlocked = trialBanner?.type === 'success' || trialBanner?.type === 'info';
-
-  useEffect(() => {
-    if (!showConfetti) return;
-    const timer = window.setTimeout(() => setShowConfetti(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [showConfetti]);
 
   useEffect(() => {
     if (!selectedPkg && !justPurchased) return;
@@ -80,13 +73,12 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         setTrialBanner({
           type: 'error',
           message:
-            res.error === 'not_authenticated'
-              ? t('Please sign in again to claim your credits', 'يرجى تسجيل الدخول مجددا لاستلام رصيدك', 'Veuillez vous reconnecter pour réclamer vos crédits')
-              : t(
-                  'Could not claim trial credits right now',
-                  'تعذر استلام الأرصدة المجانية حاليا',
-                  "Impossible de réclamer les crédits d'essai pour le moment"
-                ),
+            res.error ||
+            t(
+              'Could not claim trial credits right now',
+              'تعذر استلام الأرصدة المجانية حاليا',
+              "Impossible de réclamer les crédits d'essai pour le moment"
+            ),
         });
       } else if (res.alreadySufficient) {
         setDragProgress(1);
@@ -98,9 +90,8 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             `Solde de bienvenue déjà réclamé (${res.balance} crédits disponibles)`
           ),
         });
-      } else if (res.granted > 0) {
+      } else {
         setDragProgress(1);
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) setShowConfetti(true);
         setTrialBanner({
           type: 'success',
           message: t(
@@ -109,27 +100,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             `+${res.granted} crédits gratuits ajoutés à votre solde`
           ),
         });
-      } else {
-        setDragProgress(0);
-        setTrialBanner({
-          type: 'error',
-          message: t(
-            'Could not claim trial credits right now',
-            'تعذر استلام الأرصدة المجانية حاليا',
-            "Impossible de réclamer les crédits d'essai pour le moment"
-          ),
-        });
       }
-    } catch {
-      setDragProgress(0);
-      setTrialBanner({
-        type: 'error',
-        message: t(
-          'Could not claim trial credits right now',
-          'تعذر استلام الأرصدة المجانية حاليا',
-          "Impossible de réclamer les crédits d'essai pour le moment"
-        ),
-      });
     } finally {
       setClaimingTrial(false);
     }
@@ -236,7 +207,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
 
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
           onClick={onBack}
@@ -252,168 +223,161 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         </h1>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10 tm-stagger">
-        {/* Clean Soft-3D Balance Summary Card */}
-        <section className="tm-soft-card rounded-[24px] p-5 flex items-center justify-between gap-4 text-start hover:translate-y-0 active:scale-100">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl tm-icon-well flex items-center justify-center shrink-0">
-              <Wallet size={22} weight="regular" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[28px] font-extrabold tm-ink leading-none tabular-nums">
-                <CountUpText value={balance} />
-              </p>
-              <p className="text-xs font-semibold tm-ink-muted mt-1">
-                {t('credits available', 'رصيد متاح', 'crédits disponibles')}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onHistory}
-            className="h-10 px-3.5 rounded-full tm-soft-pill tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0"
-          >
-            <ClockCounterClockwise size={15} weight="regular" />
-            <span>{t('History', 'السجل', 'Historique')}</span>
-          </button>
-        </section>
-
-        {/* Tactile Swipe-to-Claim Free Credits Card */}
-        {!PAID_PLANS_ENABLED && (
-          <section className="tm-soft-card rounded-[24px] p-6 text-center relative overflow-hidden hover:translate-y-0 active:scale-100">
-            {isTrialUnlocked ? (
-              <div className={`relative mx-auto flex justify-center ${showConfetti ? 'tm-claim-pop' : ''}`}>
-                <SuccessCheck size={64} confetti={showConfetti} />
-                {showConfetti && (
-                  <span
-                    aria-hidden="true"
-                    className="tm-claim-float pointer-events-none absolute left-1/2 -top-2 text-[20px] font-extrabold text-[#2563EB]"
-                  >
-                    +{FREE_TRIAL_INITIAL_CREDITS}
-                  </span>
-                )}
+      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6">
+        <div className="w-full max-w-3xl mx-auto space-y-4 lg:space-y-5 tm-stagger">
+          {/* Clean Soft-3D Balance Summary Card */}
+          <section className="tm-soft-card rounded-[24px] p-5 flex items-center justify-between gap-4 text-start hover:translate-y-0 active:scale-100">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl tm-icon-well flex items-center justify-center shrink-0">
+                <Wallet size={22} weight="regular" />
               </div>
-            ) : (
-              <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-[#2563EB]/10 text-[#2563EB]">
-                <Gift size={30} weight="regular" />
+              <div className="min-w-0">
+                <p className="text-[28px] font-extrabold tm-ink leading-none tabular-nums">
+                  <CountUpText value={balance} />
+                </p>
+                <p className="text-xs font-semibold tm-ink-muted mt-1">
+                  {t('credits available', 'رصيد متاح', 'crédits disponibles')}
+                </p>
               </div>
-            )}
+            </div>
 
-            <h2 className="font-extrabold tm-ink text-[17px] leading-snug mt-4">
-              {t('Claim Your Free Credits', 'استلم رصيدك المجاني', 'Réclamez vos crédits gratuits')}
-            </h2>
-            <p className="text-xs tm-ink-muted mt-1.5 max-w-[320px] mx-auto leading-relaxed">
-              {t(
-                `Get ${FREE_TRIAL_INITIAL_CREDITS} free trial credits for live teacher sessions`,
-                `احصل على ${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية لحصص الأساتذة المباشرة`,
-                `Obtenez ${FREE_TRIAL_INITIAL_CREDITS} crédits gratuits pour les cours en direct`
-              )}
-            </p>
+            <button
+              type="button"
+              onClick={onHistory}
+              className="h-10 px-3.5 rounded-full tm-soft-pill tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0"
+            >
+              <ClockCounterClockwise size={15} weight="regular" />
+              <span>{t('History', 'السجل', 'Historique')}</span>
+            </button>
+          </section>
 
-            {/* Interactive Swipe-to-Claim Track */}
-            <div className="mt-5">
+          {/* Tactile Swipe-to-Claim Free Credits Card */}
+          {!PAID_PLANS_ENABLED && (
+            <section className="tm-soft-card rounded-[24px] p-6 text-center relative overflow-hidden hover:translate-y-0 active:scale-100">
               {isTrialUnlocked ? (
-                <div
-                  role="status"
-                  className="h-14 rounded-full bg-emerald-500 text-white font-bold text-sm px-5 flex items-center justify-center gap-2 shadow-sm animate-scale-in"
-                >
-                  <Check size={18} weight="bold" />
-                  <span>
-                    {trialBanner?.type === 'info'
-                      ? t('Free Credits Already Claimed', 'تم استلام الرصيد المجاني مسبقا', 'Crédits gratuits déjà réclamés')
-                      : t('Free Credits Claimed', 'تم استلام الرصيد المجاني', 'Crédits gratuits réclamés')}
-                  </span>
+                <div className="mx-auto flex justify-center">
+                  <SuccessCheck size={64} />
                 </div>
               ) : (
-                <div
-                  ref={trackRef}
-                  className="h-14 rounded-full tm-surface-subtle border tm-border relative overflow-hidden select-none touch-none flex items-center justify-center"
-                >
-                  {/* Active progress fill */}
-                  <div
-                    aria-hidden="true"
-                    className={`absolute inset-0 bg-[#2563EB]/15 pointer-events-none origin-left rtl:origin-right ${
-                      isDragging ? '' : 'transition-transform duration-200'
-                    }`}
-                    style={{
-                      transform: `scaleX(${Math.max(0, Math.min(1, trackFillScale))})`,
-                    }}
-                  />
-
-                  {/* Centered hint text */}
-                  <span
-                    className="text-xs font-bold tm-ink-muted pointer-events-none select-none transition-opacity duration-100"
-                    style={{ opacity: claimingTrial ? 0 : Math.max(0, 1 - dragProgress * 1.8) }}
-                  >
-                    {t('Swipe to claim', 'اسحب لاستلام الرصيد', 'Glissez pour réclamer')}
-                  </span>
-
-                  {/* Draggable Thumb */}
-                  <button
-                    type="button"
-                    disabled={claimingTrial}
-                    onPointerDown={handleThumbPointerDown}
-                    onPointerMove={handleThumbPointerMove}
-                    onPointerUp={handleThumbPointerUp}
-                    onPointerCancel={handleThumbPointerCancel}
-                    onKeyDown={handleThumbKeyDown}
-                    aria-label={t(
-                      `Swipe or press Enter to claim ${FREE_TRIAL_INITIAL_CREDITS} free trial credits`,
-                      `اسحب أو اضغط لاستلام ${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`,
-                      `Glissez ou appuyez sur Entrée pour réclamer ${FREE_TRIAL_INITIAL_CREDITS} crédits gratuits`
-                    )}
-                    className={`absolute top-1 w-12 h-12 rounded-full bg-[#2563EB] text-white shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing ${
-                      isRtl ? 'right-1' : 'left-1'
-                    } ${isDragging ? '' : 'transition-transform duration-200 ease-out'}`}
-                    style={{ transform: `translate3d(${thumbOffsetPx}px, 0, 0)` }}
-                  >
-                    {claimingTrial ? (
-                      <CircleNotch size={20} weight="bold" className="animate-spin" />
-                    ) : isRtl ? (
-                      <CaretLeft size={20} weight="bold" />
-                    ) : (
-                      <CaretRight size={20} weight="bold" />
-                    )}
-                  </button>
+                <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-[#2563EB]/10 text-[#2563EB]">
+                  <Gift size={30} weight="regular" />
                 </div>
               )}
-            </div>
 
-            {trialBanner && (
-              <p
-                className={`mt-3 text-xs font-semibold ${
-                  trialBanner.type === 'error'
-                    ? 'text-red-600 dark:text-red-400'
-                    : trialBanner.type === 'success'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'tm-ink-muted'
-                }`}
-              >
-                {trialBanner.message}
+              <h2 className="font-extrabold tm-ink text-[17px] leading-snug mt-4">
+                {t('Claim Your Free Credits', 'استلم رصيدك المجاني', 'Réclamez vos crédits gratuits')}
+              </h2>
+              <p className="text-xs tm-ink-muted mt-1.5 max-w-[320px] mx-auto leading-relaxed">
+                {t(
+                  `Get ${FREE_TRIAL_INITIAL_CREDITS} free trial credits for live teacher sessions`,
+                  `احصل على ${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية لحصص الأساتذة المباشرة`,
+                  `Obtenez ${FREE_TRIAL_INITIAL_CREDITS} crédits gratuits pour les cours en direct`
+                )}
               </p>
-            )}
-          </section>
-        )}
 
-        {PAID_PLANS_ENABLED && (
-          <div className="tm-soft-card rounded-[18px] p-3.5 flex items-center gap-3 text-start hover:translate-y-0 active:scale-100">
-            <div className="w-9 h-9 rounded-xl tm-icon-well flex items-center justify-center shrink-0">
-              <CreditCard size={18} weight="regular" />
+              {/* Interactive Swipe-to-Claim Track */}
+              <div className="mt-5 max-w-md mx-auto">
+                {isTrialUnlocked ? (
+                  <div
+                    role="status"
+                    className="h-14 rounded-full bg-emerald-500 text-white font-bold text-sm px-5 flex items-center justify-center gap-2 shadow-sm animate-scale-in"
+                  >
+                    <Check size={18} weight="bold" />
+                    <span>
+                      {trialBanner?.type === 'info'
+                        ? t('Free Credits Already Claimed', 'تم استلام الرصيد المجاني مسبقا', 'Crédits gratuits déjà réclamés')
+                        : t('Free Credits Claimed', 'تم استلام الرصيد المجاني', 'Crédits gratuits réclamés')}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    ref={trackRef}
+                    className="h-14 rounded-full tm-surface-subtle border tm-border relative overflow-hidden select-none touch-none flex items-center justify-center"
+                  >
+                    {/* Active progress fill */}
+                    <div
+                      aria-hidden="true"
+                      className={`absolute inset-0 bg-[#2563EB]/15 pointer-events-none origin-left rtl:origin-right ${
+                        isDragging ? '' : 'transition-transform duration-200'
+                      }`}
+                      style={{
+                        transform: `scaleX(${Math.max(0, Math.min(1, trackFillScale))})`,
+                      }}
+                    />
+
+                    {/* Centered hint text */}
+                    <span
+                      className="text-xs font-bold tm-ink-muted pointer-events-none select-none transition-opacity duration-100"
+                      style={{ opacity: claimingTrial ? 0 : Math.max(0, 1 - dragProgress * 1.8) }}
+                    >
+                      {t('Swipe to claim', 'اسحب لاستلام الرصيد', 'Glissez pour réclamer')}
+                    </span>
+
+                    {/* Draggable Thumb */}
+                    <button
+                      type="button"
+                      disabled={claimingTrial}
+                      onPointerDown={handleThumbPointerDown}
+                      onPointerMove={handleThumbPointerMove}
+                      onPointerUp={handleThumbPointerUp}
+                      onPointerCancel={handleThumbPointerCancel}
+                      onKeyDown={handleThumbKeyDown}
+                      aria-label={t(
+                        `Swipe or press Enter to claim ${FREE_TRIAL_INITIAL_CREDITS} free trial credits`,
+                        `اسحب أو اضغط لاستلام ${FREE_TRIAL_INITIAL_CREDITS} أرصدة مجانية`,
+                        `Glissez ou appuyez sur Entrée pour réclamer ${FREE_TRIAL_INITIAL_CREDITS} crédits gratuits`
+                      )}
+                      className={`absolute top-1 w-12 h-12 rounded-full bg-[#2563EB] text-white shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing ${
+                        isRtl ? 'right-1' : 'left-1'
+                      } ${isDragging ? '' : 'transition-transform duration-200 ease-out'}`}
+                      style={{ transform: `translate3d(${thumbOffsetPx}px, 0, 0)` }}
+                    >
+                      {claimingTrial ? (
+                        <CircleNotch size={20} weight="bold" className="animate-spin" />
+                      ) : isRtl ? (
+                        <CaretLeft size={20} weight="bold" />
+                      ) : (
+                        <CaretRight size={20} weight="bold" />
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {trialBanner && (
+                <p
+                  className={`mt-3 text-xs font-semibold ${
+                    trialBanner.type === 'error'
+                      ? 'text-red-600 dark:text-red-400'
+                      : trialBanner.type === 'success'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'tm-ink-muted'
+                  }`}
+                >
+                  {trialBanner.message}
+                </p>
+              )}
+            </section>
+          )}
+
+          {PAID_PLANS_ENABLED && (
+            <div className="tm-soft-card rounded-[18px] p-3.5 flex items-center gap-3 text-start hover:translate-y-0 active:scale-100">
+              <div className="w-9 h-9 rounded-xl tm-icon-well flex items-center justify-center shrink-0">
+                <CreditCard size={18} weight="regular" />
+              </div>
+              <p className="text-xs tm-ink-muted leading-snug">
+                <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:', 'Paiement en ligne sécurisé :')}</strong>{' '}
+                {t('Pay securely with EDAHABIA or CIB cards', 'ادفع بأمان عبر بطاقة الذهبية أو البطاقة البنكية CIB', 'Payez en toute sécurité par carte EDAHABIA ou CIB')}
+              </p>
             </div>
-            <p className="text-xs tm-ink-muted leading-snug">
-              <strong className="font-bold tm-ink">{t('Secure Online Payment:', 'الدفع الإلكتروني الآمن:', 'Paiement en ligne sécurisé :')}</strong>{' '}
-              {t('Pay securely with EDAHABIA or CIB cards', 'ادفع بأمان عبر بطاقة الذهبية أو البطاقة البنكية CIB', 'Payez en toute sécurité par carte EDAHABIA ou CIB')}
-            </p>
-          </div>
-        )}
+          )}
 
-        {/* Packages Section */}
-        <section className="space-y-3">
-          {CREDIT_PACKAGES.map(pkg => (
-            <div
-              key={pkg.id}
-              className={`tm-soft-card rounded-[22px] p-5 text-start ${
+          {/* Packages Section */}
+          <section className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
+            {CREDIT_PACKAGES.map(pkg => (
+              <div
+                key={pkg.id}
+                className={`tm-soft-card rounded-[22px] p-5 text-start ${
                 !PAID_PLANS_ENABLED
                   ? 'opacity-80 hover:translate-y-0 active:scale-100'
                   : pkg.highlight
@@ -489,20 +453,21 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
                   </>
                 )}
               </button>
-            </div>
-          ))}
-        </section>
+              </div>
+            ))}
+          </section>
+        </div>
       </div>
 
       {/* Chargily Checkout Modal */}
       {PAID_PLANS_ENABLED && selectedPkg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:p-6">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm tm-scrim-fade" onClick={() => !loadingCheckout && setSelectedPkg(null)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t('Secure Checkout', 'إتمام الدفع الإلكتروني الآمن', 'Paiement sécurisé')}
-            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-md shadow-2xl tm-dialog-pop text-start hover:translate-y-0 active:scale-100"
+            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-md lg:max-w-lg shadow-2xl tm-dialog-pop text-start hover:translate-y-0 active:scale-100"
           >
             <div className="flex items-center gap-3 border-b tm-border pb-4 mb-4">
               <div className="w-10 h-10 rounded-xl tm-icon-well flex items-center justify-center shrink-0">
@@ -601,10 +566,10 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             role="dialog"
             aria-modal="true"
             aria-label={t('Payment Successful', 'تم الدفع بنجاح', 'Paiement réussi')}
-            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-sm text-center tm-dialog-pop shadow-2xl hover:translate-y-0 active:scale-100"
+            className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-sm lg:max-w-md text-center tm-dialog-pop shadow-2xl hover:translate-y-0 active:scale-100"
           >
             <div className="mx-auto mb-3.5 flex justify-center">
-              <SuccessCheck size={64} confetti />
+              <SuccessCheck size={64} />
             </div>
             <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful', 'تم الدفع بنجاح', 'Paiement réussi')}</h3>
             <p className="text-sm tm-ink-muted mt-2">

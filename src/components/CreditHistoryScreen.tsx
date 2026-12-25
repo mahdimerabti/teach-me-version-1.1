@@ -41,10 +41,12 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
   const history = useCreditHistory();
   const balance = useCreditBalance();
   const dateLocale = isRtl ? 'ar-DZ' : language === 'fr' ? 'fr-FR' : 'en-US';
+  const totalEarned = history.reduce((sum, e) => (e.amount > 0 ? sum + e.amount : sum), 0);
+  const totalSpent = history.reduce((sum, e) => (e.amount < 0 ? sum + Math.abs(e.amount) : sum), 0);
 
   return (
     <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
           onClick={onBack}
@@ -62,9 +64,29 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 pb-10">
+      <div className="flex-1 overflow-y-auto p-4 pb-10 lg:px-8 xl:px-10 lg:py-6 lg:space-y-6">
+        {/* Desktop Summary Metrics Row */}
+        <section className="hidden lg:grid lg:grid-cols-4 lg:gap-4 lg:max-w-[1280px]">
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Current Balance', 'الرصيد الحالي', 'Solde actuel')}</p>
+            <p className="text-xl font-extrabold tm-brand-text mt-1 tabular-nums">{balance}</p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Total Earned', 'إجمالي المكتسب', 'Total reçu')}</p>
+            <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums"><span dir="ltr">+{totalEarned}</span></p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Total Spent', 'إجمالي المستهلك', 'Total utilisé')}</p>
+            <p className="text-xl font-extrabold text-red-600 dark:text-red-400 mt-1 tabular-nums"><span dir="ltr">-{totalSpent}</span></p>
+          </div>
+          <div className="tm-surface rounded-[20px] border tm-border p-4 text-start">
+            <p className="text-xs font-medium tm-ink-muted">{t('Transactions', 'عدد العمليات', 'Opérations')}</p>
+            <p className="text-xl font-extrabold tm-ink mt-1 tabular-nums">{history.length}</p>
+          </div>
+        </section>
+
         {history.length === 0 ? (
-          <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100">
+          <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100 lg:py-16 lg:max-w-[1280px]">
             <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center mb-3.5">
               <Wallet size={26} weight="regular" />
             </div>
@@ -80,13 +102,13 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
             </p>
           </div>
         ) : (
-          <div className="tm-soft-card rounded-[24px] overflow-hidden tm-divider hover:translate-y-0 active:scale-100">
+          <div className="tm-soft-card rounded-[24px] overflow-hidden tm-divider hover:translate-y-0 active:scale-100 lg:bg-transparent lg:shadow-none lg:border-0 lg:rounded-none lg:overflow-visible lg:divide-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:max-w-[1280px]">
             {history.map((entry, i) => {
               const Icon = ICONS[entry.type];
               const iconWellStyle = ICON_WELL_STYLES[entry.type];
               const isCredit = entry.amount > 0;
               return (
-                <StaggeredEntrance key={entry.id} index={i} className="p-4 flex items-center gap-3.5 text-start">
+                <StaggeredEntrance key={entry.id} index={i} className="p-4 flex items-center gap-3.5 text-start lg:bg-[var(--tm-surface)] lg:rounded-[20px] lg:border lg:border-[var(--tm-border)]">
                   <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconWellStyle}`}>
                     <Icon size={20} weight="regular" />
                   </div>

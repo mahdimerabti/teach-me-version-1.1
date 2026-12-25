@@ -58,7 +58,6 @@ svg.lucide {
   --tm-icon-well: #E6F0FF;
   --tm-icon-well-border: rgba(37, 99, 235, 0.16);
   --tm-brand-text: #2563EB;
-  --tm-card-glow: rgba(37, 99, 235, 0.07);
 }
 
 body.theme-dark {
@@ -77,19 +76,22 @@ body.theme-dark {
   --tm-icon-well: rgba(59, 130, 246, 0.16);
   --tm-icon-well-border: rgba(96, 165, 250, 0.22);
   --tm-brand-text: #60A5FA;
-  --tm-card-glow: rgba(59, 130, 246, 0.14);
 }
 
-/* Semantic Theme-Aware Surface & Text Utilities (Light + Dark) */
+/* Semantic Theme-Aware Surface & Text Utilities (Light + Dark, Tailwind v4 @utility for responsive/hover variants) */
+@utility tm-canvas { background-color: var(--tm-canvas); color: var(--tm-ink); }
+@utility tm-surface { background-color: var(--tm-surface); color: var(--tm-ink); border-color: var(--tm-border); }
+@utility tm-surface-subtle { background-color: var(--tm-surface-subtle); color: var(--tm-ink); border-color: var(--tm-border); }
+@utility tm-glass-bar { background-color: var(--tm-glass); border-color: var(--tm-border); }
+@utility tm-ink { color: var(--tm-ink); }
+@utility tm-ink-muted { color: var(--tm-ink-muted); }
+@utility tm-brand-text { color: var(--tm-brand-text); }
+@utility tm-border { border-color: var(--tm-border); }
+@utility tm-dialog-pop {
+  animation: tmDialogPop var(--tm-dur-fast) var(--tm-ease-quint) both;
+}
+
 @layer components {
-  .tm-canvas { background-color: var(--tm-canvas); color: var(--tm-ink); }
-  .tm-surface { background-color: var(--tm-surface); color: var(--tm-ink); border-color: var(--tm-border); }
-  .tm-surface-subtle { background-color: var(--tm-surface-subtle); color: var(--tm-ink); border-color: var(--tm-border); }
-  .tm-glass-bar { background-color: var(--tm-glass); border-color: var(--tm-border); }
-  .tm-ink { color: var(--tm-ink); }
-  .tm-ink-muted { color: var(--tm-ink-muted); }
-  .tm-brand-text { color: var(--tm-brand-text); }
-  .tm-border { border-color: var(--tm-border); }
   .tm-divider > * + * { border-top: 1px solid var(--tm-border); }
 
   .tm-icon-well {
@@ -102,10 +104,6 @@ body.theme-dark {
 .tm-subject-card {
   position: relative;
   overflow: hidden;
-  background-image: radial-gradient(120px 120px at 100% 0%, var(--tm-card-glow), transparent 72%);
-}
-[dir="rtl"] .tm-subject-card {
-  background-image: radial-gradient(120px 120px at 0% 0%, var(--tm-card-glow), transparent 72%);
 }
 
 /* Tactile GPU-composited card & button motion (teach-me-motion: static shadow, transform + border only) */
@@ -134,13 +132,9 @@ body.theme-dark {
     [class*="rounded-3xl"],
     [class*="rounded-["]
   ) {
-    background: linear-gradient(180deg, #FFFFFF 0%, #F9FBFF 100%);
-    border-color: rgba(255, 255, 255, 0.92);
-    box-shadow:
-      0 10px 24px -6px rgba(15, 23, 42, 0.08),
-      0 3px 8px -2px rgba(37, 99, 235, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95),
-      inset 0 -3px 6px rgba(37, 99, 235, 0.045);
+    background: var(--tm-surface);
+    border-color: var(--tm-border);
+    box-shadow: var(--tm-shadow-sm);
   }
   .tm-soft-card,
   .tm-soft-pill {
@@ -149,13 +143,9 @@ body.theme-dark {
     transition: transform var(--tm-dur-fast) var(--tm-ease-spring), border-color var(--tm-dur-fast) ease;
   }
   .tm-soft-pill {
-    box-shadow:
-      0 8px 18px -5px rgba(15, 23, 42, 0.09),
-      0 2px 6px -1px rgba(37, 99, 235, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.98),
-      inset 0 -2px 5px rgba(37, 99, 235, 0.05);
+    box-shadow: var(--tm-shadow-sm);
   }
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .tm-soft-card:hover,
     .tm-soft-pill:hover,
     .tm-surface.tm-card-interactive:hover {
@@ -177,24 +167,15 @@ body.theme-dark {
     [class*="rounded-3xl"],
     [class*="rounded-["]
   ) {
-    background: linear-gradient(180deg, #16223B 0%, #10192E 100%);
-    border-color: rgba(148, 163, 184, 0.15);
-    box-shadow:
-      0 12px 26px -6px rgba(0, 0, 0, 0.45),
-      0 3px 8px -2px rgba(0, 0, 0, 0.30),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+    background: var(--tm-surface);
+    border-color: var(--tm-border);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   }
   @media (hover: hover) and (pointer: fine) {
     body.theme-dark .tm-soft-card:hover,
     body.theme-dark .tm-soft-pill:hover,
     body.theme-dark .tm-surface.tm-card-interactive:hover {
       border-color: rgba(96, 165, 250, 0.32);
-      box-shadow:
-        0 16px 32px -6px rgba(0, 0, 0, 0.55),
-        0 4px 12px -2px rgba(59, 130, 246, 0.16),
-        inset 0 1px 0 rgba(255, 255, 255, 0.11),
-        inset 0 -3px 6px rgba(0, 0, 0, 0.30);
     }
   }
 }
@@ -981,39 +962,13 @@ body.theme-dark .glass-nav-bar {
   }
 }
 
-/* ==========================================================================
-   Auth Glassmorphism & Animated Password Eye Micro-Interaction
-   ========================================================================== */
-.tm-auth-welcome-wave {
-  background: linear-gradient(155deg, #2563EB 0%, #1D4ED8 65%, #3B82F6 100%);
-  border-bottom-left-radius: 56% 18%;
-  border-bottom-right-radius: 56% 18%;
-}
-.tm-auth-welcome-wave::after {
-  content: "";
-  position: absolute;
-  width: 260px;
-  height: 260px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(191, 211, 255, 0.42) 0%, rgba(191, 211, 255, 0) 70%);
-  bottom: -40px;
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.tm-auth-top-curve {
-  background: linear-gradient(145deg, #2563EB 0%, #3B82F6 100%);
-  border-radius: 44% 56% 62% 38% / 50% 42% 58% 50%;
-}
-.tm-auth-orb {
-  background: linear-gradient(180deg, #2563EB 0%, #60A5FA 100%);
-}
+/* Auth Glassmorphism & Animated Password Eye Micro-Interaction */
 .tm-auth-glass-sheet {
   background: rgba(255, 255, 255, 0.76);
   backdrop-filter: blur(26px) saturate(185%);
   -webkit-backdrop-filter: blur(26px) saturate(185%);
   border-top: 1.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 -12px 40px rgba(37, 99, 235, 0.09);
+  box-shadow: 0 -8px 24px rgba(15, 23, 42, 0.08);
 }
 .tm-eye-lid {
   transform-origin: 12px 12px;
@@ -1044,9 +999,6 @@ body.theme-dark .glass-nav-bar {
   opacity: 0;
 }
 
-/* ==========================================================================
-   GPU-Composited Screen Entrance Stagger Animation
-   ========================================================================== */
 @keyframes tmStaggerIn {
   from {
     opacity: 0;
@@ -1203,24 +1155,6 @@ body.theme-dark .glass-nav-bar {
   animation: tmConfettiBurst 900ms var(--tm-ease-quint) both;
 }
 
-/* Free-credit claim: "+5" floats up and fades, icon pops once */
-@keyframes tmClaimFloat {
-  0% { opacity: 0; transform: translate3d(-50%, 6px, 0) scale(0.9); }
-  20% { opacity: 1; transform: translate3d(-50%, -6px, 0) scale(1); }
-  100% { opacity: 0; transform: translate3d(-50%, -44px, 0) scale(1); }
-}
-@keyframes tmClaimPop {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.1); }
-  100% { transform: scale(1); }
-}
-.tm-claim-float {
-  animation: tmClaimFloat 1400ms var(--tm-ease-quint) both;
-}
-.tm-claim-pop {
-  animation: tmClaimPop 420ms var(--tm-ease-spring) both;
-}
-
 /* MorphButton: width/color morph with reserved height */
 .tm-morph-btn {
   transition: width 460ms var(--tm-ease-morph), background-color var(--tm-dur-fast) ease, transform var(--tm-dur-micro) ease-out, opacity var(--tm-dur-fast) ease;
@@ -1309,9 +1243,6 @@ body.theme-dark .glass-nav-bar {
 .tm-sheet-rise {
   animation: tmSheetRise 380ms var(--tm-ease-spring-soft) both;
 }
-.tm-dialog-pop {
-  animation: tmDialogPop var(--tm-dur-fast) var(--tm-ease-quint) both;
-}
 .animate-drawer-in {
   animation: tmDrawerInLtr 240ms var(--tm-ease-quint) both;
 }
@@ -1337,8 +1268,6 @@ body.theme-dark .glass-nav-bar {
   .tm-success-circle,
   .tm-success-check-path,
   .tm-confetti-piece,
-  .tm-claim-float,
-  .tm-claim-pop,
   .tm-shake-once,
   .tm-flame-flicker,
   .tm-select-chip-active,
@@ -1348,8 +1277,7 @@ body.theme-dark .glass-nav-bar {
   .animate-drawer-in {
     animation: none !important;
   }
-  .tm-confetti-piece,
-  .tm-claim-float {
+  .tm-confetti-piece {
     display: none !important;
   }
   .tm-soft-card,
@@ -1365,10 +1293,6 @@ body.theme-dark .glass-nav-bar {
   .tm-select-chip {
     transition: none !important;
   }
-  .tm-soft-card:hover,
-  .tm-soft-card:active,
-  .tm-soft-pill:hover,
-  .tm-soft-pill:active,
   .tm-card-interactive:hover,
   .tm-card-interactive:active,
   .tm-lang-trigger:active,
@@ -1382,3 +1306,5 @@ body.theme-dark .glass-nav-bar {
     transform: none !important;
   }
 }
+
+@import "./styles/web.css";

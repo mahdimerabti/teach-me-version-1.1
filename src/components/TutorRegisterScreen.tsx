@@ -1,10 +1,11 @@
 import { useState, useRef } from 'react';
 import { makeT } from '../i18n';
-import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen } from 'lucide-react';
+import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video } from 'lucide-react';
 import { MorphButton } from './motion';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
 import { getSafeUploadExtension } from '../lib/security';
+import { compressImageForUpload } from '../lib/imageUpload';
 import { useBackHandler } from '../lib/backNavigation';
 
 interface TutorRegisterScreenProps {
@@ -205,13 +206,13 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       let finalCertificates = [...(profile.certificates || [])];
 
       if (avatarFile) {
-        const fileExt = getSafeUploadExtension(avatarFile.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-        const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+        const compressed = await compressImageForUpload(avatarFile, { maxSize: 320, quality: 0.82 });
+        const filePath = `${user.id}/avatar-${Date.now()}.${compressed.ext}`;
         const { error: uploadError } = await supabase.storage
           .from('avatars')
-          .upload(filePath, avatarFile, {
-            cacheControl: '3600',
-            contentType: avatarFile.type,
+          .upload(filePath, compressed.blob, {
+            cacheControl: '31536000',
+            contentType: compressed.contentType,
             upsert: true
           });
         if (uploadError) {
@@ -298,25 +299,109 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
   };
 
   return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-      <div className="tm-glass-bar backdrop-blur-md border-b tm-border px-4 py-4 flex items-center gap-3 sticky top-0 z-10">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col lg:flex-row overflow-x-hidden">
+      {/* Desktop Brand & Step-Progress Sidebar (>= 1024px) */}
+      <aside className="hidden lg:flex lg:w-[320px] xl:w-[350px] shrink-0 lg:p-4 xl:p-5 lg:sticky lg:top-0 lg:h-[100dvh]">
+        <div
+          className="relative w-full h-full rounded-[24px] overflow-hidden flex flex-col justify-between p-7 xl:p-8 text-white select-none bg-[#1D4ED8] shadow-sm"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-7">
+              <img
+                src="/brand/teach-me-horizontal-white.svg"
+                alt="Teach Me"
+                className="h-6 w-auto"
+              />
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label={t('Back', 'رجوع', 'Retour')}
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors tm-pressable"
+              >
+                <ArrowLeft className={`w-4 h-4 ${language === 'ar' ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+
+            <h2 className="text-xl font-extrabold tracking-tight text-white">
+              {t('Tutor Registration', 'التسجيل كأستاذ', 'Inscription enseignant')}
+            </h2>
+            <p className="text-xs text-blue-100/80 mt-1">
+              {t(`Step ${step + 1} of ${STEP_TITLES.length}`, `الخطوة ${step + 1} من ${STEP_TITLES.length}`, `Étape ${step + 1} sur ${STEP_TITLES.length}`)}
+            </p>
+
+            {/* Vertical Stepper */}
+            <ol className="mt-6 space-y-1.5">
+              {STEP_TITLES.map((title, idx) => {
+                const isDone = idx < step;
+                const isCurrent = idx === step;
+                return (
+                  <li key={title}>
+                    <button
+                      type="button"
+                      disabled={idx > step}
+                      onClick={() => { if (idx < step) setStep(idx); }}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-start transition-colors ${
+                        isCurrent
+                          ? 'bg-white/16 ring-1 ring-white/25 text-white'
+                          : isDone
+                            ? 'text-white/90 hover:bg-white/10 cursor-pointer'
+                            : 'text-white/55 cursor-default'
+                      }`}
+                    >
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                          isCurrent
+                            ? 'bg-white text-[#1D4ED8]'
+                            : isDone
+                              ? 'bg-emerald-400/90 text-[#091747]'
+                              : 'bg-white/12 text-white/70'
+                        }`}
+                      >
+                        {isDone ? <CheckCircle className="w-3.5 h-3.5" /> : idx + 1}
+                      </span>
+                      <span className="text-xs font-semibold truncate">{title}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column (Mobile 100% Baseline / Desktop Focused Form Workspace) */}
+      <div className="flex-1 flex flex-col min-w-0 lg:min-h-[100dvh]">
+      <div className="lg:hidden tm-glass-bar backdrop-blur-md border-b tm-border px-4 py-4 flex items-center gap-3 sticky top-0 z-10">
         <button type="button" onClick={onBack} aria-label={t('Back', 'رجوع', 'Retour')} className="p-2 hover:opacity-80 rounded-xl tm-surface-subtle tm-pressable">
           <ArrowLeft className={`w-5 h-5 tm-ink ${language === 'ar' ? 'rotate-180' : ''}`} />
         </button>
         <div>
-          <h1 className="font-bold tm-ink">{t('Tutor Registration', 'التسجيل كأستاذ', 'Inscription enseignant')}</h1>
-          <p className="text-xs tm-ink-muted">{t(`Step ${step + 1} of ${STEP_TITLES.length}: ${STEP_TITLES[step]}`, `الخطوة ${step + 1} من ${STEP_TITLES.length}: ${STEP_TITLES[step]}`, `Étape ${step + 1} sur ${STEP_TITLES.length} : ${STEP_TITLES[step]}`)}</p>
+          <h1 className="font-bold text-gray-900">{t('Tutor Registration', 'التسجيل كأستاذ', 'Inscription enseignant')}</h1>
+          <p className="text-xs text-gray-500">Step {step + 1} of {STEP_TITLES.length}: {STEP_TITLES[step]}</p>
         </div>
       </div>
 
-      <div className="h-1 tm-surface-subtle overflow-hidden">
+      <div className="lg:hidden h-1 tm-surface-subtle overflow-hidden">
         <div
           className="h-1 w-full bg-blue-600 origin-left rtl:origin-right transition-transform duration-300 [transition-timing-function:var(--tm-ease-out)]"
           style={{ transform: `scaleX(${(step + 1) / STEP_TITLES.length})` }}
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Desktop Step Header (>= 1024px) */}
+      <div className="hidden lg:flex items-center justify-between w-full max-w-[740px] mx-auto px-8 xl:px-10 pt-8 pb-2">
+        <div>
+          <p className="text-xs font-semibold text-[#2563EB]">
+            {t(`Step ${step + 1} of ${STEP_TITLES.length}`, `الخطوة ${step + 1} من ${STEP_TITLES.length}`, `Étape ${step + 1} sur ${STEP_TITLES.length}`)}
+          </p>
+          <h1 className="text-2xl font-extrabold text-[var(--tm-ink)] mt-0.5">{STEP_TITLES[step]}</h1>
+        </div>
+        <span className="text-xs font-semibold text-[var(--tm-ink-muted)] bg-[var(--tm-surface)] border border-[var(--tm-border)] px-3 py-1.5 rounded-full">
+          {Math.round(((step + 1) / STEP_TITLES.length) * 100)}%
+        </span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 lg:px-8 xl:px-10 lg:py-5 space-y-4 lg:w-full lg:max-w-[740px] lg:mx-auto">
         {errorMessage && (
           <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3 animate-slide-up">
             <Trash2 className="w-5 h-5 text-red-500 mt-0.5 flex-shrink-0" />
@@ -334,11 +419,6 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
         )}
         {step === 0 && (
           <div className="animate-slide-up space-y-4">
-            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3">
-              <BookOpen className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
-              <p className="text-sm text-blue-700">{t('Fill in your profile details. Students will see this information when choosing their tutor.', 'أكمل بيانات ملفك. سيرى الطلاب هذه المعلومات عند اختيار أستاذهم.', 'Complétez votre profil. Les élèves verront ces informations au moment de choisir leur enseignant.')}</p>
-            </div>
-
             <div className="tm-surface rounded-[22px] border tm-border p-4">
               <label className="block text-sm font-semibold text-gray-700 mb-3">{t('Profile Photo *', 'الصورة الشخصية *', 'Photo de profil *')}</label>
               <div className="flex items-center gap-4">
@@ -349,7 +429,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     className="w-20 h-20 rounded-2xl object-cover shadow-lg border border-slate-100"
                   />
                 ) : (
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg">
+                  <div className="w-20 h-20 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-bold shadow-sm">
                     {profile.name.charAt(0).toUpperCase()}
                   </div>
                 )}
@@ -373,31 +453,33 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </div>
             </div>
 
-            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  {t('Full Name (English) *', 'الاسم الكامل (بالإنجليزية) *', 'Nom complet (Anglais) *')}
-                </label>
-                <input
-                  value={profile.name}
-                  onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
-                  placeholder="Dr. John Smith"
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
-                />
+            <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-6 space-y-4">
+              <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    {t('Full Name (English) *', 'الاسم الكامل (بالإنجليزية) *', 'Nom complet (Anglais) *')}
+                  </label>
+                  <input
+                    value={profile.name}
+                    onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
+                    placeholder="Dr. John Smith"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    {t('Full Name (Arabic) — اللغة العربية', 'الاسم الكامل (بالعربية) *', 'Nom complet (Arabe) *')}
+                  </label>
+                  <input
+                    value={profile.nameAr}
+                    onChange={e => setProfile(p => ({ ...p, nameAr: e.target.value }))}
+                    placeholder="د. جون سميث"
+                    dir="rtl"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-cairo"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  {t('Full Name (Arabic) — اللغة العربية', 'الاسم الكامل (بالعربية) *', 'Nom complet (Arabe) *')}
-                </label>
-                <input
-                  value={profile.nameAr}
-                  onChange={e => setProfile(p => ({ ...p, nameAr: e.target.value }))}
-                  placeholder="د. جون سميث"
-                  dir="rtl"
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-cairo"
-                />
-              </div>
-              <div>
+              <div className="lg:max-w-[340px]">
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                   {t('Category *', 'التخصص / الفئة *', 'Catégorie *')}
                 </label>
@@ -410,35 +492,37 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
               </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  {t('Bio / Introduction (English) *', 'السيرة الذاتية / التعريف (بالإنجليزية) *', 'Bio / Présentation (Anglais) *')}
-                </label>
-                <textarea
-                  value={profile.bio}
-                  onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
-                  placeholder={t(
-                    'Tell students about your background, teaching style, and achievements...',
-                    'عرّف الطلاب بخلفيتك التعليمية وأسلوبك التدريسي وإنجازاتك...',
-                    'Parlez aux étudiants de votre parcours, style d\'enseignement...'
-                  )}
-                  rows={4}
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 resize-none font-outfit"
-                />
-                <p className="text-xs tm-ink-muted mt-1">{profile.bio.length}/500 {t('characters', 'حرف', 'caractères')}</p>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  {t('Bio (Arabic) — السيرة الذاتية', 'السيرة الذاتية / التعريف (بالعربية) *', 'Bio / Présentation (Arabe) *')}
-                </label>
-                <textarea
-                  value={profile.bioAr}
-                  onChange={e => setProfile(p => ({ ...p, bioAr: e.target.value }))}
-                  placeholder="عرّف بنفسك للطلاب..."
-                  rows={3}
-                  dir="rtl"
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 resize-none font-cairo"
-                />
+              <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    {t('Bio / Introduction (English) *', 'السيرة الذاتية / التعريف (بالإنجليزية) *', 'Bio / Présentation (Anglais) *')}
+                  </label>
+                  <textarea
+                    value={profile.bio}
+                    onChange={e => setProfile(p => ({ ...p, bio: e.target.value }))}
+                    placeholder={t(
+                      'Tell students about your background, teaching style, and achievements...',
+                      'عرّف الطلاب بخلفيتك التعليمية وأسلوبك التدريسي وإنجازاتك...',
+                      'Parlez aux étudiants de votre parcours, style d\'enseignement...'
+                    )}
+                    rows={4}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 resize-none font-outfit"
+                  />
+                  <p className="text-xs tm-ink-muted mt-1">{profile.bio.length}/500 {t('characters', 'حرف', 'caractères')}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    {t('Bio (Arabic) — السيرة الذاتية', 'السيرة الذاتية / التعريف (بالعربية) *', 'Bio / Présentation (Arabe) *')}
+                  </label>
+                  <textarea
+                    value={profile.bioAr}
+                    onChange={e => setProfile(p => ({ ...p, bioAr: e.target.value }))}
+                    placeholder="عرّف بنفسك للطلاب..."
+                    rows={3}
+                    dir="rtl"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 resize-none font-cairo"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -457,7 +541,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                   'Saisissez une matière et appuyez sur Entrée ou le bouton +'
                 )}
               </p>
-              <div className="flex gap-2 mb-3">
+              <div className="flex gap-2 mb-3 lg:max-w-[520px]">
                 <input
                   value={subjectSearch}
                   onChange={e => setSubjectSearch(e.target.value)}
@@ -502,7 +586,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               {subjectSearch && filteredSubjects.length > 0 && (
                 <div>
                   <p className="text-xs tm-ink-muted mb-1.5">{t('Suggestions:', 'الاقتراحات:', 'Suggestions :')}</p>
-                  <div className="max-h-36 overflow-y-auto space-y-1 border border-gray-100 rounded-xl p-2">
+                  <div className="max-h-36 overflow-y-auto space-y-1 border border-gray-100 rounded-xl p-2 lg:max-w-[520px]">
                     {filteredSubjects.slice(0, 8).map(s => (
                       <button
                         key={s}
@@ -518,79 +602,81 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               )}
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4">
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                {t('Hourly Rate (DZD) *', 'سعر الساعة (بالدينار الجزائري) *', 'Tarif horaire (DZD) *')}
-              </label>
-              <div className="relative">
-                <span className="absolute start-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold">{CURRENCY_CODE}</span>
-                <input
-                  type="number"
-                  min="500"
-                  max="10000"
-                  value={profile.hourlyRate}
-                  onChange={e => setProfile(p => ({ ...p, hourlyRate: parseInt(e.target.value) || 0 }))}
-                  className="w-full ps-12 pe-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
-                />
-              </div>
-              <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
-                {[1000, 1500, 2000, 2500, 3000].map(rate => (
-                  <button
-                    key={rate}
-                    type="button"
-                    onClick={() => setProfile(p => ({ ...p, hourlyRate: rate }))}
-                    className={`px-3.5 py-1.5 text-xs font-bold rounded-full flex-shrink-0 cursor-pointer tm-pressable ${
-                      profile.hourlyRate === rate
-                        ? 'bg-[#2563EB] text-white shadow-sm'
-                        : 'tm-soft-pill tm-ink'
-                    }`}
-                  >{rate} {CURRENCY_CODE}</button>
-                ))}
-              </div>
-            </div>
-
-            <div className="tm-surface rounded-[22px] border tm-border p-4">
-              <label htmlFor="tutor-languages-input" className="block text-sm font-semibold text-gray-700 mb-2">
-                {t('Languages Spoken', 'اللغات التي تتحدثها', 'Langues parlées')}
-              </label>
-              {profile.languages.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {profile.languages.map(lang => (
-                    <span key={lang} className="flex items-center gap-1.5 bg-blue-100 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">
-                      {lang}
-                      <button
-                        type="button"
-                        onClick={() => removeLanguage(lang)}
-                        aria-label={t(`Remove ${lang}`, `حذف ${lang}`, `Supprimer ${lang}`)}
-                        className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full tm-pressable"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </span>
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
+              <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5">
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                  {t('Hourly Rate (DZD) *', 'سعر الساعة (بالدينار الجزائري) *', 'Tarif horaire (DZD) *')}
+                </label>
+                <div className="relative">
+                  <span className="absolute start-4 top-1/2 -translate-y-1/2 text-gray-500 font-semibold">{CURRENCY_CODE}</span>
+                  <input
+                    type="number"
+                    min="500"
+                    max="10000"
+                    value={profile.hourlyRate}
+                    onChange={e => setProfile(p => ({ ...p, hourlyRate: parseInt(e.target.value) || 0 }))}
+                    className="w-full ps-12 pe-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                  />
+                </div>
+                <div className="flex gap-2 mt-3 overflow-x-auto pb-1">
+                  {[1000, 1500, 2000, 2500, 3000].map(rate => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => setProfile(p => ({ ...p, hourlyRate: rate }))}
+                      className={`px-3.5 py-1.5 text-xs font-bold rounded-full flex-shrink-0 cursor-pointer tm-pressable ${
+                        profile.hourlyRate === rate
+                          ? 'bg-[#2563EB] text-white shadow-sm'
+                          : 'tm-soft-pill tm-ink'
+                      }`}
+                    >{rate} {CURRENCY_CODE}</button>
                   ))}
                 </div>
-              )}
-              <div className="flex gap-2">
-                <input
-                  id="tutor-languages-input"
-                  value={langInput}
-                  onChange={e => setLangInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addLanguage();
-                    }
-                  }}
-                  placeholder={t('Add language...', 'إضافة لغة...', 'Ajouter une langue...')}
-                  className="flex-1 px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
-                />
-                <button
-                  type="button"
-                  onClick={addLanguage}
-                  className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 tm-pressable"
-                >
-                  {t('Add', 'إضافة', 'Ajouter')}
-                </button>
+              </div>
+
+              <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5">
+                <label htmlFor="tutor-languages-input" className="block text-sm font-semibold text-gray-700 mb-2">
+                  {t('Languages Spoken', 'اللغات التي تتحدثها', 'Langues parlées')}
+                </label>
+                {profile.languages.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-3">
+                    {profile.languages.map(lang => (
+                      <span key={lang} className="flex items-center gap-1.5 bg-blue-100 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">
+                        {lang}
+                        <button
+                          type="button"
+                          onClick={() => removeLanguage(lang)}
+                          aria-label={t(`Remove ${lang}`, `حذف ${lang}`, `Supprimer ${lang}`)}
+                          className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-200 rounded-full tm-pressable"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    id="tutor-languages-input"
+                    value={langInput}
+                    onChange={e => setLangInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addLanguage();
+                      }
+                    }}
+                    placeholder={t('Add language...', 'إضافة لغة...', 'Ajouter une langue...')}
+                    className="flex-1 px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                  />
+                  <button
+                    type="button"
+                    onClick={addLanguage}
+                    className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 tm-pressable"
+                  >
+                    {t('Add', 'إضافة', 'Ajouter')}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -609,51 +695,53 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </p>
             </div>
  
-            {profile.schedule.map((slot, i) => (
-              <div key={i} className="tm-surface rounded-[22px] border tm-border p-4 animate-slide-up">
-                <div className="flex items-center justify-between mb-3">
-                  <h4 className="font-semibold text-gray-800 text-sm">{t('Slot', 'الفترة', 'Créneau')} {i + 1}</h4>
-                  <button
-                    type="button"
-                    onClick={() => removeSchedule(i)}
-                    aria-label={t(`Remove slot ${i + 1}`, `حذف الفترة ${i + 1}`, `Supprimer le créneau ${i + 1}`)}
-                    className="min-w-6 min-h-6 p-1.5 inline-flex items-center justify-center text-red-400 hover:bg-red-50 rounded-lg tm-pressable"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-start">
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">{t('Day', 'اليوم', 'Jour')}</label>
-                    <select
-                      value={slot.day}
-                      onChange={e => updateSchedule(i, 'day', e.target.value)}
-                      className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 bg-white"
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
+              {profile.schedule.map((slot, i) => (
+                <div key={i} className="tm-surface rounded-[22px] border tm-border p-4 lg:border lg:border-[var(--tm-border)] animate-slide-up">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="font-semibold text-gray-800 text-sm">{t('Slot', 'الفترة', 'Créneau')} {i + 1}</h4>
+                    <button
+                      type="button"
+                      onClick={() => removeSchedule(i)}
+                      aria-label={t(`Remove slot ${i + 1}`, `حذف الفترة ${i + 1}`, `Supprimer le créneau ${i + 1}`)}
+                      className="min-w-6 min-h-6 p-1.5 inline-flex items-center justify-center text-red-400 hover:bg-red-50 rounded-lg tm-pressable"
                     >
-                      {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
-                    </select>
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">{t('Start', 'البداية', 'Début')}</label>
-                    <input
-                      type="time"
-                      value={slot.startTime}
-                      onChange={e => updateSchedule(i, 'startTime', e.target.value)}
-                      className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-gray-500 mb-1">{t('End', 'النهاية', 'Fin')}</label>
-                    <input
-                      type="time"
-                      value={slot.endTime}
-                      onChange={e => updateSchedule(i, 'endTime', e.target.value)}
-                      className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-start">
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">{t('Day', 'اليوم', 'Jour')}</label>
+                      <select
+                        value={slot.day}
+                        onChange={e => updateSchedule(i, 'day', e.target.value)}
+                        className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 bg-white"
+                      >
+                        {DAYS.map(d => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">{t('Start', 'البداية', 'Début')}</label>
+                      <input
+                        type="time"
+                        value={slot.startTime}
+                        onChange={e => updateSchedule(i, 'startTime', e.target.value)}
+                        className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-500 mb-1">{t('End', 'النهاية', 'Fin')}</label>
+                      <input
+                        type="time"
+                        value={slot.endTime}
+                        onChange={e => updateSchedule(i, 'endTime', e.target.value)}
+                        className="w-full px-2 py-2 rounded-lg border border-gray-200 text-xs focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
  
             <button
               onClick={addSchedule}
@@ -686,7 +774,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </p>
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 text-start">
+            <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5 text-start">
               <label className="block text-sm font-semibold text-gray-700 mb-3">
                 {t('YouTube / Vimeo Video URL', 'رابط فيديو تعريفي من يوتيوب / فيميو', 'URL de la vidéo YouTube / Vimeo')}
               </label>
@@ -694,44 +782,46 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                 value={profile.videoUrl}
                 onChange={e => setProfile(p => ({ ...p, videoUrl: e.target.value }))}
                 placeholder="https://youtube.com/watch?v=..."
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                className="w-full lg:max-w-[520px] px-4 py-3 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
               />
             </div>
  
-            {profile.videoUrl ? (
-              <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-                <div className="aspect-video bg-gray-900 flex items-center justify-center relative">
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-900/50 to-indigo-900/50" />
-                  <div className="relative text-center text-white">
-                    <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
-                      <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ms-1" />
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
+              {profile.videoUrl ? (
+                <div className="bg-white rounded-2xl shadow-sm lg:border lg:border-[var(--tm-border)] overflow-hidden">
+                  <div className="aspect-video bg-gray-900 flex items-center justify-center relative">
+                    <div className="absolute inset-0 bg-slate-900/45" />
+                    <div className="relative text-center text-white">
+                      <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
+                        <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ms-1" />
+                      </div>
+                      <p className="text-sm font-medium">{t('Video Preview', 'معاينة الفيديو', 'Aperçu de la vidéo')}</p>
+                      <p className="text-xs text-white/60 mt-1">{profile.videoUrl.slice(0, 40)}...</p>
                     </div>
-                    <p className="text-sm font-medium">{t('Video Preview', 'معاينة الفيديو', 'Aperçu de la vidéo')}</p>
-                    <p className="text-xs text-white/60 mt-1">{profile.videoUrl.slice(0, 40)}...</p>
+                  </div>
+                  <div className="p-3 bg-green-50 flex items-center gap-2">
+                    <CheckCircle className="w-4 h-4 text-green-500" />
+                    <p className="text-xs text-green-700 font-medium">{t('Video URL added successfully', 'تمت إضافة رابط الفيديو بنجاح', 'URL de la vidéo ajoutée avec succès')}</p>
                   </div>
                 </div>
-                <div className="p-3 bg-green-50 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-green-500" />
-                  <p className="text-xs text-green-700 font-medium">{t('Video URL added successfully', 'تمت إضافة رابط الفيديو بنجاح', 'URL de la vidéo ajoutée avec succès')}</p>
+              ) : (
+                <div className="bg-white rounded-2xl p-8 shadow-sm text-center border-2 border-dashed border-gray-200">
+                  <Video className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+                  <p className="text-sm font-medium text-gray-500">{t('No video added', 'لم تتم إضافة فيديو بعد', 'Aucune vidéo ajoutée')}</p>
+                  <p className="text-xs tm-ink-muted mt-1">{t('Optional but highly recommended', 'اختياري ولكن موصى به للغاية', 'Optionnel mais fortement recommandé')}</p>
                 </div>
+              )}
+
+              <div className="bg-amber-50 rounded-2xl p-4 text-start">
+                <h4 className="text-sm font-semibold text-amber-800 mb-2 flex items-center gap-1.5">
+                  <Video className="w-4 h-4 shrink-0" />
+                  <span>{t('Video Tips', 'نصائح لتصوير الفيديو', 'Conseils pour la vidéo')}</span>
+                </h4>
+                <ul className="text-xs text-amber-700 space-y-1.5">
+                  <li>• {t('Show your enthusiasm for the subject', 'أظهر شغفك وحماسك للمادة التي تدرسها', 'Montrez votre enthousiasme pour la matière')}</li>
+                  <li>• {t('Keep it between 60–120 seconds', 'اجعل مدته بين 60 و120 ثانية', 'Gardez-le entre 60 et 120 secondes')}</li>
+                </ul>
               </div>
-            ) : (
-              <div className="bg-white rounded-2xl p-8 shadow-sm text-center border-2 border-dashed border-gray-200">
-                <Video className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p className="text-sm font-medium text-gray-500">{t('No video added', 'لم تتم إضافة فيديو بعد', 'Aucune vidéo ajoutée')}</p>
-                <p className="text-xs tm-ink-muted mt-1">{t('Optional but highly recommended', 'اختياري ولكن موصى به للغاية', 'Optionnel mais fortement recommandé')}</p>
-              </div>
-            )}
- 
-            <div className="bg-amber-50 rounded-2xl p-4 text-start">
-              <h4 className="text-sm font-semibold text-amber-800 mb-2 flex items-center gap-1.5">
-                <Video className="w-4 h-4 shrink-0" />
-                <span>{t('Video Tips', 'نصائح لتصوير الفيديو', 'Conseils pour la vidéo')}</span>
-              </h4>
-              <ul className="text-xs text-amber-700 space-y-1.5">
-                <li>• {t('Show your enthusiasm for the subject', 'أظهر شغفك وحماسك للمادة التي تدرسها', 'Montrez votre enthousiasme pour la matière')}</li>
-                <li>• {t('Keep it between 60–120 seconds', 'اجعل مدته بين 60 و120 ثانية', 'Gardez-le entre 60 et 120 secondes')}</li>
-              </ul>
             </div>
           </div>
         )}
@@ -817,110 +907,112 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               </p>
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-4 text-start">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  {t('Professional Certificates (Optional)', 'الشهادات المهنية (اختياري)', 'Certificats professionnels (Optionnel)')}
-                </label>
-                <div className="flex gap-2 mb-2">
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
+              <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5 space-y-4 text-start">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    {t('Professional Certificates (Optional)', 'الشهادات المهنية (اختياري)', 'Certificats professionnels (Optionnel)')}
+                  </label>
+                  <div className="flex gap-2 mb-2">
+                    <input
+                      type="text"
+                      placeholder="e.g. TEFL, Math Degree..."
+                      value={certInput}
+                      onChange={e => setCertInput(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && certInput.trim()) {
+                          e.preventDefault();
+                          setProfile(p => ({ ...p, certificates: [...(p.certificates || []), certInput.trim()] }));
+                          setCertInput('');
+                        }
+                      }}
+                      className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (certInput.trim()) {
+                          setProfile(p => ({ ...p, certificates: [...(p.certificates || []), certInput.trim()] }));
+                          setCertInput('');
+                        }
+                      }}
+                      className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition-colors touch-press font-semibold"
+                    >
+                      {t('Add Text', 'إضافة نص', 'Ajouter')}
+                    </button>
+                  </div>
                   <input
-                    type="text"
-                    placeholder="e.g. TEFL, Math Degree..."
-                    value={certInput}
-                    onChange={e => setCertInput(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && certInput.trim()) {
-                        e.preventDefault();
-                        setProfile(p => ({ ...p, certificates: [...(p.certificates || []), certInput.trim()] }));
-                        setCertInput('');
-                      }
-                    }}
-                    className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-blue-400 focus:ring-2 focus:ring-blue-50 transition-colors duration-150 font-outfit"
+                    type="file"
+                    ref={certFileInputRef}
+                    onChange={handleCertFileChange}
+                    className="hidden"
+                    accept="image/*,application/pdf"
                   />
                   <button
                     type="button"
-                    onClick={() => {
-                      if (certInput.trim()) {
-                        setProfile(p => ({ ...p, certificates: [...(p.certificates || []), certInput.trim()] }));
-                        setCertInput('');
-                      }
-                    }}
-                    className="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 tm-pressable"
+                    onClick={() => certFileInputRef.current?.click()}
+                    className="w-full py-2.5 border border-dashed border-indigo-200 rounded-xl text-xs text-indigo-600 font-semibold hover:bg-indigo-50 flex items-center justify-center gap-2 tm-pressable"
                   >
-                    {t('Add Text', 'إضافة نص', 'Ajouter')}
+                    <Upload className="w-4 h-4" />
+                    {t('Attach Certificate File', 'إرفاق ملف شهادة', 'Joindre un fichier de certificat')}
                   </button>
+
+                  {profile.certificates && profile.certificates.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {profile.certificates.map(c => (
+                        <span key={c} className="flex items-center gap-1.5 bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-1.5 rounded-full">
+                          {c.includes('|') ? c.split('|')[0] : c}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfile(p => ({ ...p, certificates: (p.certificates || []).filter(x => x !== c) }));
+                              setCertFiles(prev => prev.filter(f => f.name !== c));
+                            }}
+                            aria-label={t(`Remove ${c.includes('|') ? c.split('|')[0] : c}`, `حذف ${c.includes('|') ? c.split('|')[0] : c}`, `Supprimer ${c.includes('|') ? c.split('|')[0] : c}`)}
+                            className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-100 rounded-full"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
+              </div>
+
+              <div className="tm-surface rounded-[22px] border tm-border p-4 lg:p-5 space-y-3 text-start">
+                <label className="block text-sm font-semibold text-gray-700">
+                  {t('Identity Verification (Optional)', 'التحقق من الهوية (اختياري)', 'Vérification d\'identité (Optionnel)')}
+                </label>
+                <p className="text-xs tm-ink-muted">
+                  {t(
+                    'Confirm your identity by uploading a government-issued ID (Passport, National Card).',
+                    'قم بتأكيد هويتك عن طريق تحميل بطاقة الهوية الصادرة عن الحكومة (جواز السفر، البطاقة الوطنية).',
+                    'Confirmez votre identité en téléchargeant une pièce d\'identité (Passeport, Carte Nationale).'
+                  )}
+                </p>
+
                 <input
                   type="file"
-                  ref={certFileInputRef}
-                  onChange={handleCertFileChange}
+                  ref={idFileInputRef}
+                  onChange={handleIdFileChange}
                   className="hidden"
                   accept="image/*,application/pdf"
                 />
-                <button
-                  type="button"
-                  onClick={() => certFileInputRef.current?.click()}
-                  className="w-full py-2.5 border border-dashed border-indigo-200 rounded-xl text-xs text-indigo-600 font-semibold hover:bg-indigo-50 flex items-center justify-center gap-2 tm-pressable"
-                >
-                  <Upload className="w-4 h-4" />
-                  {t('Attach Certificate File', 'إرفاق ملف شهادة', 'Joindre un fichier de certificat')}
-                </button>
- 
-                {profile.certificates && profile.certificates.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {profile.certificates.map(c => (
-                      <span key={c} className="flex items-center gap-1.5 bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-1.5 rounded-full">
-                        {c.includes('|') ? c.split('|')[0] : c}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfile(p => ({ ...p, certificates: (p.certificates || []).filter(x => x !== c) }));
-                            setCertFiles(prev => prev.filter(f => f.name !== c));
-                          }}
-                          aria-label={t(`Remove ${c.includes('|') ? c.split('|')[0] : c}`, `حذف ${c.includes('|') ? c.split('|')[0] : c}`, `Supprimer ${c.includes('|') ? c.split('|')[0] : c}`)}
-                          className="min-w-6 min-h-6 p-1 inline-flex items-center justify-center hover:bg-blue-100 rounded-full tm-pressable"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
- 
-            <div className="tm-surface rounded-[22px] border tm-border p-4 space-y-3 text-start">
-              <label className="block text-sm font-semibold text-gray-700">
-                {t('Identity Verification (Optional)', 'التحقق من الهوية (اختياري)', 'Vérification d\'identité (Optionnel)')}
-              </label>
-              <p className="text-xs tm-ink-muted">
-                {t(
-                  'Confirm your identity by uploading a government-issued ID (Passport, National Card).',
-                  'قم بتأكيد هويتك عن طريق تحميل بطاقة الهوية الصادرة عن الحكومة (جواز السفر، البطاقة الوطنية).',
-                  'Confirmez votre identité en téléchargeant une pièce d\'identité (Passeport, Carte Nationale).'
-                )}
-              </p>
-              
-              <input
-                type="file"
-                ref={idFileInputRef}
-                onChange={handleIdFileChange}
-                className="hidden"
-                accept="image/*,application/pdf"
-              />
- 
-              <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
-                <Upload className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-                <p className="text-xs text-gray-500 font-semibold mb-2">
-                  {idFile ? `${t('Selected file:', 'الملف المختار:')} ${idFile.name}` : profile.identityVerified ? t('ID Document Attached ✓', 'تم إرفاق مستند الهوية ✓', 'Identité attachée ✓') : t('No file selected', 'لم يتم اختيار ملف', 'Aucun fichier sélectionné')}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => idFileInputRef.current?.click()}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 tm-pressable"
-                >
-                  {t('Upload ID Document', 'تحميل وثيقة الهوية', 'Télécharger la pièce d\'identité')}
-                </button>
+
+                <div className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
+                  <Upload className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                  <p className="text-xs text-gray-500 font-semibold mb-2">
+                    {idFile ? `${t('Selected file:', 'الملف المختار:')} ${idFile.name}` : profile.identityVerified ? t('ID Document Attached ✓', 'تم إرفاق مستند الهوية ✓', 'Identité attachée ✓') : t('No file selected', 'لم يتم اختيار ملف', 'Aucun fichier sélectionné')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => idFileInputRef.current?.click()}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 tm-pressable"
+                  >
+                    {t('Upload ID Document', 'تحميل وثيقة الهوية', 'Télécharger la pièce d\'identité')}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -937,7 +1029,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     className="w-16 h-16 rounded-2xl object-cover border-2 border-slate-100 shadow flex-shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow flex-shrink-0">
+                  <div className="w-16 h-16 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-bold shadow-sm flex-shrink-0">
                     {profile.name.charAt(0)}
                   </div>
                 )}
@@ -951,48 +1043,50 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               {profile.bio && <p className="text-sm text-gray-600 mt-4 leading-relaxed">{profile.bio}</p>}
             </div>
  
-            <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Subjects', 'المواد الدراسية', 'Matières')} ({profile.subjects.length})</h4>
-              <div className="flex flex-wrap gap-2">
-                {profile.subjects.map(s => (
-                  <span key={s} className="bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">{s}</span>
-                ))}
-              </div>
-            </div>
- 
-            <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Languages', 'اللغات', 'Langues')}</h4>
-              <div className="flex flex-wrap gap-2">
-                {profile.languages.map(l => (
-                  <span key={l} className="bg-gray-100 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full">{l}</span>
-                ))}
-              </div>
-            </div>
- 
-            <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-              <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Schedule', 'جدول العمل', 'Planning')} ({profile.schedule.length} {t('slots', 'فترات', 'créneaux')})</h4>
-              <div className="space-y-2">
-                {profile.schedule.map((s, i) => (
-                  <div key={i} className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-gray-700">{s.day}</span>
-                    <span dir="ltr" className="text-gray-500">{s.startTime} – {s.endTime}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
- 
-            {profile.meetingSettings && (
+            <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-4">
               <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
-                <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Meeting Settings', 'إعدادات الحصص', 'Paramètres des cours')}</h4>
-                <ul className="text-xs text-gray-500 space-y-1">
-                  <li>• {t('Mute Microphone on Join', 'كتم الصوت عند الانضمام', "Couper le micro à l'entrée")}: {profile.meetingSettings.muteOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
-                  <li>• {t('Video Muted on Join', 'بدء الفيديو مكتوماً', "Caméra désactivée à l'entrée")}: {profile.meetingSettings.videoOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
-                  <li>• {t('Lobby/Waiting Room', 'غرفة الانتظار / اللوبي', "Salle d'attente")}: {profile.meetingSettings.waitingRoom ? t('Enabled', 'مفعّل', 'Activé') : t('Disabled', 'معطّل', 'Désactivé')}</li>
-                  <li>• {t('Allow Text Chat', 'السماح بالمراسلة والدردشة', 'Autoriser le chat')}: {profile.meetingSettings.allowChat ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
-                  <li>• {t('Allow Screen Sharing', 'السماح بمشاركة الشاشة', "Autoriser le partage d'écran")}: {profile.meetingSettings.allowScreenShare ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
-                </ul>
+                <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Subjects', 'المواد الدراسية', 'Matières')} ({profile.subjects.length})</h4>
+                <div className="flex flex-wrap gap-2">
+                  {profile.subjects.map(s => (
+                    <span key={s} className="bg-blue-50 text-blue-700 text-xs font-medium px-3 py-1.5 rounded-full">{s}</span>
+                  ))}
+                </div>
               </div>
-            )}
+
+              <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
+                <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Languages', 'اللغات', 'Langues')}</h4>
+                <div className="flex flex-wrap gap-2">
+                  {profile.languages.map(l => (
+                    <span key={l} className="bg-gray-100 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full">{l}</span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
+                <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Schedule', 'جدول العمل', 'Planning')} ({profile.schedule.length} {t('slots', 'فترات', 'créneaux')})</h4>
+                <div className="space-y-2">
+                  {profile.schedule.map((s, i) => (
+                    <div key={i} className="flex items-center justify-between text-sm">
+                      <span className="font-medium text-gray-700">{s.day}</span>
+                      <span dir="ltr" className="text-gray-500">{s.startTime} – {s.endTime}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {profile.meetingSettings && (
+                <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
+                  <h4 className="font-semibold text-gray-800 text-sm mb-3">{t('Meeting Settings', 'إعدادات الحصص', 'Paramètres des cours')}</h4>
+                  <ul className="text-xs text-gray-500 space-y-1">
+                    <li>• {t('Mute Microphone on Join', 'كتم الصوت عند الانضمام', "Couper le micro à l'entrée")}: {profile.meetingSettings.muteOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                    <li>• {t('Video Muted on Join', 'بدء الفيديو مكتوماً', "Caméra désactivée à l'entrée")}: {profile.meetingSettings.videoOnJoin ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                    <li>• {t('Lobby/Waiting Room', 'غرفة الانتظار / اللوبي', "Salle d'attente")}: {profile.meetingSettings.waitingRoom ? t('Enabled', 'مفعّل', 'Activé') : t('Disabled', 'معطّل', 'Désactivé')}</li>
+                    <li>• {t('Allow Text Chat', 'السماح بالمراسلة والدردشة', 'Autoriser le chat')}: {profile.meetingSettings.allowChat ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                    <li>• {t('Allow Screen Sharing', 'السماح بمشاركة الشاشة', "Autoriser le partage d'écran")}: {profile.meetingSettings.allowScreenShare ? t('Yes', 'نعم', 'Oui') : t('No', 'لا', 'Non')}</li>
+                  </ul>
+                </div>
+              )}
+            </div>
  
             {profile.certificates && profile.certificates.length > 0 && (
               <div className="tm-surface rounded-[22px] border tm-border p-4 border border-slate-100">
@@ -1028,45 +1122,50 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
         )}
       </div>
  
-      <div className="tm-glass-bar backdrop-blur-md border-t tm-border p-4 flex items-center gap-3">
-        {step > 0 && (
-          <button
-            type="button"
-            onClick={() => setStep(s => s - 1)}
-            className="flex-1 py-3 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50 tm-pressable"
-          >
-            {t('Back', 'رجوع', 'Retour')}
-          </button>
-        )}
-        {step < STEP_TITLES.length - 1 ? (
-          <button
-            type="button"
-            onClick={() => { if (canNext()) setStep(s => s + 1); }}
-            disabled={!canNext()}
-            className={`flex-1 py-3 rounded-xl font-semibold text-sm ${
-              canNext()
-                ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-200 tm-pressable'
-                : 'bg-gray-100 tm-ink-muted cursor-not-allowed'
-            }`}
-          >
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <span>{t('Continue', 'متابعة', 'Continuer')}</span>
-              <span aria-hidden="true" className={language === 'ar' ? 'inline-block rotate-180' : 'inline-block'}>→</span>
-            </span>
-          </button>
-        ) : (
-          <div className="flex-1">
-            <MorphButton
+      <div className="tm-glass-bar backdrop-blur-md lg:bg-[var(--tm-surface)] border-t tm-border lg:border-[var(--tm-border)] p-4 lg:px-8 xl:px-10 lg:py-4">
+        <div className="flex items-center gap-3 lg:w-full lg:max-w-[680px] lg:mx-auto lg:justify-between">
+          {step > 0 ? (
+            <button
               type="button"
-              state={saving ? 'loading' : 'idle'}
-              onClick={handleSubmit}
-              loadingLabel={t('Submitting...', 'جاري التقديم...', 'Envoi en cours...')}
-              className="text-sm"
+              onClick={() => setStep(s => s - 1)}
+              className="flex-1 lg:flex-none lg:min-w-[140px] lg:px-6 py-3 border border-gray-200 text-gray-700 rounded-xl font-semibold text-sm hover:bg-gray-50 tm-pressable"
             >
-              {t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
-            </MorphButton>
-          </div>
-        )}
+              {t('Back', 'رجوع', 'Retour')}
+            </button>
+          ) : (
+            <div className="hidden lg:block" />
+          )}
+          {step < STEP_TITLES.length - 1 ? (
+            <button
+              type="button"
+              onClick={() => { if (canNext()) setStep(s => s + 1); }}
+              disabled={!canNext()}
+              className={`flex-1 lg:flex-none lg:min-w-[160px] lg:px-6 py-3 rounded-xl font-semibold text-sm ${
+                canNext()
+                  ? 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-200 tm-pressable'
+                  : 'bg-gray-100 tm-ink-muted cursor-not-allowed'
+              }`}
+            >
+              <span className="inline-flex items-center justify-center gap-1.5">
+                <span>{t('Continue', 'متابعة', 'Continuer')}</span>
+                <span aria-hidden="true" className={language === 'ar' ? 'inline-block rotate-180' : 'inline-block'}>→</span>
+              </span>
+            </button>
+          ) : (
+            <div className="flex-1 lg:flex-none lg:min-w-[200px]">
+              <MorphButton
+                type="button"
+                state={saving ? 'loading' : 'idle'}
+                onClick={handleSubmit}
+                loadingLabel={t('Submitting...', 'جاري التقديم...', 'Envoi en cours...')}
+                className="text-sm"
+              >
+                {t('Complete Registration', 'إكمال التسجيل', 'Terminer l\'inscription')}
+              </MorphButton>
+            </div>
+          )}
+        </div>
+      </div>
       </div>
     </div>
   );

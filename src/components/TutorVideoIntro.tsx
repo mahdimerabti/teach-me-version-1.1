@@ -65,9 +65,8 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
     <section className="text-start">
       {!hideHeading && (
         <div className="flex items-center justify-between gap-2 mb-2.5">
-          <h3 className="font-extrabold tm-ink text-[15px] inline-flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-            <span>{t('Intro Video', 'فيديو تعريفي', 'Vidéo de présentation')}</span>
+          <h3 className="font-extrabold tm-ink text-[15px]">
+            {t('Intro Video', 'فيديو تعريفي', 'Vidéo de présentation')}
           </h3>
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold tm-ink-muted">
             <Clock size={13} weight="regular" />
@@ -79,18 +78,14 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
       <div className="aspect-video rounded-[22px] relative overflow-hidden border tm-border bg-[#091747]">
         {externalPlatform ? (
           <div
-            className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-5 text-center"
-            style={{
-              background:
-                'radial-gradient(110% 90% at 85% 15%, #2563EB 0%, #1746A2 48%, #091747 100%)',
-            }}
+            className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-5 text-center bg-[#1D4ED8]"
           >
             {platformLabel && (
               <span className="absolute top-3.5 end-3.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-bold text-white">
                 {platformLabel}
               </span>
             )}
-            <div className="w-14 h-14 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-[0_10px_28px_rgba(9,23,71,0.38)] mb-3">
+            <div className="w-14 h-14 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-md mb-3">
               <Play size={24} weight="fill" className="ms-0.5" />
             </div>
             <p className="text-white text-sm font-bold leading-snug">
@@ -100,7 +95,7 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
               href={safeVideoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] text-xs font-extrabold shadow-[0_6px_16px_rgba(9,23,71,0.24)] active:scale-95 transition-transform"
+              className="mt-3 inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-white hover:bg-[#EFF6FF] text-[#1D4ED8] text-xs font-extrabold shadow-md active:scale-95 transition-transform"
             >
               <span>{t('Watch Intro Video', 'مشاهدة الفيديو التعريفي', 'Regarder la vidéo')}</span>
               <ArrowSquareOut size={14} weight="bold" />
@@ -142,14 +137,10 @@ export default function TutorVideoIntro({ videoUrl, tutorName, language, hideHea
           <button
             type="button"
             onClick={() => setPlaying(true)}
-            className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-5 group active:scale-[0.99] transition-transform"
-            style={{
-              background:
-                'radial-gradient(110% 90% at 85% 15%, #2563EB 0%, #1746A2 48%, #091747 100%)',
-            }}
+            className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-5 group active:scale-[0.99] transition-transform bg-[#1D4ED8]"
             aria-label={t('Play intro video', 'تشغيل الفيديو التعريفي', 'Lire la vidéo')}
           >
-            <div className="w-14 h-14 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-[0_10px_28px_rgba(9,23,71,0.38)] group-hover:scale-105 transition-transform mb-3">
+            <div className="w-14 h-14 rounded-full bg-white text-[#2563EB] flex items-center justify-center shadow-md group-hover:scale-105 transition-transform mb-3">
               <Play size={24} weight="fill" className="ms-0.5" />
             </div>
             <p className="text-white text-sm font-bold leading-snug">

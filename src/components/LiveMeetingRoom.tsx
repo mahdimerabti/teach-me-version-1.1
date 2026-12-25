@@ -25,7 +25,6 @@ import {
   Send,
   ShieldCheck,
   Smile,
-  Sparkles,
   Square,
   ThumbsUp,
   Users,
@@ -37,7 +36,7 @@ import {
 import { CornersIn, CornersOut, Screencast } from '@phosphor-icons/react';
 import ZoomViewerWidget from './ZoomViewerWidget';
 import { sanitizeExternalUrl } from '../lib/security';
-import { useBackHandler } from '../lib/backNavigation';
+import { pushBackHistoryState, useBackHandler } from '../lib/backNavigation';
 import {
   isSessionRecordingSupported,
   startSessionRecorder,
@@ -93,13 +92,13 @@ interface Props {
   userId?: string;
   isTutor: boolean;
   language: 'en' | 'ar' | 'fr';
-  onClose: () => void;
+  onClose: (endedForAll?: boolean) => void;
 }
 
 const REACTION_ITEMS = [
   { id: 'thumbs-up', label: 'Thumbs Up', Icon: ThumbsUp, color: 'text-[#2563EB]' },
   { id: 'heart', label: 'Heart', Icon: Heart, color: 'text-rose-500' },
-  { id: 'sparkles', label: 'Great', Icon: Sparkles, color: 'text-[#F59E0B]' },
+  { id: 'sparkles', label: 'Great', Icon: Award, color: 'text-[#F59E0B]' },
   { id: 'lightbulb', label: 'Idea', Icon: Lightbulb, color: 'text-amber-600' },
   { id: 'award', label: 'Bravo', Icon: Award, color: 'text-sky-600' },
   { id: 'hand', label: 'Hand', Icon: Hand, color: 'text-emerald-600' }
@@ -107,7 +106,7 @@ const REACTION_ITEMS = [
 
 function renderReactionIcon(key: string) {
   const found = REACTION_ITEMS.find((item) => item.id === key);
-  const Icon = found ? found.Icon : Sparkles;
+  const Icon = found ? found.Icon : Award;
   const color = found ? found.color : 'text-blue-600';
   return <Icon className={`w-4 h-4 ${color}`} />;
 }
@@ -185,7 +184,7 @@ function VideoStreamTile({
         className={`absolute inset-0 w-full h-full ${
           isFullscreen || participant.isSharingScreen
             ? 'object-contain bg-slate-950'
-            : 'object-cover'
+            : 'object-cover lg:object-contain lg:bg-slate-950'
         } ${mirror && !participant.isSharingScreen ? '-scale-x-100' : ''} ${
           hasLiveVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
@@ -234,7 +233,7 @@ function VideoStreamTile({
       >
         <div className="flex items-center gap-1 flex-wrap">
           <span
-            className={`rounded-full font-bold uppercase tracking-wider backdrop-blur-md border ${
+            className={`rounded-full font-bold backdrop-blur-md border ${
               compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'
             } ${
               participant.role === 'host'
@@ -392,7 +391,9 @@ export default function LiveMeetingRoom({
   );
 
   const [activeTab, setActiveTab] = useState<'video' | 'zoom-tool'>('video');
-  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>('none');
+  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants'>(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'chat' : 'none'
+  );
   const [connectionState, setConnectionState] = useState<
     'connecting' | 'connected' | 'reconnecting' | 'disconnected'
   >('connecting');
@@ -568,7 +569,7 @@ export default function LiveMeetingRoom({
   const stopAndSaveSessionRecordingRef = useRef<() => Promise<void>>(async () => {});
   const startTimeMsRef = useRef<number>(Date.now());
   const historyIdRef = useRef<string | null>(null);
-  const sidePanelRef = useRef<'none' | 'chat' | 'participants'>('none');
+  const sidePanelRef = useRef<'none' | 'chat' | 'participants'>(sidePanel);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const rootContainerRef = useRef<HTMLDivElement>(null);
   const wasNativeFullscreenRef = useRef<boolean>(false);
@@ -1782,7 +1783,7 @@ export default function LiveMeetingRoom({
     }
 
     const handle = startSessionRecorder({
-      sessionTitle: roomId ? `Teach Me • ${roomId}` : 'Teach Me Live Session',
+      sessionTitle: roomId ? `Teach Me - ${roomId}` : 'Teach Me Live Session',
       getAudioStreams: () => {
         const list: MediaStream[] = [];
         if (localStreamRef.current) list.push(localStreamRef.current);
@@ -1857,7 +1858,7 @@ export default function LiveMeetingRoom({
       }
     } finally {
       stopAllMediaTracks();
-      onCloseRef.current();
+      onCloseRef.current(true);
     }
   }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
@@ -1876,21 +1877,29 @@ export default function LiveMeetingRoom({
       await controllerRef.current?.disconnect();
     } finally {
       stopAllMediaTracks();
-      onCloseRef.current();
+      onCloseRef.current(false);
     }
   }, [exitStageFullscreen, stopAllMediaTracks, stopAndSaveSessionRecording]);
 
-  // Android hardware Back opens safe confirmation dialog instead of abruptly leaving/ending
+  // Push a history guard entry on mount so browser swipe-back/hardware Back never exits the SPA directly
+  useEffect(() => {
+    pushBackHistoryState('live-meeting');
+  }, []);
+
+  // Android hardware Back & browser swipe-back open safe confirmation dialog instead of abruptly leaving/ending
   useBackHandler(() => {
     if (showLeaveConfirm) {
       setShowLeaveConfirm(false);
+      pushBackHistoryState('live-meeting');
       return true;
     }
     if (isStageFullscreen) {
       exitStageFullscreen();
+      pushBackHistoryState('live-meeting');
       return true;
     }
     setShowLeaveConfirm(true);
+    pushBackHistoryState('live-meeting');
     return true;
   }, true);
 
@@ -2050,7 +2059,7 @@ export default function LiveMeetingRoom({
       )}
 
       {/* Top Header Bar — Official Logo, Single-Row Mobile Header, Option B Tokens */}
-      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-30">
+      <header className="shrink-0 tm-glass-bar backdrop-blur-md border-b tm-border px-2.5 sm:px-4 md:px-6 pt-[calc(0.55rem+env(safe-area-inset-top))] pb-2.5 lg:py-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-30">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <img
             src={isDarkTheme ? '/brand/teach-me-symbol-white.svg' : '/brand/teach-me-symbol.svg'}
@@ -2063,7 +2072,7 @@ export default function LiveMeetingRoom({
             className="hidden sm:inline h-7 w-auto shrink-0"
           />
           <span className="inline-flex items-center gap-1 sm:gap-1.5 text-[11px] font-bold tabular-nums tm-surface-subtle tm-ink border tm-border px-2 sm:px-2.5 py-1 rounded-full shrink-0">
-            <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B] animate-pulse'}`} />
+            <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${connectionState === 'connected' ? 'bg-emerald-500' : 'bg-[#F59E0B]'}`} />
             {formatDuration(elapsedSeconds)}
           </span>
           <button
@@ -2168,37 +2177,39 @@ export default function LiveMeetingRoom({
       )}
 
       {/* Main Stage + Optional Side Drawer */}
-      <div className="flex-1 flex overflow-hidden relative min-h-0">
+      <div className="flex-1 flex lg:flex-row overflow-hidden relative min-h-0">
         {/* Stage Area */}
-        <div className="flex-1 flex flex-col overflow-hidden relative min-h-0 p-2 sm:p-4">
+        <div className="flex-1 lg:flex-1 lg:min-w-0 flex flex-col overflow-hidden relative min-h-0 p-2 sm:p-4 lg:p-5">
           {activeTab === 'video' ? (
             <div className="flex-1 flex flex-col gap-3 min-h-0">
               {pinnedParticipant ? (
-                <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
-                  <div className="flex-1 min-h-[240px]">
-                    <VideoStreamTile
-                      stream={
-                        pinnedParticipant.userId === localUserId
-                          ? screenStream || localStream
-                          : remoteStreams[pinnedParticipant.userId] || null
-                      }
-                      muted={true}
-                      mirror={
-                        pinnedParticipant.userId === localUserId && facingMode === 'user'
-                      }
-                      participant={pinnedParticipant}
-                      isLocal={pinnedParticipant.userId === localUserId}
-                      isPinned={true}
-                      onTogglePin={() => setPinnedUserId(null)}
-                      onToggleFullscreen={() => enterStageFullscreen(pinnedParticipant.userId)}
-                      language={language}
-                    />
+                <div className="flex-1 flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-0">
+                  <div className="flex-1 min-h-[240px] lg:min-w-0 lg:flex lg:items-center lg:justify-center">
+                    <div className="w-full h-full lg:h-auto lg:w-full lg:max-w-[calc((100dvh-11rem)*16/9)] lg:max-h-full lg:aspect-video">
+                      <VideoStreamTile
+                        stream={
+                          pinnedParticipant.userId === localUserId
+                            ? screenStream || localStream
+                            : remoteStreams[pinnedParticipant.userId] || null
+                        }
+                        muted={true}
+                        mirror={
+                          pinnedParticipant.userId === localUserId && facingMode === 'user'
+                        }
+                        participant={pinnedParticipant}
+                        isLocal={pinnedParticipant.userId === localUserId}
+                        isPinned={true}
+                        onTogglePin={() => setPinnedUserId(null)}
+                        onToggleFullscreen={() => enterStageFullscreen(pinnedParticipant.userId)}
+                        language={language}
+                      />
+                    </div>
                   </div>
-                  <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-64 h-36 lg:h-full">
+                  <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-56 xl:w-64 lg:shrink-0 h-36 lg:h-full">
                     {allParticipants
                       .filter((p) => p.userId !== pinnedParticipant.userId)
                       .map((p) => (
-                        <div key={p.userId} className="w-48 lg:w-full h-full lg:h-44 flex-shrink-0">
+                        <div key={p.userId} className="w-48 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                           <VideoStreamTile
                             stream={
                               p.userId === localUserId
@@ -2220,12 +2231,12 @@ export default function LiveMeetingRoom({
                 </div>
               ) : (
                 <div
-                  className={`flex-1 grid gap-3 min-h-0 ${
+                  className={`flex-1 grid gap-3 lg:gap-4 min-h-0 lg:content-center lg:items-center lg:overflow-y-auto ${
                     remoteParticipants.length === 0
                       ? 'grid-cols-1 md:grid-cols-2'
                       : remoteParticipants.length === 1
                       ? 'grid-cols-1 md:grid-cols-2'
-                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3'
                   }`}
                 >
                   {/* Local Video Tile */}
@@ -2235,7 +2246,7 @@ export default function LiveMeetingRoom({
                     mirror={facingMode === 'user' && !screenStream}
                     participant={localParticipant}
                     isLocal={true}
-                    className="lg:h-auto lg:aspect-video lg:self-center"
+                    className="lg:h-auto lg:aspect-video lg:max-h-[calc(100dvh-11rem)] lg:self-center"
                     onTogglePin={() => setPinnedUserId(localUserId)}
                     onToggleFullscreen={() => enterStageFullscreen(localUserId)}
                     language={language}
@@ -2250,7 +2261,7 @@ export default function LiveMeetingRoom({
                       mirror={false}
                       participant={remote}
                       isLocal={false}
-                      className="lg:h-auto lg:aspect-video lg:self-center"
+                      className="lg:h-auto lg:aspect-video lg:max-h-[calc(100dvh-11rem)] lg:self-center"
                       onTogglePin={() => setPinnedUserId(remote.userId)}
                       onToggleFullscreen={() => enterStageFullscreen(remote.userId)}
                       language={language}
@@ -2259,7 +2270,7 @@ export default function LiveMeetingRoom({
 
                   {/* Theme-Aware Waiting Card when Alone */}
                   {remoteParticipants.length === 0 && (
-                    <div className="tm-surface rounded-[24px] border tm-border p-6 flex flex-col items-center justify-center text-center gap-4 lg:aspect-video lg:self-center">
+                    <div className="tm-surface rounded-[24px] border tm-border p-6 flex flex-col items-center justify-center text-center gap-4 lg:aspect-video lg:h-auto lg:max-h-[calc(100dvh-11rem)] lg:self-center">
                       <div className="w-14 h-14 rounded-2xl tm-icon-well flex items-center justify-center">
                         <Users className="w-7 h-7" />
                       </div>
@@ -2313,9 +2324,9 @@ export default function LiveMeetingRoom({
                       {t('Board access:', 'صلاحية الكتابة:', 'Accès tableau :')}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-1 overflow-x-auto">
+                  <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto no-scrollbar">
                     {studentParticipants.length === 0 ? (
-                      <span className="text-[11px] tm-ink-muted whitespace-nowrap">
+                      <span className="text-[11px] tm-ink-muted truncate">
                         {t('Waiting for students to authorize', 'بانتظار دخول الطلاب لمنحهم صلاحية الكتابة', 'En attente des élèves')}
                       </span>
                     ) : (
@@ -2351,8 +2362,8 @@ export default function LiveMeetingRoom({
                 </div>
               )}
 
-              <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 relative">
-                <div className="flex-1 min-h-0 h-full">
+              <div className="flex-1 flex flex-col lg:flex-row gap-3 lg:gap-4 min-h-0 relative">
+                <div className="flex-1 min-h-0 h-full lg:min-w-0">
                   <ZoomViewerWidget
                     roomId={roomId}
                     language={language}
@@ -2386,8 +2397,8 @@ export default function LiveMeetingRoom({
                 </div>
 
                 {/* Picture-in-Picture Cameras (compact on phones so infinite whiteboard gets max space) */}
-                <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
-                  <div className="w-32 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+                <div className="flex lg:flex-col gap-2 h-20 sm:h-28 lg:h-full lg:w-56 xl:w-60 overflow-x-auto lg:overflow-y-auto flex-shrink-0">
+                  <div className="w-32 sm:w-44 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                     <VideoStreamTile
                       stream={localStream}
                       muted={true}
@@ -2400,7 +2411,7 @@ export default function LiveMeetingRoom({
                     />
                   </div>
                   {remoteParticipants.map((remote) => (
-                    <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-40 flex-shrink-0">
+                    <div key={remote.userId} className="w-40 sm:w-44 lg:w-full h-full lg:h-auto lg:aspect-video flex-shrink-0">
                       <VideoStreamTile
                         stream={remoteStreams[remote.userId] || null}
                         muted={true}
@@ -2426,7 +2437,7 @@ export default function LiveMeetingRoom({
               aria-hidden="true"
               className="absolute inset-0 bg-slate-950/40 backdrop-blur-[2px] z-20 sm:hidden animate-fade-in"
             />
-            <aside className="w-full sm:w-80 md:w-96 tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-drawer-in">
+            <aside className="w-full sm:w-80 md:w-96 lg:w-[340px] xl:w-[360px] lg:shrink-0 lg:static lg:inset-auto lg:h-full lg:border-s lg:shadow-none tm-surface border-s tm-border flex flex-col h-full z-30 absolute sm:relative inset-y-0 end-0 shadow-xl animate-drawer-in">
             <div className="px-4 py-3 border-b tm-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 tm-surface-subtle border tm-border p-1 rounded-full">
                 <button
@@ -2723,7 +2734,7 @@ export default function LiveMeetingRoom({
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t('Type a message...', 'اكتب رسالة في الغرفة...', 'Écrivez un message...')}
-                    className="flex-1 h-10 tm-surface-subtle border tm-border focus:border-[#2563EB] rounded-full px-4 text-[16px] tm-ink placeholder:text-[var(--tm-ink-muted)] outline-none transition-colors"
+                    className="flex-1 h-10 tm-surface-subtle border tm-border focus:border-[#2563EB] rounded-full px-4 text-[16px] lg:text-xs tm-ink placeholder:text-[var(--tm-ink-muted)] outline-none transition-colors"
                   />
                   <button
                     type="submit"
@@ -2762,7 +2773,9 @@ export default function LiveMeetingRoom({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-x-auto">
+        <div className="flex items-center justify-between lg:justify-center gap-2 sm:gap-2.5 lg:gap-4 px-2.5 sm:px-4 lg:px-6 pt-2.5 lg:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {/* Scrollable controls on mobile so the Leave/End button stays pinned and never clips off-screen */}
+          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-4 flex-1 min-w-0 overflow-x-auto no-scrollbar lg:flex-none lg:overflow-visible">
           {/* Left: Audio & Video Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             <button
@@ -2775,7 +2788,7 @@ export default function LiveMeetingRoom({
                   ? t('Unmute', 'إلغاء الكتم', 'Activer le micro')
                   : t('Mute', 'كتم الصوت', 'Couper le micro')
               }
-              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 isMuted
                   ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2804,7 +2817,7 @@ export default function LiveMeetingRoom({
                   ? t('Start Video', 'تشغيل الكاميرا', 'Activer la caméra')
                   : t('Stop Video', 'إيقاف الكاميرا', 'Arrêter la caméra')
               }
-              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 isCameraOff
                   ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2838,6 +2851,9 @@ export default function LiveMeetingRoom({
             </button>
           </div>
 
+          {/* Desktop Subtle Group Divider */}
+          <div className="hidden lg:block h-6 w-px bg-[var(--tm-border)] shrink-0" aria-hidden="true" />
+
           {/* Center: Screen Share, Record Session, Raise Hand, Vector Reactions, Participants, Chat */}
           <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
             <button
@@ -2854,7 +2870,7 @@ export default function LiveMeetingRoom({
                   ? t('Stop and Save Recording', 'إيقاف وحفظ التسجيل', "Arrêter et sauvegarder")
                   : t('Record Full Session', 'تسجيل الحصة للمراجعة', 'Enregistrer la séance')
               }
-              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 isRecordingSession
                   ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2863,7 +2879,7 @@ export default function LiveMeetingRoom({
               {isSavingRecording ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : isRecordingSession ? (
-                <Square className="w-3.5 h-3.5 fill-current animate-pulse" />
+                <Square className="w-3.5 h-3.5 fill-current" />
               ) : (
                 <Circle className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
               )}
@@ -2892,7 +2908,7 @@ export default function LiveMeetingRoom({
                   ? t('Stop Share', 'إيقاف المشاركة', 'Arrêter le partage')
                   : t('Share Screen or Whiteboard', 'مشاركة الشاشة أو السبورة', "Partager l'écran")
               }
-              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 isSharingScreen
                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                   : !isTutor && !canShareScreen
@@ -2928,7 +2944,7 @@ export default function LiveMeetingRoom({
               type="button"
               onClick={toggleRaiseHand}
               aria-label={isHandRaised ? t('Lower Hand', 'إنزال اليد', 'Baisser la main') : t('Raise Hand', 'رفع اليد', 'Lever la main')}
-              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 isHandRaised
                   ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2963,7 +2979,7 @@ export default function LiveMeetingRoom({
                 setSidePanel((prev) => (prev === 'participants' ? 'none' : 'participants'))
               }
               aria-label={t('Participants', 'المشاركون', 'Participants')}
-              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 sidePanel === 'participants'
                   ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2977,7 +2993,7 @@ export default function LiveMeetingRoom({
               type="button"
               onClick={() => setSidePanel((prev) => (prev === 'chat' ? 'none' : 'chat'))}
               aria-label={t('Chat', 'الدردشة', 'Chat')}
-              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
+              className={`relative min-h-[44px] min-w-[44px] px-2.5 sm:px-3 lg:px-3.5 py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-[transform,background-color,color] duration-150 active:scale-95 border ${
                 sidePanel === 'chat'
                   ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
                   : 'tm-surface-subtle tm-ink tm-border hover:opacity-90'
@@ -2992,8 +3008,12 @@ export default function LiveMeetingRoom({
               )}
             </button>
           </div>
+          </div>
 
-          {/* Right: Leave / End Meeting */}
+          {/* Desktop Subtle Group Divider */}
+          <div className="hidden lg:block h-6 w-px bg-[var(--tm-border)] shrink-0" aria-hidden="true" />
+
+          {/* Right: Leave / End Meeting (pinned outside mobile horizontal scroll) */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
             {isTutor && (
               <button

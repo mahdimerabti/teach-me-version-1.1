@@ -48,7 +48,9 @@ export async function renderPdfFileToPageImages(
   options?: {
     maxPages?: number;
     maxWidthPx?: number;
+    signal?: AbortSignal;
     onProgress?: (current: number, total: number) => void;
+    onPageRendered?: (page: RenderedPdfPage, total: number) => void;
   }
 ): Promise<PdfImportResult> {
   const isPdf =
@@ -86,6 +88,9 @@ export async function renderPdfFileToPageImages(
     const pages: RenderedPdfPage[] = [];
 
     for (let i = 1; i <= count; i++) {
+      if (options?.signal?.aborted) {
+        throw new DOMException('PDF import cancelled', 'AbortError');
+      }
       const page = await pdf.getPage(i);
       const canvas = document.createElement('canvas');
       try {
@@ -120,8 +125,10 @@ export async function renderPdfFileToPageImages(
           type: 'image/jpeg',
         });
 
-        pages.push({ pageNumber: i, file, width, height });
+        const renderedPage: RenderedPdfPage = { pageNumber: i, file, width, height };
+        pages.push(renderedPage);
         options?.onProgress?.(i, count);
+        options?.onPageRendered?.(renderedPage, count);
       } finally {
         page.cleanup?.();
         canvas.width = 0;
