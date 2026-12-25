@@ -1,4 +1,4 @@
-import { Gift, Wallet } from 'lucide-react';
+import { Coins, Gift } from 'lucide-react';
 import { useCreditBalance } from '../lib/credits';
 import { PAID_PLANS_ENABLED } from '../lib/config';
 
@@ -30,7 +30,7 @@ export default function CreditBadge({ onClick, language = 'en' }: Props) {
       {!PAID_PLANS_ENABLED ? (
         <Gift className="w-4 h-4 text-emerald-600" />
       ) : (
-        <Wallet className="w-4 h-4 text-blue-600" />
+        <Coins className="w-4 h-4 text-blue-600" />
       )}
       <span className={`text-xs font-bold ${!PAID_PLANS_ENABLED ? 'text-emerald-700' : 'text-blue-700'}`}>
         {balance}
