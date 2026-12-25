@@ -3194,25 +3194,25 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       )}
 
       {/* Clean Sticky Glass Header — Mobile/Tablet only (on lg+ desktop, Logo + Credits + Bell + Avatar live in the top navbar above the upcoming-session banner) */}
-      <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.75rem,env(safe-area-inset-top,0px))] pb-3 sticky top-0 z-20 lg:hidden">
-        <div className="flex items-center justify-between gap-3 lg:justify-end">
+      <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(0.75rem,env(safe-area-inset-top,0px),var(--tm-safe-top,0px))] pb-3 sticky top-0 z-20 lg:hidden">
+        <div className="flex items-center justify-between gap-2 lg:justify-end">
           <div className="flex items-center select-none shrink-0 lg:hidden">
             <img
               src={themeMode === 'dark' ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
               alt="Teach Me"
-              className="h-7 w-auto block"
+              className="h-6 sm:h-7 w-auto block"
             />
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => nav('packages')}
               aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
-              className="h-9 px-3 rounded-full tm-soft-pill flex items-center gap-1.5 select-none cursor-pointer"
+              className="h-9 px-2.5 sm:px-3 rounded-full tm-soft-pill inline-flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer shrink-0"
             >
-              <PhCoins size={17} weight="duotone" className="text-[#2563EB] shrink-0" />
-              <CountUpText value={creditBalance} className="tm-ink text-xs font-extrabold leading-none" />
-              <span className="tm-ink-muted text-[11px] font-bold leading-none">
+              <PhCoins size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+              <CountUpText value={creditBalance} className="tm-ink text-xs font-extrabold tabular-nums leading-none" />
+              <span className="hidden min-[400px]:inline tm-ink-muted text-[11px] font-bold leading-none">
                 {t('cr', 'رصيد', 'cr')}
               </span>
             </button>
