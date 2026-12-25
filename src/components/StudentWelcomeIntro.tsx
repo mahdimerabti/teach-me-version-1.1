@@ -905,6 +905,11 @@ export default function StudentWelcomeIntro({
                               src={item.iconSrc}
                               alt=""
                               aria-hidden="true"
+                              width={72}
+                              height={72}
+                              loading="eager"
+                              fetchPriority="high"
+                              decoding="async"
                               draggable={false}
                               onError={() =>
                                 setFailedIcons((prev) =>

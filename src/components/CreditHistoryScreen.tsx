@@ -2,11 +2,11 @@ import {
   ArrowCounterClockwise,
   ArrowLeft,
   Clock,
+  Coins,
   Gift,
   ShoppingBag,
   UserPlus,
   VideoCamera,
-  Wallet,
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { useCreditBalance, useCreditHistory, type CreditEntryType } from '../lib/credits';
@@ -59,7 +59,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
           {t('Credit History', 'سجل الرصيد', 'Historique des crédits')}
         </h1>
         <span className="h-9 px-3 rounded-full tm-soft-pill tm-brand-text text-xs font-bold flex items-center gap-1.5 shrink-0 tabular-nums">
-          <Wallet size={15} weight="regular" />
+          <Coins size={16} weight="duotone" />
           <span>{balance}</span>
         </span>
       </header>
@@ -88,7 +88,7 @@ export default function CreditHistoryScreen({ language, onBack }: Props) {
         {history.length === 0 ? (
           <div className="tm-soft-card tm-motion-enter rounded-[24px] p-8 text-center flex flex-col items-center hover:translate-y-0 active:scale-100 lg:py-16 lg:max-w-[1280px]">
             <div className="w-14 h-14 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center mb-3.5">
-              <Wallet size={26} weight="regular" />
+              <Coins size={27} weight="duotone" />
             </div>
             <p className="text-sm font-extrabold tm-ink">
               {t('No credit activity yet', 'لا يوجد نشاط للرصيد بعد', 'Aucune activité de crédit')}

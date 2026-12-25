@@ -1,9 +1,25 @@
 // Teach Me Service Worker — Static asset caching & Web Push notifications
 
-const STATIC_CACHE = 'tm-static-v2';
+const STATIC_CACHE = 'tm-static-v3';
+const CORE_ICON_ASSETS = [
+  '/images/icons/school.webp',
+  '/images/icons/university.webp',
+  '/images/icons/digital.webp',
+  '/images/icons/technology.webp',
+  '/images/icons/languages.webp',
+  '/images/icons/personal.webp',
+  '/images/icons/schedule.webp',
+  '/images/icons/progress.webp',
+  '/images/icons/messages.webp',
+];
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(STATIC_CACHE)
+      .then((cache) => cache.addAll(CORE_ICON_ASSETS).catch(() => {}))
+      .finally(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {

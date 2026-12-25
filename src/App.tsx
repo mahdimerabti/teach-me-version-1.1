@@ -693,6 +693,9 @@ export default function App() {
   };
 
   const handleAuth = async (u: User) => {
+    try {
+      localStorage.removeItem(`tm_student_intro_seen_${u.id}`);
+    } catch (_) {}
     setUser(u);
     trackEvent('user_logged_in', { role: u.role, user_id: u.id });
     requestNotificationPermission().catch(() => {});
@@ -862,7 +865,7 @@ export default function App() {
     localStorage.removeItem('tm_session_reviews');
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const key = localStorage.key(i);
-      if (key && key.startsWith('tm_messages_')) {
+      if (key && (key.startsWith('tm_messages_') || key.startsWith('tm_student_intro_seen_'))) {
         localStorage.removeItem(key);
       }
     }

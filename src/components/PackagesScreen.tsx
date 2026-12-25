@@ -8,11 +8,11 @@ import {
   Check,
   CircleNotch,
   ClockCounterClockwise,
+  Coins,
   CreditCard,
   Gift,
   LockSimple,
   ShieldCheck,
-  Wallet,
 } from '@phosphor-icons/react';
 import { CREDIT_PACKAGES, claimFreeTrialCredits, purchasePackage, useCreditBalance, type CreditPackage } from '../lib/credits';
 import { createChargilyCheckout, type ChargilyPaymentMethod } from '../lib/chargily';
@@ -229,7 +229,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
           <section className="tm-soft-card rounded-[24px] p-5 flex items-center justify-between gap-4 text-start hover:translate-y-0 active:scale-100">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-12 h-12 rounded-2xl tm-icon-well flex items-center justify-center shrink-0">
-                <Wallet size={22} weight="regular" />
+                <Coins size={23} weight="duotone" />
               </div>
               <div className="min-w-0">
                 <p className="text-[28px] font-extrabold tm-ink leading-none tabular-nums">

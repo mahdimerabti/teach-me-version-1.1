@@ -44,6 +44,7 @@ import {
   UserPlus as PhUserPlus,
   UserCheck as PhUserCheck,
   CreditCard as PhCreditCard,
+  Coins as PhCoins,
   Wallet as PhWallet,
   AppleLogo as PhAppleLogo,
   CheckCircle as PhCheckCircle,
@@ -184,6 +185,32 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       return false;
     }
   });
+
+  useEffect(() => {
+    if (initialRoomId || !user?.id) return;
+    try {
+      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      if (params?.get('previewIntro') === '1' || !localStorage.getItem(`tm_student_intro_seen_${user.id}`)) {
+        setShowWelcomeIntro(true);
+      }
+    } catch {}
+  }, [user?.id, initialRoomId]);
+
+  // Warm core 3D category & quick-action icons so they paint immediately on Home
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const urls = [
+      ...Object.values(CATEGORY_3D_ICON_MAP),
+      '/images/icons/schedule.webp',
+      '/images/icons/progress.webp',
+      '/images/icons/messages.webp',
+    ];
+    urls.forEach((src) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+    });
+  }, []);
 
   const handleDismissWelcomeIntro = useCallback(() => {
     try {
@@ -1739,7 +1766,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
         className="h-9 px-3 rounded-full tm-soft-pill inline-flex items-center gap-1.5 select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
-        <PhWallet size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+        <PhCoins size={17} weight="duotone" className="text-[#2563EB] shrink-0" />
         <span className="tm-ink text-xs font-extrabold tabular-nums leading-none">{creditBalance}</span>
         <span className="tm-ink-muted text-[11px] font-bold leading-none">
           {t('cr', 'رصيد', 'cr')}
@@ -1778,7 +1805,19 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     if (screen === 'home' || screen === 'categories') setActiveCategoryCard('');
   }, [screen]);
 
+  const prefetchCategorySubjects = useCallback((catId: string) => {
+    if (typeof window === 'undefined') return;
+    getSubjectsByCategory(catId).forEach((s) => {
+      const src = getSubject3DIcon(s.id);
+      if (!src) return;
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+    });
+  }, []);
+
   const openCategory = (cat: Category) => {
+    prefetchCategorySubjects(cat.id);
     setActiveCategoryCard(cat.id);
     setSelectedCategory(cat);
     nav('subjects');
@@ -2807,7 +2846,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <div className="mt-4 tm-surface rounded-[20px] border tm-border py-3.5 grid grid-cols-3 divide-x rtl:divide-x-reverse divide-[var(--tm-border)] text-center">
               <div className="min-w-0 px-2">
                 <div className="inline-flex items-center justify-center gap-1.5">
-                  <PhWallet size={15} weight="duotone" className="tm-brand-text shrink-0" />
+                  <PhCoins size={16} weight="duotone" className="tm-brand-text shrink-0" />
                   <CountUpText value={creditBalance} format={(n) => fmtNumber(language, n)} className="tabular-nums text-[16px] font-extrabold tm-ink" />
                 </div>
                 <p className="text-[11px] tm-ink-muted mt-1 truncate">{t('Credits', 'الرصيد', 'Crédits')}</p>
@@ -2981,7 +3020,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 onClick: () => setThemeMode(prev => prev === 'light' ? 'dark' : 'light'),
               },
               {
-                Icon: PhCreditCard,
+                Icon: PhCoins,
                 label: t('Credit History', 'سجل الرصيد', 'Historique des crédits'),
                 value: '',
                 onClick: () => { setActiveNav('home'); nav('credit-history'); },
@@ -3171,7 +3210,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               aria-label={t(`Credits: ${creditBalance}`, `الرصيد: ${creditBalance}`, `Crédits : ${creditBalance}`)}
               className="h-9 px-3 rounded-full tm-soft-pill flex items-center gap-1.5 select-none cursor-pointer"
             >
-              <PhWallet size={16} weight="duotone" className="text-[#2563EB] shrink-0" />
+              <PhCoins size={17} weight="duotone" className="text-[#2563EB] shrink-0" />
               <CountUpText value={creditBalance} className="tm-ink text-xs font-extrabold leading-none" />
               <span className="tm-ink-muted text-[11px] font-bold leading-none">
                 {t('cr', 'رصيد', 'cr')}
@@ -3480,6 +3519,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   key={cat.id}
                   onClick={() => openCategory(cat)}
+                  onPointerEnter={() => prefetchCategorySubjects(cat.id)}
+                  onTouchStart={() => prefetchCategorySubjects(cat.id)}
                   className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
                     isActive
                       ? 'bg-[#2563EB] border border-[#2563EB] text-white transition-transform duration-150 active:scale-[0.97]'
@@ -3493,6 +3534,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       aria-hidden="true"
                       width={44}
                       height={44}
+                      loading="eager"
+                      fetchPriority="high"
                       decoding="async"
                       className="w-11 h-11 object-contain"
                     />
@@ -3844,7 +3887,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     aria-hidden="true"
                     width={44}
                     height={44}
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                     className="w-11 h-11 object-contain shrink-0"
                   />
@@ -3921,7 +3964,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     aria-hidden="true"
                     width={40}
                     height={40}
-                    loading="lazy"
+                    loading="eager"
                     decoding="async"
                     className="w-10 h-10 object-contain shrink-0"
                   />
