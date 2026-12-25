@@ -2005,7 +2005,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       ? ringCircumference * (1 - overallProgressPct / 100)
       : ringCircumference;
     return (
-      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
         <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 lg:static z-20 flex items-center justify-between gap-3 lg:px-8 xl:px-10 lg:py-4">
           <h1 className="text-[20px] font-extrabold tm-ink leading-tight text-start">
             {t('My Progress', 'تقدمي الدراسي', 'Mes progrès')}
@@ -2399,7 +2399,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       null;
 
     return (
-      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
+      <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip relative">
         <div key="schedule" className={`flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:px-8 xl:px-10 lg:pt-6 lg:pb-10 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
           <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
             <div className="lg:col-span-4 lg:sticky lg:top-20 lg:bg-[var(--tm-surface)] lg:border lg:border-[var(--tm-border)] lg:rounded-[24px] lg:p-6">
@@ -2745,7 +2745,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   }
 
   if (activeNav === 'profile') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <div key="profile" className="flex-1 overflow-y-auto overflow-x-hidden pb-28 lg:pb-10">
         <input
           ref={bannerInputRef}
@@ -3140,7 +3140,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       />
     )}
     <div
-      className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden transition-transform duration-500"
+      className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip transition-transform duration-500"
       style={
         showWelcomeIntro
           ? {
@@ -3784,7 +3784,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   );
 
   if (screen === 'categories') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
@@ -3849,7 +3849,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   );
 
   if (screen === 'subjects' && selectedCategory) return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
@@ -3924,7 +3924,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   if (screen === 'levels' && selectedSubject) {
     const coursesForSubject = getSubjectLevels(selectedSubject);
     return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center gap-3 lg:px-8 xl:px-10 lg:py-4">
         <button
           type="button"
@@ -4022,7 +4022,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     ).length;
 
     return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 space-y-3 lg:px-8 xl:px-10 lg:py-4 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-6">
         <div className="flex items-center justify-between gap-3 lg:flex-1 lg:min-w-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -4911,7 +4911,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
   }
 
   if (screen === 'messages') return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip">
       <header className="tm-glass-bar backdrop-blur-md border-b px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button

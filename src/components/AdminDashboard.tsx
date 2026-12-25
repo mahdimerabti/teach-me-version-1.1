@@ -619,7 +619,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
   const langIdx = (['ar', 'en', 'fr'] as const).indexOf(language);
 
   return (
-    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden select-none">
+    <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-clip select-none">
       {/* Clean Sticky Glass Header — Maximum Negative Space (Official Logo + Refresh + Settings only) */}
       <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 lg:px-8 xl:px-10 lg:pt-4 lg:pb-2 lg:bg-transparent lg:backdrop-blur-none lg:border-b-0">
         <div className="flex items-center justify-between gap-4 lg:justify-end">
@@ -1473,7 +1473,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
       </main>
 
       {/* Floating Glass GPU-Sliding-Pill Bottom Navigation (5 Tabs) */}
-      <div className="tm-desktop-topnav sticky bottom-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:order-first lg:top-0 lg:bottom-auto lg:p-0 lg:pointer-events-auto lg:shrink-0">
+      <div className="tm-desktop-topnav fixed bottom-0 inset-x-0 z-30 px-3 pb-[calc(0.65rem+env(safe-area-inset-bottom))] pt-1 bg-transparent pointer-events-none w-full lg:order-first lg:sticky lg:top-0 lg:bottom-auto lg:inset-x-auto lg:p-0 lg:pointer-events-auto lg:shrink-0">
         <nav
           aria-label={t('Admin Navigation', 'تنقل المشرف', 'Navigation Admin')}
           className="tm-desktop-topnav-bar relative grid grid-cols-5 w-full max-w-[560px] mx-auto rounded-[24px] tm-glass-bar backdrop-blur-xl border shadow-[0_12px_30px_rgba(15,23,42,0.14)] p-1.5 pointer-events-auto lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4 lg:w-full lg:max-w-none lg:mx-0 lg:rounded-none lg:border-x-0 lg:border-t-0 lg:border-b lg:px-8 lg:py-2.5 lg:shadow-none"
