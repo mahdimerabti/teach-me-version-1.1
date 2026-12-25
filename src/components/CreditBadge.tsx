@@ -1,45 +1,33 @@
-import { Coins, Gift } from 'lucide-react';
 import { useCreditBalance } from '../lib/credits';
-import { PAID_PLANS_ENABLED } from '../lib/config';
 
 type Props = {
   onClick?: () => void;
   language?: 'en' | 'ar' | 'fr';
 };
 
-export default function CreditBadge({ onClick, language = 'en' }: Props) {
+export default function CreditBadge({ onClick }: Props) {
   const balance = useCreditBalance();
-  const label = !PAID_PLANS_ENABLED
-    ? language === 'ar'
-      ? 'مجاني'
-      : language === 'fr'
-      ? 'Essai'
-      : 'Trial'
-    : null;
 
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl transition-colors ${
-        !PAID_PLANS_ENABLED
-          ? 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70'
-          : 'bg-blue-50 hover:bg-blue-100'
-      }`}
-      aria-label="Credits"
+      className="h-9 px-2.5 rounded-full tm-soft-pill inline-flex items-center gap-1.5 select-none cursor-pointer"
+      aria-label={`Credits: ${balance}`}
     >
-      {!PAID_PLANS_ENABLED ? (
-        <Gift className="w-4 h-4 text-emerald-600" />
-      ) : (
-        <Coins className="w-4 h-4 text-blue-600" />
-      )}
-      <span className={`text-xs font-bold ${!PAID_PLANS_ENABLED ? 'text-emerald-700' : 'text-blue-700'}`}>
+      <img
+        src="/images/icons/credits.webp"
+        alt=""
+        aria-hidden="true"
+        width={20}
+        height={20}
+        loading="eager"
+        decoding="async"
+        className="w-5 h-5 object-contain shrink-0"
+      />
+      <span className="tm-ink text-xs font-extrabold tabular-nums leading-none">
         {balance}
       </span>
-      {label && (
-        <span className="text-[10px] font-semibold text-emerald-600 hidden sm:inline">
-          {label}
-        </span>
-      )}
     </button>
   );
 }
