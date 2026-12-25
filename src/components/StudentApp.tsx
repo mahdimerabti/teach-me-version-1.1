@@ -74,7 +74,9 @@ import { addSessionsRemote, useBookedSessions, convertDbTimeToFrontend, parseTim
 import { claimFreeTrialCredits, spendTrialCreditForLiveJoin, useCreditBalance } from '../lib/credits';
 import { FREE_TRIAL_INITIAL_CREDITS, PAID_PLANS_ENABLED } from '../lib/config';
 import { supabase } from '../lib/supabase';
-import { sanitizeExternalUrl, isValidUuid, getSafeUploadExtension } from '../lib/security';
+import { sanitizeExternalUrl, isValidUuid } from '../lib/security';
+import { compressImageForUpload } from '../lib/imageUpload';
+import { LazyAvatar } from './LazyAvatar';
 import { useBackHandler } from '../lib/backNavigation';
 import {
   enableWebPushNotifications,
@@ -124,11 +126,11 @@ type Screen =
 type FilterType = 'Top Rated' | 'Price' | 'Experience';
 
 const AVATAR_COLORS = [
-  'from-blue-600 to-blue-500',
-  'from-sky-600 to-blue-500',
-  'from-emerald-600 to-teal-500',
-  'from-slate-700 to-slate-600',
-  'from-amber-600 to-orange-500',
+  'bg-[#2563EB]',
+  'bg-[#0284C7]',
+  'bg-[#059669]',
+  'bg-[#334155]',
+  'bg-[#D97706]',
 ];
 
 const CATEGORY_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -267,11 +269,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
     setUploadingBanner(true);
     try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/banner-${Date.now()}.${fileExt}`;
+      const compressed = await compressImageForUpload(file, { maxSize: 1280, quality: 0.82 });
+      const filePath = `${user.id}/banner-${Date.now()}.${compressed.ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+        .upload(filePath, compressed.blob, { cacheControl: '31536000', contentType: compressed.contentType, upsert: true });
       if (uploadErr) throw uploadErr;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
       await supabase.auth.updateUser({ data: { banner_url: publicUrl } });
@@ -301,11 +303,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     }
     setAvatarUploading(true);
     try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+      const compressed = await compressImageForUpload(file, { maxSize: 320, quality: 0.82 });
+      const filePath = `${user.id}/avatar-${Date.now()}.${compressed.ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+        .upload(filePath, compressed.blob, { cacheControl: '31536000', contentType: compressed.contentType, upsert: true });
       if (uploadErr) throw uploadErr;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
       const { error: profileErr } = await supabase
@@ -1760,9 +1762,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         type="button"
         onClick={() => switchTab('profile')}
         aria-label={t('Profile', 'الملف', 'Profil')}
-        className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+        className="w-10 h-10 bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 rounded-full overflow-hidden flex items-center justify-center text-white text-sm font-bold select-none ring-2 ring-[var(--tm-border)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
-        {studentName.charAt(0).toUpperCase()}
+        {studentAvatarUrl ? (
+          <LazyAvatar src={studentAvatarUrl} alt={studentName} size={40} eager className="w-10 h-10 rounded-full" />
+        ) : (
+          studentName.charAt(0).toUpperCase()
+        )}
       </button>
     </>
   );
@@ -1961,7 +1967,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       : ringCircumference;
     return (
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden">
-        <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 z-20 flex items-center justify-between gap-3 lg:px-8 xl:px-10 lg:py-4">
+        <header className="tm-glass-bar backdrop-blur-md border-b px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 sticky top-0 lg:static z-20 flex items-center justify-between gap-3 lg:px-8 xl:px-10 lg:py-4">
           <h1 className="text-[20px] font-extrabold tm-ink leading-tight text-start">
             {t('My Progress', 'تقدمي الدراسي', 'Mes progrès')}
           </h1>
@@ -2007,17 +2013,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 </span>
               </div>
               <div className="min-w-0 flex-1 text-start">
-                <p className="text-xs font-bold tm-brand-text uppercase tracking-wide">
-                  {t('Learning Goal', 'هدف التعلم', 'Objectif d\'apprentissage')}
-                </p>
-                <h2 className="text-[18px] font-extrabold tm-ink leading-snug mt-0.5">
+                <h2 className="text-[18px] font-extrabold tm-ink leading-snug">
                   {overallProgressPct >= 100
                     ? t('All Milestones Completed!', 'أكملت جميع الإنجازات!', 'Tous les objectifs atteints !')
                     : t('Keep Up Your Momentum', 'واصل تقدمك الدراسي', 'Gardez le rythme')}
                 </h2>
-                <p className="text-xs tm-ink-muted mt-1 leading-relaxed">
-                  {earnedCount}/{achievements.length} {t('achievements unlocked', 'إنجازات مكتملة', 'succès débloqués')} · {fmtNumber(language, completedSessionsCount)} {t('sessions', 'حصص', 'cours')}
-                </p>
+                <div className="text-xs tm-ink-muted mt-1 leading-relaxed flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <span>{earnedCount}/{achievements.length} {t('achievements unlocked', 'إنجازات مكتملة', 'succès débloqués')}</span>
+                  <span>{fmtNumber(language, completedSessionsCount)} {t('sessions', 'حصص', 'cours')}</span>
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 lg:gap-4 lg:p-4">
@@ -2063,7 +2067,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   key={label}
                   type="button"
                   onClick={onClick}
-                  className={`p-4.5 text-start transition-colors hover:bg-[var(--tm-surface-subtle)]/50 active:scale-[0.98] lg:bg-[var(--tm-surface)] lg:rounded-[20px] lg:border lg:border-[var(--tm-border)] lg:p-5 ${
+                  className={`p-4.5 text-start transition-colors hover:bg-[var(--tm-surface-subtle)]/70 active:scale-[0.98] lg:bg-[var(--tm-surface-subtle)]/45 lg:rounded-[18px] lg:border-0 lg:p-5 ${
                     idx < 2 ? 'border-b md:border-b-0 tm-border' : ''
                   } ${idx % 2 === 0 ? 'border-e tm-border' : ''} ${idx === 1 ? 'md:border-e tm-border' : ''}`}
                 >
@@ -2073,7 +2077,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       weight={active ? 'fill' : 'regular'}
                       className={`${active ? (amber ? 'text-[#F59E0B]' : 'tm-brand-text') : 'tm-ink-muted'} ${flicker ? 'tm-flame-flicker' : ''}`}
                     />
-                    {active && <span className={`w-2 h-2 rounded-full ${amber ? 'bg-[#F59E0B]' : 'bg-[#2563EB]'}`} />}
                   </div>
                   <p className="text-[22px] font-extrabold tm-ink leading-tight tabular-nums">{value}</p>
                   <p className="text-xs font-medium tm-ink-muted mt-1">{label}</p>
@@ -2086,9 +2089,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             {/* Progress by Subject */}
             <section className="lg:col-span-5">
             <div className="flex items-center justify-between mb-3.5">
-              <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Progress by Subject', 'التقدم حسب المادة', 'Progrès par matière')}</span>
+              <h2 className="font-extrabold tm-ink text-[17px]">
+                {t('Progress by Subject', 'التقدم حسب المادة', 'Progrès par matière')}
               </h2>
             </div>
 
@@ -2129,8 +2131,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     >
                       <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
                         <span className="font-bold tm-ink truncate">{subject}</span>
-                        <span className="font-bold tm-brand-text tabular-nums shrink-0">
-                          {count}/10 · <CountUpText value={progress} suffix="%" />
+                        <span className="font-bold tm-brand-text tabular-nums shrink-0 inline-flex items-center gap-2">
+                          <span>{count}/10</span>
+                          <CountUpText value={progress} suffix="%" />
                         </span>
                       </div>
                       <div className="h-2.5 tm-surface-subtle rounded-full overflow-hidden">
@@ -2152,9 +2155,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             {/* Interactive Connected Achievements Grid */}
             <section className="pb-2 lg:col-span-7">
               <div className="flex items-center justify-between mb-3.5">
-                <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                  <span>{t('Achievements', 'الإنجازات', 'Réussites')}</span>
+                <h2 className="font-extrabold tm-ink text-[17px]">
+                  {t('Achievements', 'الإنجازات', 'Réussites')}
                 </h2>
                 <span className="text-xs font-bold tm-ink-muted tabular-nums">
                   {earnedCount} / {achievements.length}
@@ -2361,7 +2363,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
       <div className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden relative">
         <div key="schedule" className={`flex-1 overflow-y-auto pb-36 px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:px-8 xl:px-10 lg:pt-6 lg:pb-10 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
           <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
-            <div className="lg:col-span-4 lg:sticky lg:top-6 lg:bg-[var(--tm-surface)] lg:border lg:border-[var(--tm-border)] lg:rounded-[24px] lg:p-6">
+            <div className="lg:col-span-4 lg:sticky lg:top-20 lg:bg-[var(--tm-surface)] lg:border lg:border-[var(--tm-border)] lg:rounded-[24px] lg:p-6">
               {/* Minimal Editorial Top Header (Matches Reference 99%) */}
               <header className="text-start">
                 <p className="text-[13px] font-medium tm-ink-muted">{fullDateLabel}</p>
@@ -2433,7 +2435,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     </span>
                     <span className="w-[1.5px] flex-1 bg-[#2563EB]/30 mt-2 rounded-full min-h-[28px]" />
                   </div>
-                  <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.26)] text-start">
+                  <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 text-start">
                     <div className="flex items-baseline justify-between gap-2">
                       <h2 className="font-bold text-[15.5px] leading-snug">
                         {t('No scheduled sessions', 'لا توجد حصص مجدولة')}
@@ -2452,12 +2454,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     <div className="mt-4 flex items-center justify-between gap-3">
                       <div className="flex items-center -space-x-2 rtl:space-x-reverse">
                         {tutorsList.slice(0, 3).map(tut => (
-                          <img
+                          <LazyAvatar
                             key={tut.id}
                             src={tut.avatarUrl}
                             alt={tut.name}
-                            className="w-8 h-8 rounded-full object-cover border-2 border-[#2563EB]"
-                            onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(tut.name)}&background=1D4ED8&color=fff&size=80`; }}
+                            size={32}
+                            className="w-8 h-8 rounded-full border-2 border-[#2563EB]"
                           />
                         ))}
                       </div>
@@ -2470,24 +2472,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                         <PhPlus size={20} weight="bold" />
                       </button>
                     </div>
-                  </div>
-                </div>
-
-                {/* Timeline Row 2 — Calm Secondary Item */}
-                <div className="flex items-stretch gap-3.5">
-                  <div className="w-5 shrink-0 flex flex-col items-center">
-                    <span className="mt-4 w-3 h-3 rounded-full bg-[var(--tm-canvas)] border-[2px] border-[#2563EB] shrink-0" />
-                  </div>
-                  <div className="flex-1 min-w-0 tm-surface rounded-[18px] border px-4 py-3.5 text-start">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="font-bold tm-ink text-[14.5px]">
-                        {t('Completed Sessions', 'الحصص المكتملة', 'Cours terminés')}
-                      </p>
-                      <span className="text-xs tm-ink-muted tabular-nums">0</span>
-                    </div>
-                    <p className="text-xs tm-ink-muted mt-1">
-                      {t('Your finished classes and tutor ratings will be saved here.', 'ستظهر هنا حصصك المكتملة وتقييماتك للأساتذة.', 'Vos cours terminés et avis apparaîtront ici.')}
-                    </p>
                   </div>
                 </div>
               </div>
@@ -2523,7 +2507,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                         {/* Timeline Card */}
                         {isFeatured ? (
-                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.24)] text-start">
+                          <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 text-start">
                             <div className="flex items-baseline justify-between gap-2">
                               <p className="font-bold text-[15.5px] leading-snug truncate">{s.subject}</p>
                               <span className="text-xs text-white/85 font-semibold shrink-0 tabular-nums">
@@ -2541,8 +2525,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                               />
                               <div className="min-w-0 flex-1">
                                 <p className="text-xs font-semibold text-white truncate">{s.tutorName}</p>
-                                <p className="text-[11px] text-white/80 tabular-nums truncate">
-                                  {s.date} · {s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming', 'حصة قادمة', 'À venir')}
+                                <p className="text-[11px] text-white/80 tabular-nums flex items-center gap-2 truncate">
+                                  <span>{s.date}</span>
+                                  <span>{s.status === 'live' ? t('Live now', 'مباشر الآن', 'En direct') : t('Upcoming', 'حصة قادمة', 'À venir')}</span>
                                 </p>
                               </div>
                             </div>
@@ -2566,8 +2551,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                                 {fmtClock(language, s.startTime)}
                               </span>
                             </div>
-                            <p className="text-xs tm-ink-muted mt-1 truncate">
-                              {s.tutorName} · {s.date}
+                            <p className="text-xs tm-ink-muted mt-1 flex items-center gap-2 truncate">
+                              <span className="truncate">{s.tutorName}</span>
+                              <span className="shrink-0 tabular-nums">{s.date}</span>
                             </p>
 
                             {s.status === 'completed' ? (
@@ -2626,7 +2612,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             type="button"
             onClick={() => { switchTab('home'); nav('tutors'); }}
             aria-label={t('Book a new session', 'حجز حصة جديدة', 'Réserver un cours')}
-            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
+            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
           >
             <PhPlus size={24} weight="bold" />
           </button>
@@ -2645,7 +2631,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             <div className="text-center mb-4">
               <PhCertificate size={36} weight="regular" className="tm-brand-text mx-auto mb-2.5" />
               <h3 className="text-lg font-extrabold tm-ink">{t('Rate Your Tutor', 'قيم أستاذك', 'Évaluer votre professeur')}</h3>
-              <p className="text-xs tm-ink-muted mt-1">{reviewTarget.tutor} · {reviewTarget.subject}</p>
+              <p className="text-xs tm-ink-muted mt-1 flex items-center justify-center gap-2">
+                <span>{reviewTarget.tutor}</span>
+                <span>{reviewTarget.subject}</span>
+              </p>
             </div>
             <div className="flex items-center justify-center gap-2 mb-2">
               {[1, 2, 3, 4, 5].map((value) => {
@@ -2735,7 +2724,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         />
 
         {/* Full-Bleed Edge-to-Edge Cover Banner */}
-        <div className="relative h-44 sm:h-52 lg:h-56 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+        <div className="relative h-44 sm:h-52 lg:h-56 w-full rounded-none overflow-hidden bg-[#1D4ED8]">
           {studentBannerUrl && (
             <img
               src={studentBannerUrl}
@@ -2744,9 +2733,11 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               className="w-full h-full object-cover"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-black/15 pointer-events-none" />
+          {studentBannerUrl && (
+            <div className="absolute inset-0 bg-black/30 pointer-events-none" />
+          )}
           <div className="absolute top-[max(0.85rem,env(safe-area-inset-top))] inset-x-4 lg:inset-x-8 xl:inset-x-10 flex items-center justify-between gap-2">
-            <h1 className="text-[17px] font-extrabold text-white drop-shadow-sm">
+            <h1 className="text-[17px] font-extrabold text-white">
               {t('My Profile', 'ملفي الشخصي', 'Mon profil')}
             </h1>
             <button
@@ -2801,13 +2792,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   </span>
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingName(true)}
-                className="tm-pressable h-9 px-3.5 mb-1 rounded-full tm-surface border tm-border tm-ink text-xs font-bold shrink-0 cursor-pointer"
-              >
-                {t('Edit profile', 'تعديل الملف', 'Modifier')}
-              </button>
             </div>
 
             {/* Inline Name + Email */}
@@ -2845,7 +2829,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
 
             {/* Full-Width Pill Primary CTA */}
-            <div className="mt-4">
+            <div className="mt-4 space-y-3">
               <button
                 type="button"
                 onClick={() => { setActiveNav('home'); nav('packages'); }}
@@ -2857,6 +2841,21 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <span className="truncate px-2">{t('Credits & Packages', 'الرصيد والباقات', 'Crédits et forfaits')}</span>
                 <span className="w-8 shrink-0" aria-hidden="true" />
               </button>
+
+              {/* Desktop Sign Out inside Column 1 (avoids orphaned row 2) */}
+              <div className="hidden lg:block pt-2">
+                <button
+                  type="button"
+                  onClick={() => onLogout()}
+                  className="w-full h-11 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform duration-150 flex items-center justify-center gap-2 select-none cursor-pointer"
+                >
+                  <PhSignOut size={18} weight="regular" />
+                  <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
+                </button>
+                <p className="text-start text-[11px] tm-ink-muted mt-3">
+                  Teach Me v2.0
+                </p>
+              </div>
             </div>
           </section>
 
@@ -2948,9 +2947,6 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <p className="text-sm font-bold tm-ink">
                     {t('Security & Password', 'الأمان وكلمة المرور', 'Sécurité et mot de passe')}
                   </p>
-                  <p className="text-xs tm-ink-muted mt-1">
-                    {t('Change or set your password', 'تغيير أو تعيين كلمة المرور', 'Modifier le mot de passe')}
-                  </p>
                 </div>
                 <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </button>
@@ -2969,7 +2965,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               {
                 Icon: PhBell,
                 label: t('Notifications', 'الإشعارات', 'Notifications'),
-                value: t('Alerts & reminders', 'التنبيهات والتذكيرات', 'Alertes'),
+                value: unreadNotifCount > 0 ? String(unreadNotifCount) : '',
                 onClick: () => { switchTab('home'); setShowNotifications(true); },
               },
               {
@@ -2987,13 +2983,13 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               {
                 Icon: PhCreditCard,
                 label: t('Credit History', 'سجل الرصيد', 'Historique des crédits'),
-                value: t('View activity', 'عرض السجل', 'Voir'),
+                value: '',
                 onClick: () => { setActiveNav('home'); nav('credit-history'); },
               },
               {
                 Icon: PhUsers,
                 label: t('My Tutors', 'أساتذتي', 'Mes professeurs'),
-                value: t('Browse all', 'عرض الكل', 'Voir tout'),
+                value: '',
                 onClick: () => { switchTab('home'); nav('tutors'); },
               },
             ].map(({ Icon, label, value, onClick }) => (
@@ -3005,15 +3001,15 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               >
                 <Icon size={20} weight="regular" className="tm-brand-text shrink-0" />
                 <span className="flex-1 text-sm font-bold tm-ink truncate">{label}</span>
-                <span className="text-xs font-medium tm-ink-muted shrink-0">{value}</span>
+                {value && <span className="text-xs font-medium tm-ink-muted shrink-0">{value}</span>}
                 <PhCaretRight size={16} weight="bold" className={`tm-ink-muted shrink-0 ${language === 'ar' ? 'rotate-180' : ''}`} />
               </button>
             ))}
           </div>
         </section>
 
-          {/* Sign Out */}
-          <section className="pb-4 lg:col-span-4">
+          {/* Mobile Sign Out */}
+          <section className="pb-4 lg:hidden">
             <button
               type="button"
               onClick={() => onLogout()}
@@ -3024,7 +3020,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </button>
 
             <p className="text-center text-[11px] tm-ink-muted mt-4 lg:text-start">
-              Teach Me · v2.0
+              Teach Me v2.0
             </p>
           </section>
         </div>
@@ -3106,10 +3102,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     )}
     <div
       className="min-h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-x-hidden transition-transform duration-500"
-      style={{
-        transform: showWelcomeIntro ? 'scale(0.975)' : 'scale(1)',
-        transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      }}
+      style={
+        showWelcomeIntro
+          ? {
+              transform: 'scale(0.975)',
+              transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            }
+          : undefined
+      }
     >
       {upcomingBanner && (
         <div className="hidden lg:flex bg-[#2563EB] text-white px-8 xl:px-10 py-2.5 items-center justify-between gap-3">
@@ -3130,7 +3130,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
               </p>
               <p className="text-[11px] text-[#BFD3FF] truncate">
-                {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
+                {upcomingBanner.session.tutorName}, {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
               </p>
             </div>
           </div>
@@ -3215,7 +3215,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Direct Greeting + 48px Pill Search (4/8px Grid, Zero Eyebrow, Zero Generic Metric Box) */}
         <section className="px-4 pt-5 pb-2 relative z-20 lg:px-8 xl:px-10 lg:pt-6 lg:pb-3">
           {upcomingBanner && (
-            <div className="lg:hidden rounded-2xl bg-[#2563EB] text-white px-4 py-3 mb-4 flex items-center justify-between gap-3 shadow-[0_8px_20px_rgba(37,99,235,0.22)]">
+            <div className="lg:hidden rounded-2xl bg-[#2563EB] text-white px-4 py-3 mb-4 flex items-center justify-between gap-3 shadow-sm">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center shrink-0">
                   <Bell className="w-3.5 h-3.5 text-white" />
@@ -3233,7 +3233,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                         : t('Your class is starting now', 'حصتك تبدأ الآن', 'Votre cours commence maintenant')}
                   </p>
                   <p className="text-[11px] text-blue-100 truncate">
-                    {upcomingBanner.session.tutorName} • {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
+                    {upcomingBanner.session.tutorName}, {upcomingBanner.session.subject} ({fmtClock(language, upcomingBanner.session.startTime)})
                   </p>
                 </div>
               </div>
@@ -3377,10 +3377,10 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <button
                   key={label}
                   onClick={onClick}
-                  className="relative h-11 px-2 sm:px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer lg:h-12"
+                  className="relative h-11 min-w-0 px-2 sm:px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1 sm:gap-1.5 select-none cursor-pointer lg:h-12"
                 >
                   <img src={img} alt="" aria-hidden="true" width={21} height={21} decoding="async" className="w-[18px] h-[18px] sm:w-[21px] sm:h-[21px] object-contain shrink-0" />
-                  <span className="text-[12px] sm:text-[13px] font-bold tm-ink leading-[1.6] whitespace-nowrap">{label}</span>
+                  <span className="text-[12px] sm:text-[13px] font-bold tm-ink leading-[1.6] truncate">{label}</span>
                   {badge > 0 && (
                     <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 bg-[#2563EB] text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-canvas)] tabular-nums">
                       {badge > 9 ? '9+' : badge}
@@ -3393,10 +3393,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </section>
 
         {/* Welcome Free First Lesson Banner */}
-        <section className="px-4 mt-4" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
+        <section className="px-4 mt-4 lg:px-8 xl:px-10 lg:mt-5" aria-label={t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}>
           <div
-            className="relative overflow-hidden rounded-[22px] border border-white/15 shadow-[0_14px_32px_-10px_rgba(29,78,216,0.42)] min-h-[144px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
-            style={{ background: 'linear-gradient(180deg, #1635C4 0%, #1732C1 50%, #1730C0 100%)' }}
+            className="relative overflow-hidden rounded-[22px] bg-[#1635C4] min-h-[144px] sm:min-h-[184px] md:min-h-[196px] flex items-center"
           >
             <img
               src="/images/welcome-free-lesson.webp"
@@ -3421,8 +3420,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               }}
             />
             <div className="relative z-10 w-[62%] sm:w-[58%] md:w-[55%] px-4 py-3.5 sm:px-7 sm:py-6 text-start">
-              <h2 className={`font-black text-white text-[16px] min-[380px]:text-[17.5px] min-[420px]:text-[19px] sm:text-[26px] !leading-[1.18] drop-shadow-[0_2px_10px_rgba(9,23,71,0.28)] ${language === 'ar' ? 'tracking-[-0.015em]' : 'uppercase tracking-[0.01em]'}`}>
-                {t('YOUR FIRST LESSON IS FREE', 'حصتك الأولى مجانا', 'VOTRE PREMIER COURS EST GRATUIT')}
+              <h2 className="font-black text-white text-[16px] min-[380px]:text-[17.5px] min-[420px]:text-[19px] sm:text-[26px] !leading-[1.18] tracking-[-0.015em]">
+                {t('Your first lesson is free', 'حصتك الأولى مجانا', 'Votre premier cours est gratuit')}
               </h2>
               <p className="text-[11.5px] min-[400px]:text-[12.5px] sm:text-[14px] font-medium text-blue-100/95 !leading-[1.42] mt-1.5 max-w-[30ch]">
                 {t(
@@ -3434,7 +3433,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <button
                 type="button"
                 onClick={() => nav('tutors')}
-                className="mt-3 sm:mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[11.5px] sm:text-[13px] font-extrabold whitespace-nowrap shadow-[0_6px_16px_rgba(9,23,71,0.20)] transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
+                className="mt-3 sm:mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#FFFFFF] text-[#1D4ED8] text-[11.5px] sm:text-[13px] font-extrabold whitespace-nowrap transition-[transform,background-color] duration-150 [transition-timing-function:var(--tm-ease-out)] hover:bg-[#EFF6FF] active:scale-[0.97] select-none cursor-pointer"
               >
                 <span>{t('Book your free lesson', 'احجز حصتك المجانية', 'Réserver votre cours gratuit')}</span>
                 <PhCaretRight size={14} weight="bold" className={language === 'ar' ? 'rotate-180' : ''} />
@@ -3464,8 +3463,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Subjects Section — Clean Borderless Icon Cards (Zero Box Behind Icons, Pure Typography) */}
         <section className="mt-6 px-4 lg:px-8 xl:px-10 lg:mt-8">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+            <h2 className="font-extrabold tm-ink text-[17px]">
               {t('Subjects', 'التخصصات', 'Matières')}
             </h2>
             <button onClick={() => nav('categories')} className="inline-flex items-center gap-1 tm-brand-text text-xs font-bold py-1">
@@ -3484,7 +3482,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   onClick={() => openCategory(cat)}
                   className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
                     isActive
-                      ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
+                      ? 'bg-[#2563EB] border border-[#2563EB] text-white transition-transform duration-150 active:scale-[0.97]'
                       : 'tm-soft-card'
                   }`}
                 >
@@ -3496,7 +3494,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                       width={44}
                       height={44}
                       decoding="async"
-                      className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                      className="w-11 h-11 object-contain"
                     />
                   ) : (
                     <Icon
@@ -3523,8 +3521,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         {/* Top Tutors — Airy, Readable Cards with Clean Price Footer */}
         <section className="mt-7 px-4 pb-6 lg:px-8 xl:px-10 lg:mt-8 lg:pb-8">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+            <h2 className="font-extrabold tm-ink text-[17px]">
               {t('Top Tutors', 'نخبة الأساتذة', 'Meilleurs tuteurs')}
             </h2>
             <button onClick={() => nav('tutors')} className="inline-flex items-center gap-1 tm-brand-text text-xs font-bold py-1">
@@ -3540,7 +3537,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             ) : (
               tutorsList.slice(0, 4).map((tutor) => {
                 const showSecondaryName = Boolean(tutor.nameAr && tutor.nameAr.trim() !== tutor.name.trim());
-                const primaryMeta = tutor.subjects[0] || tutor.languages.slice(0, 2).join(' · ');
+                const primaryMeta = tutor.subjects[0] || tutor.languages.slice(0, 2).join(', ');
                 return (
                   <button
                     key={tutor.id}
@@ -3549,11 +3546,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   >
                     <div className="flex items-center gap-3.5">
                       <div className="relative flex-shrink-0">
-                        <img
+                        <LazyAvatar
                           src={tutor.avatarUrl}
                           alt={tutor.name}
-                          className="w-[52px] h-[52px] rounded-2xl object-cover border tm-border"
-                          onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
+                          size={52}
+                          eager
+                          className="w-[52px] h-[52px] rounded-2xl border tm-border"
                         />
                         {tutor.isLive && (
                           <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -3643,7 +3641,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <PhX size={18} weight="regular" />
                 </button>
               </div>
-              <div className="mt-3.5 flex items-center justify-between gap-2.5 tm-surface-subtle border tm-border rounded-2xl px-3.5 py-2.5">
+              <div className="mt-3.5 flex items-center justify-between gap-2.5 tm-surface-subtle rounded-2xl px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0 text-start">
                   <PhBell size={18} weight="regular" className="tm-brand-text shrink-0" />
                   <p className="text-xs tm-ink-muted truncate">
@@ -3770,7 +3768,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 onClick={() => openCategory(cat)}
                 className={`min-h-[132px] rounded-[24px] p-4 sm:p-5 text-start flex flex-col justify-between select-none cursor-pointer ${
                   isActive
-                    ? 'bg-[#2563EB] border border-[#2563EB] text-white shadow-[0_12px_26px_rgba(37,99,235,0.28)] transition-transform duration-150 active:scale-[0.97]'
+                    ? 'bg-[#2563EB] border border-[#2563EB] text-white transition-transform duration-150 active:scale-[0.97]'
                     : 'tm-soft-card'
                 }`}
               >
@@ -3782,7 +3780,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     width={44}
                     height={44}
                     decoding="async"
-                    className="w-11 h-11 object-contain drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                    className="w-11 h-11 object-contain"
                   />
                 ) : (
                   <Icon
@@ -3848,7 +3846,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     height={44}
                     loading="lazy"
                     decoding="async"
-                    className="w-11 h-11 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                    className="w-11 h-11 object-contain shrink-0"
                   />
                 ) : (
                   <SubIcon size={24} weight="regular" className="tm-brand-text shrink-0 mt-0.5" />
@@ -3925,7 +3923,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                     height={40}
                     loading="lazy"
                     decoding="async"
-                    className="w-10 h-10 object-contain shrink-0 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]"
+                    className="w-10 h-10 object-contain shrink-0"
                   />
                 ) : (
                   <CourseIcon
@@ -4100,11 +4098,12 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               >
                 <div className="flex items-start gap-3.5">
                   <div className="relative flex-shrink-0">
-                    <img
+                    <LazyAvatar
                       src={tutor.avatarUrl}
                       alt={tutor.name}
-                      className="w-14 h-14 rounded-2xl object-cover border tm-border"
-                      onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${tutor.name}&background=2563EB&color=fff&size=150`; }}
+                      size={56}
+                      eager
+                      className="w-14 h-14 rounded-2xl border tm-border"
                     />
                     {tutor.isLive && (
                       <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 bg-emerald-500 border-2 border-[var(--tm-surface)] rounded-full" />
@@ -4161,17 +4160,14 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                         <span>{t('New tutor', 'أستاذ جديد', 'Nouveau prof')}</span>
                       )}
                       {tutor.experienceYears > 0 && (
-                        <>
-                          <span>·</span>
-                          <span>{t(`${tutor.experienceYears} yrs`, `${tutor.experienceYears} سنوات خبرة`, `${tutor.experienceYears} ans`)}</span>
-                        </>
+                        <span>{t(`${tutor.experienceYears} yrs`, `${tutor.experienceYears} سنوات خبرة`, `${tutor.experienceYears} ans`)}</span>
                       )}
                     </div>
 
                     {tutor.subjects.length > 0 && (
                       <div className="flex items-center gap-1.5 mt-2 flex-wrap">
                         {tutor.subjects.slice(0, 3).map(s => (
-                          <span key={s} className="text-[11px] tm-surface-subtle tm-ink-muted border tm-border px-2.5 py-0.5 rounded-full font-medium">{s}</span>
+                          <span key={s} className="text-[11px] tm-surface-subtle tm-ink-muted px-2.5 py-0.5 rounded-full font-medium">{s}</span>
                         ))}
                         {tutor.subjects.length > 3 && (
                           <span className="text-[11px] tm-ink-muted font-medium">+{tutor.subjects.length - 3} {t('more', 'المزيد', 'plus')}</span>
@@ -4183,7 +4179,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
 
                 <div className="flex items-center justify-between gap-3 mt-3.5 pt-3 border-t tm-border">
                   <div className="flex items-center gap-1.5 text-xs tm-ink-muted min-w-0 truncate">
-                    {tutor.languages.slice(0, 2).join(' · ') || (tutor.isOnline ? t('Online', 'متصل', 'En ligne') : t('Available', 'متاح', 'Disponible'))}
+                    {tutor.languages.slice(0, 2).join(', ') || (tutor.isOnline ? t('Online', 'متصل', 'En ligne') : t('Available', 'متاح', 'Disponible'))}
                   </div>
                   {tutor.hourlyRate > 0 && (
                     <div className="flex items-baseline gap-1 shrink-0 tabular-nums">
@@ -4235,7 +4231,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
     <div className="h-[100dvh] w-full tm-app-shell tm-canvas flex flex-col overflow-hidden">
       <div key={`tutor-${selectedTutor.id}`} className={`flex-1 overflow-y-auto overflow-x-hidden pb-8 lg:pb-10 ${isFirstTabVisit ? 'tm-stagger' : ''}`}>
         {/* Full-Bleed Edge-to-Edge Cover Banner with Floating Glass Controls */}
-        <div className="relative h-44 sm:h-52 lg:h-56 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+        <div className="relative h-44 sm:h-52 lg:h-56 w-full rounded-none overflow-hidden bg-[#1D4ED8]">
           {selectedTutorBannerUrl && (
             <img
               src={selectedTutorBannerUrl}
@@ -4244,7 +4240,9 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               className="w-full h-full object-cover"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-black/25 pointer-events-none" />
+          {selectedTutorBannerUrl && (
+            <div className="absolute inset-0 bg-black/30 pointer-events-none" />
+          )}
           <div className="absolute top-[max(0.75rem,env(safe-area-inset-top))] inset-x-4 lg:inset-x-8 xl:inset-x-10 flex items-center justify-between gap-2 z-10">
             <button
               type="button"
@@ -4282,21 +4280,16 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             {/* Overlapping Circular Avatar + Follow Action */}
             <div className="flex items-end justify-between gap-3 -mt-12 lg:-mt-16">
               <div className="relative w-24 h-24 shrink-0">
-                <div className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] overflow-hidden shadow-md bg-[#EFF6FF]">
-                  <img
-                    src={selectedTutor.avatarUrl}
-                    alt={selectedTutor.name}
-                    className="w-full h-full object-cover"
-                    onError={e => { (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedTutor.name)}&background=2563EB&color=fff&size=200`; }}
-                  />
-                </div>
-                {selectedTutor.isLive ? (
+                <LazyAvatar
+                  src={selectedTutor.avatarUrl}
+                  alt={selectedTutor.name}
+                  size={96}
+                  eager
+                  className="w-24 h-24 rounded-full ring-4 ring-[var(--tm-canvas)] shadow-md"
+                />
+                {selectedTutor.isLive && (
                   <span className="absolute bottom-1 end-1 w-4 h-4 bg-emerald-500 ring-2 ring-[var(--tm-canvas)] rounded-full" />
-                ) : selectedTutor.isVerified ? (
-                  <span className="absolute bottom-0 end-0 w-7 h-7 rounded-full bg-[var(--tm-canvas)] flex items-center justify-center shadow-sm">
-                    <PhSealCheck size={20} weight="fill" className="text-[#2563EB]" />
-                  </span>
-                ) : null}
+                )}
               </div>
 
               <button
@@ -4321,7 +4314,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 {selectedTutor.isVerified && <PhSealCheck size={17} weight="fill" className="tm-brand-text shrink-0" />}
               </div>
               {tutorSubtitleParts.length > 0 && (
-                <p className="text-xs tm-ink-muted mt-1 truncate">{tutorSubtitleParts.join(' · ')}</p>
+                <p className="text-xs tm-ink-muted mt-1 truncate">{tutorSubtitleParts.join(', ')}</p>
               )}
             </div>
 
@@ -4359,8 +4352,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               </div>
             </div>
 
-            {/* Full-Width Pill Primary CTA */}
-            <div className="mt-4">
+            {/* Full-Width Pill Primary CTA (Mobile only — Desktop uses the 2-button bar below) */}
+            <div className="mt-4 lg:hidden">
               <button
                 type="button"
                 onClick={() => nav('booking')}
@@ -4409,7 +4402,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
             </div>
           </div>
 
-          <div className="space-y-5 lg:col-span-8 lg:space-y-6">
+          <div className="space-y-5 lg:col-span-8 lg:pt-5 lg:space-y-6">
             {/* About */}
             <section className="text-start">
               <h3 className="font-extrabold tm-ink text-[16px] mb-2.5">{t('About', 'نبذة عن الأستاذ', 'À propos')}</h3>
@@ -4467,7 +4460,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                   <p className="text-xs tm-ink-muted">{t('No availability published yet', 'لم يتم نشر أوقات التوفر بعد', 'Aucune disponibilité publiée')}</p>
                 </div>
               ) : (
-                <div className="tm-surface border tm-border rounded-[20px] overflow-hidden tm-divider lg:bg-transparent lg:border-0 lg:rounded-none lg:overflow-visible lg:divide-y-0 lg:grid lg:grid-cols-2 lg:gap-3">
+                <div className="max-lg:tm-surface max-lg:border max-lg:tm-border max-lg:rounded-[20px] max-lg:overflow-hidden max-lg:tm-divider lg:grid lg:grid-cols-2 lg:gap-3">
                   {tutorSchedule.map(slot => {
                     const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
                     const DAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -4561,7 +4554,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <div key={r.id} className="tm-surface border tm-border rounded-[20px] p-3.5 lg:p-4">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`w-8 h-8 rounded-full bg-gradient-to-br ${AVATAR_COLORS[i % AVATAR_COLORS.length]} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
+                      <div className={`w-8 h-8 rounded-full ${AVATAR_COLORS[i % AVATAR_COLORS.length]} flex items-center justify-center text-white text-xs font-bold shrink-0`}>
                         {(r.reviewer_name || 'S').charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
@@ -4823,7 +4816,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
         </h2>
 
         <div className="relative my-8 flex items-center justify-center">
-          <SuccessCheck size={72} confetti />
+          <SuccessCheck size={72} />
         </div>
 
         <p className="tm-ink-muted text-sm leading-relaxed max-w-[280px]">
@@ -4834,7 +4827,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 <strong className="tm-ink font-semibold">{selectedTutor?.name}</strong>{' '}
                 {t('is scheduled for', 'محجوزة يوم', 'est prévu le')}{' '}
                 <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
-                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
+                <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
               </>
             ) : (
               <>
@@ -4844,7 +4837,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
                 {', '}
                 {t('starting', 'ابتداء من', 'dès le')}{' '}
                 <span className="tabular-nums tm-ink font-medium">{firstSlot.date}</span>{' '}
-                · <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
+                <span className="tabular-nums tm-ink font-medium">{fmtClock(language, firstSlot.startTime)}</span>
               </>
             )
           ) : (
@@ -4916,7 +4909,7 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               width={64}
               height={64}
               decoding="async"
-              className="w-16 h-16 object-contain mx-auto drop-shadow-[0_6px_14px_rgba(37,99,235,0.16)]"
+              className="w-16 h-16 object-contain mx-auto"
             />
             <div className="space-y-1.5">
               <h2 className="font-extrabold tm-ink text-base">
@@ -5169,9 +5162,8 @@ export default function StudentApp({ user, onLogout, language, onChangeLanguage,
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   {Boolean(liveToast.roomId) && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold uppercase tracking-wide shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      {t('LIVE', 'مباشر الآن', 'EN DIRECT')}
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 text-[10px] font-bold shrink-0">
+                      {t('Live', 'مباشر الآن', 'En direct')}
                     </span>
                   )}
                   <p className="text-xs font-extrabold tm-ink truncate">{liveToast.title}</p>
@@ -5232,7 +5224,7 @@ function BottomNav({ active, onChange, language, isDark, desktopEndSlot }: {
         {/* Smooth GPU Sliding Active Pill Indicator (Mobile / Tablet) */}
         <div
           aria-hidden="true"
-          className="tm-nav-pill-slider duration-[420ms] absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none lg:hidden"
+          className="tm-nav-pill-slider duration-[420ms] absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/4)] rounded-[18px] bg-[#2563EB] pointer-events-none lg:hidden"
           style={{
             transform: `translateX(${(isRtl ? -activeIdx : activeIdx) * 100}%)`,
             transitionDuration: '420ms',
@@ -5257,7 +5249,7 @@ function BottomNav({ active, onChange, language, isDark, desktopEndSlot }: {
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => onChange(id as any)}
                 className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
-                  isActive ? 'lg:bg-[#2563EB] lg:shadow-[0_4px_12px_rgba(37,99,235,0.24)]' : ''
+                  isActive ? 'lg:bg-[#2563EB]' : ''
                 }`}
               >
                 <Icon

@@ -296,14 +296,14 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
   return (
     <div className="min-h-[100dvh] w-full tm-canvas flex justify-center">
       <div
-        className="min-h-[100dvh] w-full tm-auth-shell flex flex-col justify-between relative overflow-hidden select-none bg-[radial-gradient(125%_75%_at_80%_10%,#2563EB_0%,#1746A2_42%,#0C2358_76%,#091747_100%)] lg:min-h-[100dvh] lg:flex lg:flex-col lg:items-center lg:justify-center lg:p-8 lg:bg-none lg:bg-[var(--tm-canvas)]"
+        className="min-h-[100dvh] w-full tm-auth-shell flex flex-col justify-between relative overflow-hidden select-none bg-[#1D4ED8] lg:min-h-[100dvh] lg:flex lg:flex-col lg:items-center lg:justify-center lg:p-8 lg:bg-[var(--tm-canvas)]"
       >
         {/* Top Open Ambient Area — Enlarged Reversed Teach Me Logo */}
         <div className="flex-1 flex flex-col items-center justify-center px-6 pt-[max(3rem,env(safe-area-inset-top))] pb-10 lg:flex-none lg:px-0 lg:pt-0 lg:pb-6">
           <img
             src="/brand/teach-me-horizontal-reversed.svg"
             alt="Teach Me"
-            className="h-12 w-auto block drop-shadow-[0_8px_24px_rgba(9,23,71,0.35)] lg:hidden lg:dark:block lg:h-9 lg:drop-shadow-none"
+            className="h-12 w-auto block lg:hidden lg:dark:block lg:h-9"
           />
           <img
             src="/brand/teach-me-horizontal.svg"
@@ -313,7 +313,7 @@ export default function AdminOtpGate({ user, language, onVerified, onLogout }: A
         </div>
 
         {/* Flush Mobile App Bottom Sheet — Option B Tokens + Borderless Phosphor Regular Icon */}
-        <div className="w-full tm-surface tm-sheet-rise rounded-t-[32px] border-t tm-border shadow-[0_-18px_50px_rgba(9,23,71,0.32)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))] lg:max-w-md lg:mx-auto lg:rounded-[28px] lg:border lg:border-[var(--tm-border)] lg:shadow-[var(--tm-shadow-lg)] lg:px-8 lg:py-8">
+        <div className="w-full tm-surface tm-sheet-rise rounded-t-[32px] border-t tm-border shadow-[0_-12px_32px_rgba(15,23,42,0.18)] px-5 pt-3.5 pb-[max(2.25rem,env(safe-area-inset-bottom))] lg:max-w-md lg:mx-auto lg:rounded-[28px] lg:border lg:border-[var(--tm-border)] lg:shadow-[var(--tm-shadow-lg)] lg:px-8 lg:py-8">
           {/* Top Centered Sheet Handle */}
           <div className="w-11 h-1 rounded-full bg-[var(--tm-border)] mx-auto mb-7 lg:hidden" />
 

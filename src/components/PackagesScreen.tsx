@@ -39,7 +39,6 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   const [justPurchased, setJustPurchased] = useState<CreditPackage | null>(null);
   const [claimingTrial, setClaimingTrial] = useState(false);
   const [trialBanner, setTrialBanner] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
 
   // Swipe-to-claim slider state
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -51,12 +50,6 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
   const movedRef = useRef(false);
 
   const isTrialUnlocked = trialBanner?.type === 'success' || trialBanner?.type === 'info';
-
-  useEffect(() => {
-    if (!showConfetti) return;
-    const timer = window.setTimeout(() => setShowConfetti(false), 950);
-    return () => window.clearTimeout(timer);
-  }, [showConfetti]);
 
   useEffect(() => {
     if (!selectedPkg && !justPurchased) return;
@@ -99,7 +92,6 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
         });
       } else {
         setDragProgress(1);
-        setShowConfetti(true);
         setTrialBanner({
           type: 'success',
           message: t(
@@ -264,7 +256,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             <section className="tm-soft-card rounded-[24px] p-6 text-center relative overflow-hidden hover:translate-y-0 active:scale-100">
               {isTrialUnlocked ? (
                 <div className="mx-auto flex justify-center">
-                  <SuccessCheck size={64} confetti={showConfetti} />
+                  <SuccessCheck size={64} />
                 </div>
               ) : (
                 <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center bg-[#2563EB]/10 text-[#2563EB]">
@@ -577,7 +569,7 @@ export default function PackagesScreen({ language, onBack, onHistory }: Props) {
             className="relative tm-soft-card rounded-[24px] p-6 w-full max-w-sm lg:max-w-md text-center tm-dialog-pop shadow-2xl hover:translate-y-0 active:scale-100"
           >
             <div className="mx-auto mb-3.5 flex justify-center">
-              <SuccessCheck size={64} confetti />
+              <SuccessCheck size={64} />
             </div>
             <h3 className="font-extrabold tm-ink text-lg">{t('Payment Successful', 'تم الدفع بنجاح', 'Paiement réussi')}</h3>
             <p className="text-sm tm-ink-muted mt-2">

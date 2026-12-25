@@ -797,9 +797,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
             {/* Recent Tutor Applications */}
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[17px] font-extrabold tm-ink inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                  <span>{t('Recent Tutor Applications', 'أحدث طلبات المعلمين', 'Demandes récentes')}</span>
+                <h2 className="text-[17px] font-extrabold tm-ink">
+                  {t('Recent Tutor Applications', 'أحدث طلبات المعلمين', 'Demandes récentes')}
                 </h2>
                 <button
                   type="button"
@@ -832,7 +831,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         <p className="font-bold tm-ink text-sm truncate">{tutor.name}</p>
                         <p className="text-xs tm-ink-muted truncate mt-0.5">
                           {Array.isArray(tutor.subjects) && tutor.subjects.length > 0
-                            ? tutor.subjects.join(' · ')
+                            ? tutor.subjects.join(', ')
                             : tutor.category || tutor.email || '—'}
                         </p>
                         <span className={`inline-block text-[10.5px] font-bold px-2.5 py-0.5 rounded-full mt-1.5 ${getTutorStatusPillClass(tutor.status)}`}>
@@ -859,9 +858,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         {activeTab === 'tutors' && (
           <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Tutors Management', 'إدارة المعلمين', 'Gestion des profs')}</span>
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                {t('Tutors Management', 'إدارة المعلمين', 'Gestion des profs')}
               </h1>
               <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
                 {pendingTutors} {t('pending', 'قيد الانتظار', 'en attente')}
@@ -896,7 +894,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                       onClick={() => setTutorStatusFilter(opt.id)}
                       className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
                         active
-                          ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                          ? 'bg-[#2563EB] text-white'
                           : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
                       }`}
                     >
@@ -944,10 +942,11 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         </p>
                       )}
                       <p className="text-xs tm-ink-muted truncate mt-1">
-                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(' · ') : tutor.category || '—'}
+                        {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : tutor.category || '—'}
                       </p>
-                      <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
-                        {tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')} · {tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}
+                      <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums flex items-center gap-2.5 flex-wrap">
+                        <span>{tutor.hourly_rate} {CURRENCY_CODE}/{t('hr', 'ساعة', 'h')}</span>
+                        <span className="tm-ink-muted font-medium">{tutor.experience_years || 3} {t('yrs exp', 'سنوات خبرة', 'ans')}</span>
                       </p>
                     </div>
                   </div>
@@ -1047,7 +1046,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                           </td>
                           <td className="py-3.5 px-4 text-xs tm-ink-muted max-w-[240px]">
                             <p className="truncate">
-                              {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(' · ') : tutor.category || '—'}
+                              {Array.isArray(tutor.subjects) && tutor.subjects.length > 0 ? tutor.subjects.join(', ') : tutor.category || '—'}
                             </p>
                           </td>
                           <td className="py-3.5 px-4 text-xs tabular-nums whitespace-nowrap">
@@ -1118,9 +1117,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
           <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
             <div className="space-y-6 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-4">
               <div className="flex items-center justify-between gap-3 lg:justify-start">
-                <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                  <span>{t('Sessions Audit', 'تدقيق الحصص', 'Audit des cours')}</span>
+                <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                  {t('Sessions Audit', 'تدقيق الحصص', 'Audit des cours')}
                 </h1>
                 <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
                   {filteredSessions.length}
@@ -1138,7 +1136,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     onClick={() => setSessionFilter(opt.id)}
                     className={`h-9 px-4 rounded-full text-xs font-bold whitespace-nowrap transition-[transform,background-color,border-color,color] duration-150 shrink-0 active:scale-95 lg:cursor-pointer ${
                       active
-                        ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                        ? 'bg-[#2563EB] text-white'
                         : 'tm-surface border tm-border tm-ink-muted hover:tm-ink'
                     }`}
                   >
@@ -1160,15 +1158,16 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                     <p className="font-bold tm-ink text-sm truncate">
                       {session.subject || t('Private Session', 'حصة خاصة', 'Cours particulier')}
                     </p>
-                    <p className="text-xs tm-ink-muted mt-1 tabular-nums">
-                      {session.date} · {session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}
+                    <p className="text-xs tm-ink-muted mt-1 tabular-nums flex items-center gap-2 flex-wrap">
+                      <span>{session.date}</span>
+                      <span>{session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}</span>
                     </p>
                     <p className="text-xs tm-brand-text font-bold mt-1.5 tabular-nums">
                       {t('Cost:', 'التكلفة:', 'Coût :')} {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
                     </p>
                   </div>
                   <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full shrink-0 ${getSessionStatusPillClass(session.status)}`}>
-                    {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />}
+                    {session.status === 'live' && <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />}
                     <span>{formatSessionStatus(session.status)}</span>
                   </span>
                 </div>
@@ -1202,7 +1201,10 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                             {session.subject || t('Private Session', 'حصة خاصة', 'Cours particulier')}
                           </td>
                           <td className="py-3.5 px-4 text-xs tm-ink-muted tabular-nums whitespace-nowrap">
-                            {session.date} · {session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}
+                            <span className="inline-flex items-center gap-2">
+                              <span>{session.date}</span>
+                              <span>{session.start_time?.slice(0, 5)} – {session.end_time?.slice(0, 5)}</span>
+                            </span>
                           </td>
                           <td className="py-3.5 px-4 text-xs tm-brand-text font-bold tabular-nums whitespace-nowrap">
                             {session.credit_cost || 1} {t('credits', 'رصيد', 'crédits')}
@@ -1216,7 +1218,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                               }`}
                             >
                               {(session.status || '').toLowerCase() === 'live' && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                               )}
                               <span>{formatSessionStatus(session.status)}</span>
                             </span>
@@ -1240,9 +1242,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         {activeTab === 'credits' && (
           <div className="px-5 pt-6 pb-8 space-y-5">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-                <span>{t('Credits Management', 'إدارة الرصيد', 'Gestion des crédits')}</span>
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+                {t('Credits Management', 'إدارة الرصيد', 'Gestion des crédits')}
               </h1>
               <button
                 type="button"
@@ -1374,9 +1375,8 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         {/* TAB 5: SALES & FINANCE */}
         {activeTab === 'finance' && (
           <div className="px-5 pt-6 pb-8 space-y-6 lg:px-8 xl:px-10 lg:pt-2 lg:pb-10 lg:space-y-5">
-            <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
-              <span>{t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}</span>
+            <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
+              {t('Platform Sales', 'مبيعات الشحن', 'Ventes & Paiements')}
             </h1>
 
             {/* Total Sales Summary Card */}
@@ -1480,7 +1480,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
         >
           <div
             aria-hidden="true"
-            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none lg:hidden"
+            className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] pointer-events-none lg:hidden"
             style={{ transform: `translateX(${(isRtl ? -activeTabIdx : activeTabIdx) * 100}%)` }}
           />
           {/* Desktop Brand Logo (Start column — RTL & Dark Mode aware) */}
@@ -1501,7 +1501,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => setActiveTab(id)}
                   className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2 lg:px-4 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
-                    isActive ? 'lg:bg-[#2563EB] lg:shadow-[0_4px_12px_rgba(37,99,235,0.24)]' : ''
+                    isActive ? 'lg:bg-[#2563EB]' : ''
                   }`}
                 >
                   <div className="relative">
@@ -1808,7 +1808,7 @@ export default function AdminDashboard({ user, onLogout, language, onChangeLangu
                         onClick={() => setCreditDelta(String(preset))}
                         className={`h-10 rounded-full text-xs font-extrabold tabular-nums transition-[transform,background-color,border-color,color] duration-150 active:scale-95 ${
                           active
-                            ? 'bg-[#2563EB] text-white shadow-[0_6px_14px_rgba(37,99,235,0.25)]'
+                            ? 'bg-[#2563EB] text-white'
                             : 'tm-surface-subtle border tm-border tm-ink'
                         }`}
                       >

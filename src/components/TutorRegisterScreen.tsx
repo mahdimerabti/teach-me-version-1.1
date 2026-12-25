@@ -1,10 +1,11 @@
 import { useState, useRef } from 'react';
 import { makeT } from '../i18n';
-import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video, BookOpen } from 'lucide-react';
+import { ArrowLeft, Upload, Plus, Trash2, Clock, CheckCircle, Video } from 'lucide-react';
 import { MorphButton } from './motion';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_CODE } from '../lib/config';
 import { getSafeUploadExtension } from '../lib/security';
+import { compressImageForUpload } from '../lib/imageUpload';
 import { useBackHandler } from '../lib/backNavigation';
 
 interface TutorRegisterScreenProps {
@@ -205,13 +206,13 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       let finalCertificates = [...(profile.certificates || [])];
 
       if (avatarFile) {
-        const fileExt = getSafeUploadExtension(avatarFile.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-        const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+        const compressed = await compressImageForUpload(avatarFile, { maxSize: 320, quality: 0.82 });
+        const filePath = `${user.id}/avatar-${Date.now()}.${compressed.ext}`;
         const { error: uploadError } = await supabase.storage
           .from('avatars')
-          .upload(filePath, avatarFile, {
-            cacheControl: '3600',
-            contentType: avatarFile.type,
+          .upload(filePath, compressed.blob, {
+            cacheControl: '31536000',
+            contentType: compressed.contentType,
             upsert: true
           });
         if (uploadError) {
@@ -302,13 +303,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       {/* Desktop Brand & Step-Progress Sidebar (>= 1024px) */}
       <aside className="hidden lg:flex lg:w-[320px] xl:w-[350px] shrink-0 lg:p-4 xl:p-5 lg:sticky lg:top-0 lg:h-[100dvh]">
         <div
-          className="relative w-full h-full rounded-[24px] overflow-hidden flex flex-col justify-between p-7 xl:p-8 text-white select-none ring-1 ring-inset ring-white/15 shadow-[0_24px_60px_-20px_rgba(9,23,71,0.30)]"
-          style={{
-            background:
-              'radial-gradient(ellipse 90% 65% at 15% 8%, rgba(147, 197, 253, 0.55) 0%, rgba(59, 130, 246, 0.25) 40%, transparent 70%), ' +
-              'radial-gradient(ellipse 80% 70% at 90% 90%, rgba(9, 23, 71, 0.95) 0%, rgba(29, 78, 216, 0.65) 55%, transparent 80%), ' +
-              'linear-gradient(160deg, #091747 0%, #1D4ED8 58%, #2563EB 100%)',
-          }}
+          className="relative w-full h-full rounded-[24px] overflow-hidden flex flex-col justify-between p-7 xl:p-8 text-white select-none bg-[#1D4ED8] shadow-sm"
         >
           <div>
             <div className="flex items-center justify-between gap-3 mb-7">
@@ -371,14 +366,6 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               })}
             </ol>
           </div>
-
-          <p className="text-[11px] leading-relaxed text-blue-100/75 pt-4 border-t border-white/15">
-            {t(
-              'Complete each step to publish your tutor profile and start teaching on Teach Me.',
-              'أكمل كل خطوة لنشر ملفك كأستاذ والبدء في التدريس على علمني.',
-              'Complétez chaque étape pour publier votre profil et commencer à enseigner sur Teach Me.'
-            )}
-          </p>
         </div>
       </aside>
 
@@ -404,7 +391,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
       {/* Desktop Step Header (>= 1024px) */}
       <div className="hidden lg:flex items-center justify-between w-full max-w-[740px] mx-auto px-8 xl:px-10 pt-8 pb-2">
         <div>
-          <p className="text-xs font-semibold text-[#2563EB] uppercase tracking-wider">
+          <p className="text-xs font-semibold text-[#2563EB]">
             {t(`Step ${step + 1} of ${STEP_TITLES.length}`, `الخطوة ${step + 1} من ${STEP_TITLES.length}`, `Étape ${step + 1} sur ${STEP_TITLES.length}`)}
           </p>
           <h1 className="text-2xl font-extrabold text-[var(--tm-ink)] mt-0.5">{STEP_TITLES[step]}</h1>
@@ -432,11 +419,6 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
         )}
         {step === 0 && (
           <div className="animate-slide-up space-y-4">
-            <div className="bg-blue-50 rounded-2xl p-4 flex items-start gap-3">
-              <BookOpen className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
-              <p className="text-sm text-blue-700">{t('Fill in your profile details. Students will see this information when choosing their tutor.', 'أكمل بيانات ملفك. سيرى الطلاب هذه المعلومات عند اختيار أستاذهم.', 'Complétez votre profil. Les élèves verront ces informations au moment de choisir leur enseignant.')}</p>
-            </div>
-
             <div className="tm-surface rounded-[22px] border tm-border p-4">
               <label className="block text-sm font-semibold text-gray-700 mb-3">{t('Profile Photo *', 'الصورة الشخصية *', 'Photo de profil *')}</label>
               <div className="flex items-center gap-4">
@@ -447,7 +429,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     className="w-20 h-20 rounded-2xl object-cover shadow-lg border border-slate-100"
                   />
                 ) : (
-                  <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-lg">
+                  <div className="w-20 h-20 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-bold shadow-sm">
                     {profile.name.charAt(0).toUpperCase()}
                   </div>
                 )}
@@ -808,7 +790,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
               {profile.videoUrl ? (
                 <div className="bg-white rounded-2xl shadow-sm lg:border lg:border-[var(--tm-border)] overflow-hidden">
                   <div className="aspect-video bg-gray-900 flex items-center justify-center relative">
-                    <div className="absolute inset-0 bg-gradient-to-br from-blue-900/50 to-indigo-900/50" />
+                    <div className="absolute inset-0 bg-slate-900/45" />
                     <div className="relative text-center text-white">
                       <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3">
                         <div className="w-0 h-0 border-t-[10px] border-t-transparent border-b-[10px] border-b-transparent border-l-[18px] border-l-white ms-1" />
@@ -1047,7 +1029,7 @@ export default function TutorRegisterScreen({ user, onBack, onComplete, language
                     className="w-16 h-16 rounded-2xl object-cover border-2 border-slate-100 shadow flex-shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow flex-shrink-0">
+                  <div className="w-16 h-16 rounded-2xl bg-[#2563EB] flex items-center justify-center text-white text-2xl font-bold shadow-sm flex-shrink-0">
                     {profile.name.charAt(0)}
                   </div>
                 )}

@@ -41,7 +41,8 @@ import TutorVideoIntro from './TutorVideoIntro';
 import { supabase } from '../lib/supabase';
 import { dayToNumber } from './booking/MultiSlotCalendar';
 import { CURRENCY_CODE } from '../lib/config';
-import { getSafeUploadExtension } from '../lib/security';
+import { compressImageForUpload } from '../lib/imageUpload';
+import { LazyAvatar } from './LazyAvatar';
 import { useBackHandler } from '../lib/backNavigation';
 import {
   fetchUserConversations,
@@ -304,11 +305,11 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     }
     setAvatarUploading(true);
     try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+      const compressed = await compressImageForUpload(file, { maxSize: 320, quality: 0.82 });
+      const filePath = `${user.id}/avatar-${Date.now()}.${compressed.ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+        .upload(filePath, compressed.blob, { cacheControl: '31536000', contentType: compressed.contentType, upsert: true });
       if (uploadErr) throw uploadErr;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
       setEditAvatarUrl(publicUrl);
@@ -342,11 +343,11 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
     }
     setBannerUploading(true);
     try {
-      const fileExt = getSafeUploadExtension(file.name, ['jpg', 'jpeg', 'png', 'webp', 'gif'], 'jpg');
-      const filePath = `${user.id}/banner-${Date.now()}.${fileExt}`;
+      const compressed = await compressImageForUpload(file, { maxSize: 1280, quality: 0.82 });
+      const filePath = `${user.id}/banner-${Date.now()}.${compressed.ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('avatars')
-        .upload(filePath, file, { cacheControl: '3600', contentType: file.type, upsert: true });
+        .upload(filePath, compressed.blob, { cacheControl: '31536000', contentType: compressed.contentType, upsert: true });
       if (uploadErr) throw uploadErr;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
       setEditBannerUrl(publicUrl);
@@ -1119,12 +1120,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               className="w-10 h-10 rounded-full overflow-hidden bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white text-sm font-bold select-none shrink-0 ring-2 ring-[var(--tm-border)]"
             >
               {editAvatarUrl ? (
-                <img
-                  src={editAvatarUrl}
-                  alt={displayName}
-                  onError={() => setEditAvatarUrl('')}
-                  className="w-full h-full object-cover"
-                />
+                <LazyAvatar src={editAvatarUrl} alt={displayName} size={40} eager className="w-10 h-10 rounded-full" />
               ) : (
                 displayName.charAt(0).toUpperCase()
               )}
@@ -1137,21 +1133,21 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         {tab === 'home' && (
           <div className="px-5 pt-6 pb-8 space-y-5 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
             {/* Direct Greeting + Compact Quick Action Pills */}
-            <section className="lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-4">
-              <div className="text-start lg:min-w-0 lg:max-w-full lg:justify-self-start">
+            <section className="lg:flex lg:items-center lg:justify-between lg:gap-4">
+              <div className="text-start lg:min-w-0">
                 <h1 className="text-[22px] sm:text-[24px] !leading-[1.3] tracking-[-0.015em] text-start flex items-baseline gap-1.5 flex-wrap">
                   <span className="font-semibold tm-ink">{t('Hi,', 'مرحبا،', 'Bonjour,')}</span>
                   <span className="font-black tm-brand-text truncate max-w-full">{displayName.split(' ')[0]}</span>
                 </h1>
-                <p className="text-[13px] tm-ink-muted mt-1 font-medium">
-                  {t('Tutor Dashboard', 'لوحة الأستاذ', 'Espace professeur')}
+                <p className="text-[13px] tm-ink-muted mt-1 font-medium flex items-center gap-2 flex-wrap">
+                  <span>{t('Tutor Dashboard', 'لوحة الأستاذ', 'Espace professeur')}</span>
                   {status === 'approved' && (
-                    <span className="tm-brand-text font-semibold"> · {t('Verified', 'حساب معتمد', 'Vérifié')}</span>
+                    <span className="tm-brand-text font-semibold">{t('Verified', 'حساب معتمد', 'Vérifié')}</span>
                   )}
                 </p>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 mt-5 lg:mt-0 lg:flex lg:items-center lg:justify-center lg:gap-2.5 lg:shrink-0 lg:justify-self-center">
+              <div className="grid grid-cols-3 gap-3 mt-5 lg:mt-0 lg:flex lg:items-center lg:gap-2.5 lg:shrink-0">
                 {[
                   { img: '/images/icons/personal.webp', label: t('Edit Profile', 'تعديل الملف', 'Profil'), onClick: () => setIsEditingProfileModal(true) },
                   { img: '/images/icons/messages.webp', label: t('Questions', 'الأسئلة', 'Questions'), onClick: () => setTab('questions') },
@@ -1161,15 +1157,13 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     key={label}
                     type="button"
                     onClick={onClick}
-                    className="h-11 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none lg:px-4 cursor-pointer"
+                    className="h-11 min-w-0 px-2.5 rounded-full tm-soft-pill flex items-center justify-center gap-1.5 select-none lg:px-4 cursor-pointer"
                   >
                     <img src={img} alt="" aria-hidden="true" width={20} height={20} decoding="async" className="w-[20px] h-[20px] object-contain shrink-0" />
                     <span className="text-[12px] font-bold tm-ink leading-[1.6] truncate min-w-0">{label}</span>
                   </button>
                 ))}
               </div>
-
-              <div className="hidden lg:block lg:justify-self-end" aria-hidden="true" />
             </section>
 
             {/* Account Status Notice (Only if not approved) */}
@@ -1246,15 +1240,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
               {/* Live Classroom & Intro Video Card */}
               <section className="lg:col-span-5 xl:col-span-4">
-                <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2 mb-3.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <h2 className="font-extrabold tm-ink text-[17px] mb-3.5">
                   {t('Live Classroom & Video', 'الحصة المباشرة والفيديو', 'Cours en direct & Vidéo')}
                 </h2>
                 <div className="tm-surface rounded-[22px] border tm-border p-5 space-y-5">
                   <button
                     type="button"
                     onClick={handleStartQuickZoomSession}
-                    className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm shadow-[0_8px_20px_rgba(37,99,235,0.24)] active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none lg:cursor-pointer"
+                    className="w-full h-12 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-full font-bold text-sm active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none lg:cursor-pointer"
                   >
                     <PhVideoCamera size={19} weight="fill" />
                     <span>{t('Start Live Class Now', 'بدء حصة مباشرة الآن', 'Démarrer un cours en direct')}</span>
@@ -1275,7 +1268,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                         <button
                           type="button"
                           onClick={() => setIsVideoModalOpen(true)}
-                          className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform lg:cursor-pointer"
+                          className="h-9 px-3.5 rounded-full tm-surface-subtle tm-brand-text text-xs font-bold shrink-0 active:scale-95 transition-transform lg:cursor-pointer"
                         >
                           {t('Manage', 'إدارة', 'Gérer')}
                         </button>
@@ -1289,7 +1282,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                         <button
                           type="button"
                           onClick={() => setIsVideoModalOpen(true)}
-                          className="h-9 px-4 rounded-full tm-surface-subtle tm-brand-text border tm-border text-xs font-bold shrink-0 active:scale-95 transition-transform lg:cursor-pointer"
+                          className="h-9 px-4 rounded-full tm-surface-subtle tm-brand-text text-xs font-bold shrink-0 active:scale-95 transition-transform lg:cursor-pointer"
                         >
                           {t('Add Video', 'إضافة فيديو', 'Ajouter')}
                         </button>
@@ -1302,8 +1295,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               {/* Today's Sessions */}
               <section className="lg:col-span-7 xl:col-span-8">
                 <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-extrabold tm-ink text-[17px] inline-flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <h2 className="font-extrabold tm-ink text-[17px]">
                     {t("Today's Sessions", 'جلسات اليوم', 'Sessions du jour')}
                   </h2>
                   <button
@@ -1327,18 +1319,19 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                             </div>
                             <div className="min-w-0">
                               <p className="font-bold tm-ink text-[15px] truncate">{session.student}</p>
-                              <p className="text-xs tm-ink-muted truncate mt-0.5">{session.subject} · {session.duration}</p>
+                              <p className="text-xs tm-ink-muted truncate mt-0.5 flex items-center gap-2">
+                                <span className="truncate">{session.subject}</span>
+                                <span className="shrink-0 tabular-nums">{session.duration}</span>
+                              </p>
                             </div>
                           </div>
                           <div className="text-end shrink-0">
                             <p className="text-xs font-bold tm-brand-text tabular-nums">{session.time}</p>
-                            <span className={`inline-block mt-1 text-[10.5px] px-2.5 py-0.5 rounded-full font-bold ${
-                              session.status === 'live'
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                : 'tm-surface-subtle tm-brand-text'
-                            }`}>
-                              {session.status === 'live' ? t('Live', 'مباشر', 'En direct') : t('Confirmed', 'مؤكدة', 'Confirmé')}
-                            </span>
+                            {session.status === 'live' && (
+                              <span className="inline-block mt-1 text-[10.5px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                                {t('Live', 'مباشر', 'En direct')}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <button
@@ -1358,7 +1351,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   </div>
                 ) : (
                   <div className="tm-surface rounded-[22px] border tm-border p-6 lg:py-10 text-center flex flex-col items-center">
-                    <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" width={44} height={44} loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
+                    <img src="/images/icons/schedule.webp" alt="" aria-hidden="true" width={44} height={44} loading="lazy" decoding="async" className="w-11 h-11 object-contain mb-2.5" />
                     <p className="text-sm font-bold tm-ink">
                       {t('No sessions scheduled today', 'لا توجد جلسات مجدولة اليوم', 'Aucune session aujourd\'hui')}
                     </p>
@@ -1382,13 +1375,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         {tab === 'questions' && (
           <div className="px-5 pt-6 pb-8 space-y-5 lg:px-8 xl:px-10 lg:pt-8 lg:pb-10 lg:space-y-6 tm-stagger">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+              <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
                 {t('Student Questions', 'أسئلة الطلاب', 'Questions des élèves')}
               </h1>
-              <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
-                {unanswered} {t('pending', 'قيد الانتظار', 'en attente')}
-              </span>
+              {unanswered > 0 && (
+                <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
+                  {unanswered} {t('pending', 'قيد الانتظار', 'en attente')}
+                </span>
+              )}
             </div>
 
             {questions.length === 0 ? (
@@ -1430,14 +1424,14 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                           </div>
                         </div>
                       </div>
-                      <div className="mt-4 tm-surface-subtle rounded-2xl p-3.5 border tm-border">
+                      <div className="mt-4 tm-surface-subtle rounded-2xl p-3.5">
                         <p className="text-sm tm-ink leading-relaxed">{q.question}</p>
                       </div>
                     </div>
 
                     {q.isAnswered && q.answer && (
                       <div className="px-5 pb-5">
-                        <div className="bg-emerald-500/10 rounded-2xl p-3.5 border-s-4 border-emerald-500">
+                        <div className="bg-emerald-500/10 rounded-2xl p-3.5">
                           <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1.5 inline-flex items-center gap-1.5">
                             <PhCheckCircle size={15} weight="fill" />
                             {t('Your Answer', 'إجابتك', 'Votre réponse')}
@@ -1537,7 +1531,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <button
                   type="button"
                   onClick={openScheduleModal}
-                  className="hidden lg:inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-[0_6px_16px_rgba(37,99,235,0.24)] active:scale-[0.97] transition-transform cursor-pointer shrink-0 select-none"
+                  className="hidden lg:inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold active:scale-[0.97] transition-transform cursor-pointer shrink-0 select-none"
                 >
                   <PhPlus size={16} weight="bold" />
                   <span>{t('Manage Availability', 'تعديل أوقات التفرغ', 'Gérer mes horaires')}</span>
@@ -1591,8 +1585,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
               <section className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
                 {/* Featured Timeline Row — Next Booking OR Weekly Availability Summary */}
                 <div className="lg:col-span-5">
-                  <h2 className="hidden lg:inline-flex items-center gap-2 font-extrabold tm-ink text-[16px] lg:mb-4">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <h2 className="hidden lg:block font-extrabold tm-ink text-[16px] lg:mb-4">
                     {t('Upcoming Bookings', 'الحجوزات القادمة', 'Réservations à venir')}
                   </h2>
                   <div className="space-y-4">
@@ -1615,12 +1608,15 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                             )}
                           </div>
                           {isFeatured ? (
-                            <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 shadow-[0_14px_30px_rgba(37,99,235,0.28)] text-start">
+                            <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 text-start">
                               <div className="flex items-baseline justify-between gap-2">
                                 <p className="font-bold text-[15.5px] leading-snug truncate">{b.subject}</p>
                                 <span className="text-xs text-white/85 font-semibold shrink-0 tabular-nums">{b.time}</span>
                               </div>
-                              <p className="text-xs text-white/85 mt-1 truncate">{b.student} · {b.date}</p>
+                              <p className="text-xs text-white/85 mt-1 truncate flex items-center gap-2">
+                                <span className="truncate">{b.student}</span>
+                                <span className="shrink-0 tabular-nums">{b.date}</span>
+                              </p>
                             </div>
                           ) : (
                             <div className="flex-1 min-w-0 tm-surface rounded-[18px] border px-4 py-3.5 text-start">
@@ -1628,7 +1624,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                                 <p className="font-bold tm-ink text-[14.5px] truncate">{b.subject}</p>
                                 <span className="text-xs tm-ink-muted font-medium shrink-0 tabular-nums">{b.time}</span>
                               </div>
-                              <p className="text-xs tm-ink-muted mt-1 truncate">{b.student} · {b.date}</p>
+                              <p className="text-xs tm-ink-muted mt-1 truncate flex items-center gap-2">
+                                <span className="truncate">{b.student}</span>
+                                <span className="shrink-0 tabular-nums">{b.date}</span>
+                              </p>
                             </div>
                           )}
                         </div>
@@ -1644,7 +1643,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                           <span className="w-[1.5px] flex-1 bg-[#2563EB]/30 mt-2 rounded-full min-h-[24px]" />
                         )}
                       </div>
-                      <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 lg:p-5 shadow-[0_14px_30px_rgba(37,99,235,0.26)] text-start">
+                      <div className="flex-1 min-w-0 bg-[#2563EB] text-white rounded-[22px] p-4 lg:p-5 text-start">
                         <div className="flex items-baseline justify-between gap-2">
                           <h2 className="font-bold text-[15.5px] leading-snug">
                             {t('No upcoming bookings', 'لا توجد حجوزات قادمة', 'Aucune réservation')}
@@ -1683,8 +1682,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 {displaySlots.length > 0 ? (
                   <div className="lg:col-span-7">
                     <div className="hidden lg:flex items-center justify-between gap-3 lg:mb-4">
-                      <h2 className="inline-flex items-center gap-2 font-extrabold tm-ink text-[16px]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                      <h2 className="font-extrabold tm-ink text-[16px]">
                         {t('Weekly Availability', 'أوقات التفرغ الأسبوعية', 'Disponibilités hebdomadaires')}
                       </h2>
                       <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums">
@@ -1724,8 +1722,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   </div>
                 ) : (
                   <div className="hidden lg:flex lg:col-span-7 flex-col space-y-4">
-                    <h2 className="inline-flex items-center gap-2 font-extrabold tm-ink text-[16px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                    <h2 className="font-extrabold tm-ink text-[16px]">
                       {t('Weekly Availability', 'أوقات التفرغ الأسبوعية', 'Disponibilités hebdomadaires')}
                     </h2>
                     <div className="tm-surface rounded-[22px] border tm-border p-8 text-center flex flex-col items-center justify-center">
@@ -1754,7 +1751,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
         {tab === 'profile' && (
           <div className="pb-8 lg:pb-10 text-start">
             {/* Full-Bleed Edge-to-Edge Cover Banner */}
-            <div className="relative h-44 sm:h-52 lg:h-60 w-full rounded-none overflow-hidden bg-[radial-gradient(circle_at_20%_25%,#60A5FA_0%,transparent_55%),radial-gradient(circle_at_85%_75%,#1D4ED8_0%,transparent_55%),linear-gradient(135deg,#1E40AF_0%,#2563EB_55%,#3B82F6_100%)]">
+            <div className="relative h-44 sm:h-52 lg:h-60 w-full rounded-none overflow-hidden bg-[#1D4ED8]">
               {editBannerUrl && (
                 <img
                   src={editBannerUrl}
@@ -1763,10 +1760,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   className="w-full h-full object-cover"
                 />
               )}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/40 via-black/15 to-transparent"
-              />
+              {editBannerUrl && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-black/30"
+                />
+              )}
               <label className="absolute top-3 end-3 bg-black/40 backdrop-blur-md text-white border border-white/15 rounded-full px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform select-none shadow-sm">
                 <PhCamera size={14} weight="bold" />
                 <span>{bannerUploading ? t('Uploading', 'جاري الرفع', 'Envoi') : t('Cover', 'الغلاف', 'Couverture')}</span>
@@ -1879,11 +1878,11 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
             {/* Cohesive Lower Profile Sections */}
             <div className="px-5 lg:px-8 xl:px-10 mt-6 space-y-6 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+              <div className="space-y-6 lg:col-span-5 xl:col-span-4">
               {/* Intro Video Section */}
-              <section className="space-y-3 lg:col-span-5 xl:col-span-4">
+              <section className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-extrabold tm-ink text-[16px] inline-flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <h3 className="font-extrabold tm-ink text-[16px]">
                     {t('Intro Video', 'الفيديو التعريفي', 'Vidéo de présentation')}
                   </h3>
                   <button
@@ -1914,25 +1913,27 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 )}
               </section>
 
-              <div className="space-y-6 lg:col-span-7 xl:col-span-8 lg:row-span-2">
-                {/* My Stats — Clean Grouped Hairline List */}
+              {/* Desktop Sign Out inside Column 1 */}
+              <section className="hidden lg:block">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="w-full h-11 rounded-full tm-surface border border-red-500/25 text-red-600 text-sm font-bold active:scale-[0.98] transition-transform flex items-center justify-center gap-2 select-none cursor-pointer hover:bg-red-500/5"
+                >
+                  <PhSignOut size={18} weight="regular" />
+                  <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
+                </button>
+                <p className="text-start text-[11px] tm-ink-muted mt-3">Teach Me v2.0</p>
+              </section>
+              </div>
+
+              <div className="space-y-6 lg:col-span-7 xl:col-span-8">
+                {/* My Stats — Clean Grouped Hairline List (excludes Rating & Students already in top strip) */}
                 <section>
-                  <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <h3 className="font-extrabold tm-ink text-[16px] mb-3">
                     {t('My Stats', 'إحصاءاتي', 'Mes stats')}
                   </h3>
                   <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
-                    <div className="flex items-center justify-between gap-3 px-4 py-3.5 lg:px-5 lg:py-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <PhUsers size={19} weight="regular" className="tm-brand-text shrink-0" />
-                        <span className="text-sm tm-ink-muted font-medium truncate">
-                          {t('Total Students', 'إجمالي الطلاب', 'Total des élèves')}
-                        </span>
-                      </div>
-                      <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
-                        <CountUpText value={totalStudents} />
-                      </span>
-                    </div>
                     <div className="flex items-center justify-between gap-3 px-4 py-3.5 lg:px-5 lg:py-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <PhBookOpenText size={19} weight="regular" className="tm-brand-text shrink-0" />
@@ -1942,19 +1943,6 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                       </div>
                       <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
                         <CountUpText value={completedSessions} />
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 px-4 py-3.5 lg:px-5 lg:py-4">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <PhStar size={19} weight="regular" className="text-[#F59E0B] shrink-0" />
-                        <span className="text-sm tm-ink-muted font-medium truncate">
-                          {t('Average Rating', 'متوسط التقييم', 'Évaluation moyenne')}
-                        </span>
-                      </div>
-                      <span className="font-bold text-sm tm-ink tabular-nums shrink-0">
-                        {dbReviewCount > 0 && dbRating != null
-                          ? `${dbRating.toFixed(1)} (${dbReviewCount})`
-                          : t('No reviews yet', 'لا توجد تقييمات', 'Aucun avis')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3 px-4 py-3.5 lg:px-5 lg:py-4">
@@ -1973,8 +1961,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
                 {/* Settings — Language & Dark Mode */}
                 <section>
-                  <h3 className="font-extrabold tm-ink text-[16px] mb-3 inline-flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                  <h3 className="font-extrabold tm-ink text-[16px] mb-3">
                     {t('Settings', 'الإعدادات', 'Paramètres')}
                   </h3>
                   <div className="tm-surface rounded-[20px] border tm-border overflow-hidden tm-divider">
@@ -2008,8 +1995,8 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 </section>
               </div>
 
-              {/* Sign Out */}
-              <section className="pt-1 pb-2 lg:pt-0 lg:col-span-5 xl:col-span-4">
+              {/* Mobile Sign Out */}
+              <section className="pt-1 pb-2 lg:hidden">
                 <button
                   type="button"
                   onClick={onLogout}
@@ -2018,7 +2005,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   <PhSignOut size={18} weight="regular" />
                   <span>{t('Sign Out', 'تسجيل الخروج', 'Se déconnecter')}</span>
                 </button>
-                <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me · v2.0</p>
+                <p className="text-center text-[11px] tm-ink-muted mt-4">Teach Me v2.0</p>
               </section>
             </div>
           </div>
@@ -2028,8 +2015,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             {/* Conversation List Pane (Mobile: shown when !selectedConv; Desktop: persistent left/start pane) */}
             <div className={`space-y-5 lg:col-span-5 xl:col-span-4 ${selectedConv ? 'hidden lg:block' : 'block'}`}>
               <div className="flex items-center justify-between gap-3">
-                <h1 className="text-[22px] font-extrabold tm-ink leading-tight inline-flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0" />
+                <h1 className="text-[22px] font-extrabold tm-ink leading-tight">
                   {t('Messages', 'رسائل الطلاب', 'Messages')}
                 </h1>
                 <span className="text-xs tm-brand-text font-bold tm-surface-subtle border tm-border px-3 py-1 rounded-full tabular-nums shrink-0">
@@ -2052,7 +2038,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
 
               {conversations.length === 0 ? (
                 <div className="tm-surface rounded-[22px] border tm-border px-6 py-12 text-center flex flex-col items-center space-y-2.5">
-                  <img src="/images/icons/messages.webp" alt="" aria-hidden="true" width={48} height={48} loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1 drop-shadow-[0_4px_8px_rgba(15,23,42,0.10)]" />
+                  <img src="/images/icons/messages.webp" alt="" aria-hidden="true" width={48} height={48} loading="lazy" decoding="async" className="w-12 h-12 object-contain mb-1" />
                   <p className="text-sm font-bold tm-ink">
                     {t('No student conversations yet', 'لا توجد محادثات طلاب حتى الآن', 'Aucune conversation pour le moment')}
                   </p>
@@ -2116,10 +2102,12 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     >
                       <PhArrowLeft size={18} weight="regular" className={language === 'ar' ? 'rotate-180' : ''} />
                     </button>
-                    <img
-                      src={selectedConv.participantAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedConv.participantName || 'Student')}&background=2563EB&color=fff`}
-                      alt={selectedConv.participantName}
-                      className="w-10 h-10 rounded-full object-cover border tm-border shrink-0"
+                    <LazyAvatar
+                      src={selectedConv.participantAvatar}
+                      alt={selectedConv.participantName || 'Student'}
+                      size={40}
+                      eager
+                      className="w-10 h-10 rounded-full border tm-border shrink-0"
                     />
                     <div className="min-w-0 flex-1">
                       <h2 className="font-bold tm-ink text-[15px] truncate">{selectedConv.participantName}</h2>
@@ -2127,7 +2115,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                     </div>
                   </div>
 
-                  <div className="tm-surface rounded-[22px] p-4 lg:p-6 border tm-border min-h-[340px] max-h-[460px] lg:min-h-[460px] lg:max-h-[calc(100dvh-290px)] overflow-y-auto space-y-3">
+                  <div className="tm-surface rounded-[22px] p-4 lg:p-6 border tm-border min-h-[300px] max-h-[460px] lg:min-h-[340px] lg:max-h-[calc(100dvh-290px)] overflow-y-auto space-y-3">
                     {activeMessages.map((msg) => {
                       const isMe = msg.sender_id === user.id;
                       const timeStr = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -2212,7 +2200,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             type="button"
             onClick={openScheduleModal}
             aria-label={t('Add availability slot', 'إضافة وقت تفرغ', 'Ajouter un créneau')}
-            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-[0_12px_26px_rgba(37,99,235,0.38)] flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
+            className="w-13 h-13 rounded-[18px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-md flex items-center justify-center active:scale-95 transition-transform duration-150 select-none"
           >
             <PhPlus size={24} weight="bold" />
           </button>
@@ -2238,7 +2226,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
             >
               <div
                 aria-hidden="true"
-                className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] shadow-[0_6px_16px_rgba(37,99,235,0.32)] pointer-events-none lg:hidden"
+                className="tm-nav-pill-slider absolute top-1.5 bottom-1.5 start-1.5 w-[calc((100%-12px)/5)] rounded-[18px] bg-[#2563EB] pointer-events-none lg:hidden"
                 style={{ transform: `translateX(${(isRtl ? -activeIdx : activeIdx) * 100}%)` }}
               />
               {/* Desktop Brand Logo (Start column — RTL & Dark Mode aware) */}
@@ -2262,7 +2250,7 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                         if (id !== 'messages') setSelectedConv(null);
                       }}
                       className={`tm-desktop-topnav-item relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[18px] px-0.5 py-1.5 transition-transform duration-150 ease-out active:scale-95 touch-manipulation select-none lg:flex-row lg:gap-2 lg:px-3.5 lg:py-2 lg:rounded-xl lg:active:scale-[0.97] lg:cursor-pointer lg:transition-colors lg:duration-150 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-[#2563EB] ${
-                        isActive ? 'lg:bg-[#2563EB] lg:shadow-[0_4px_12px_rgba(37,99,235,0.24)]' : ''
+                        isActive ? 'lg:bg-[#2563EB]' : ''
                       }`}
                     >
                       <div className="relative">
@@ -2286,7 +2274,33 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                   );
                 })}
               </div>
-              <div className="hidden lg:block justify-self-end" aria-hidden="true" />
+              <div className="hidden lg:flex items-center justify-self-end gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTab('questions')}
+                  className="relative w-10 h-10 rounded-full tm-surface-subtle hover:brightness-95 dark:hover:brightness-110 active:scale-95 transition-transform duration-150 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                  aria-label={t('Questions & Alerts', 'الأسئلة والتنبيهات', 'Questions')}
+                >
+                  <PhBell size={20} weight="regular" className="tm-ink" />
+                  {unanswered > 0 && (
+                    <span className="absolute top-1.5 end-1.5 min-w-[15px] h-[15px] px-1 bg-[#F59E0B] text-[#091747] text-[9.5px] font-extrabold rounded-full flex items-center justify-center ring-2 ring-[var(--tm-surface)]">
+                      {unanswered > 9 ? '9+' : unanswered}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('profile')}
+                  aria-label={t('Profile', 'الملف', 'Profil')}
+                  className="w-10 h-10 rounded-full overflow-hidden bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 transition-transform duration-150 flex items-center justify-center text-white text-sm font-bold select-none shrink-0 ring-2 ring-[var(--tm-border)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                >
+                  {editAvatarUrl ? (
+                    <LazyAvatar src={editAvatarUrl} alt={displayName} size={40} eager className="w-10 h-10 rounded-full" />
+                  ) : (
+                    displayName.charAt(0).toUpperCase()
+                  )}
+                </button>
+              </div>
             </nav>
           </div>
         );
@@ -2609,7 +2623,10 @@ export default function TutorDashboard({ user, profile, onLogout, onEditProfile:
                 <p className="text-xs font-bold tm-ink">{t('Current Slots', 'المواعيد الحالية', 'Créneaux actuels')}</p>
                 {editScheduleList.map((slot, i) => (
                   <div key={i} className="flex items-center justify-between px-4 py-3 tm-surface border tm-border rounded-2xl">
-                    <span className="text-xs font-bold tm-ink tabular-nums">{slot.day} · <span dir="ltr">{slot.startTime} – {slot.endTime}</span></span>
+                    <span className="text-xs font-bold tm-ink tabular-nums inline-flex items-center gap-2">
+                      <span>{slot.day}</span>
+                      <span dir="ltr" className="tm-ink-muted font-medium">{slot.startTime} – {slot.endTime}</span>
+                    </span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSlot(i)}

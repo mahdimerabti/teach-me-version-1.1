@@ -41,7 +41,6 @@ import {
   Square,
   Circle,
   Triangle,
-  Sparkles,
   Bold,
   Italic,
   AlignLeft,
@@ -4514,7 +4513,7 @@ export default function ZoomViewerWidget({
               }
               className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-[11px] font-semibold text-emerald-700 ${PILL_CHROME}`}
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
               <span className="hidden @[1040px]:inline whitespace-nowrap">
                 {isTutor
                   ? t('Host Board', 'سبورة الأستاذ', 'Tableau prof')
@@ -4539,7 +4538,7 @@ export default function ZoomViewerWidget({
             <button
               type="button"
               onClick={handleSnapFollowTeacher}
-              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-2.5 h-9 rounded-xl shadow-[0_4px_14px_rgba(37,99,235,0.28)] ${BTN_PRESS}`}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 text-[11px] font-semibold bg-[#2563EB] hover:bg-blue-700 text-white px-2.5 h-9 rounded-xl ${BTN_PRESS}`}
               title={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
               aria-label={t('Follow Teacher', 'متابعة الأستاذ', 'Suivre le prof')}
             >
@@ -5261,11 +5260,11 @@ export default function ZoomViewerWidget({
                   }`}
                 >
                   <span className="flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <Shapes className="w-3.5 h-3.5 shrink-0" />
                     <span>{t('Smart Draw', 'تحسين تلقائي', 'Dessin intelligent')}</span>
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       smartDraw ? 'bg-[#2563EB] text-white' : 'bg-slate-200 text-slate-500'
                     }`}
                   >

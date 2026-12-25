@@ -8,13 +8,13 @@ import {
   GraduationCap as PhGraduationCap,
   PaintBrushBroad as PhPaintBrush,
   SealCheck as PhSealCheck,
-  Sparkle as PhSparkle,
   Translate as PhTranslate,
   Users as PhUsers,
 } from '@phosphor-icons/react';
 import { makeT } from '../i18n';
 import { categories as catalogCategories, type Tutor } from '../lib/db';
 import { supabase } from '../lib/supabase';
+import { LazyAvatar } from './LazyAvatar';
 
 export interface StudentWelcomeIntroProps {
   tutors: Tutor[];
@@ -150,7 +150,7 @@ function wrapDiff(value: number, length: number): number {
   return d;
 }
 
-const TUTOR_CARD_PITCH = 82; // 72px card height + 10px gap
+const TUTOR_CARD_PITCH = 88; // 78px card height + 10px gap
 
 export default function StudentWelcomeIntro({
   tutors: incomingTutors,
@@ -584,7 +584,7 @@ export default function StudentWelcomeIntro({
       ];
     }
 
-    const centerY = stageHeight / 2 - 36;
+    const centerY = stageHeight / 2 - 39;
     return displayTutorTrack.map(({ tutor, trackKey }, idx) => {
       let y = idx * TUTOR_CARD_PITCH - tutorScrollY;
       y = ((y % totalTrackHeight) + totalTrackHeight) % totalTrackHeight;
@@ -602,12 +602,12 @@ export default function StudentWelcomeIntro({
 
   // Static elevated card surface (zero hover-transform clash with 60fps rAF inline transforms!)
   const staticCardSurfaceClass = isDark
-    ? 'bg-[#16223B] border-white/12 shadow-[0_12px_26px_-6px_rgba(0,0,0,0.45)]'
-    : 'bg-white border-white/90 shadow-[0_10px_24px_-6px_rgba(15,23,42,0.08),0_2px_6px_-1px_rgba(37,99,235,0.05)]';
+    ? 'bg-[#16223B] border-white/12 shadow-sm'
+    : 'bg-white border-[var(--tm-border)] shadow-sm';
 
   const staticPillSurfaceClass = isDark
-    ? 'bg-[#16223B]/90 border-white/12 shadow-[0_8px_18px_-5px_rgba(0,0,0,0.4)]'
-    : 'bg-white/95 border-slate-200/80 shadow-[0_8px_18px_-5px_rgba(15,23,42,0.08)]';
+    ? 'bg-[#16223B]/90 border-white/12 shadow-sm'
+    : 'bg-white border-[var(--tm-border)] shadow-sm';
 
   return (
     <div
@@ -623,22 +623,10 @@ export default function StudentWelcomeIntro({
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
-      {/* Subtle architectural ambient glow (centered on mobile, behind stage column on desktop) */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div
-          className="absolute left-1/2 top-[34%] lg:top-1/2 lg:left-[72%] rtl:lg:left-[28%] -translate-x-1/2 -translate-y-1/2 w-[min(540px,130vw)] h-[min(540px,130vw)] lg:w-[760px] lg:h-[760px] rounded-full blur-3xl transition-colors duration-700"
-          style={{
-            background: isDark
-              ? `radial-gradient(circle, ${activeCategory.accent}24 0%, transparent 68%)`
-              : `radial-gradient(circle, ${activeCategory.accent}18 0%, transparent 68%)`,
-          }}
-        />
-      </div>
-
       {/* Full-viewport shell: compact column on mobile (<lg), full-screen edge-to-edge web platform on desktop (lg+) */}
-      <div className="relative z-10 min-h-[100dvh] w-full max-w-[440px] sm:max-w-[480px] lg:max-w-none mx-auto lg:mx-0 px-4 min-[380px]:px-6 lg:px-0 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1.15rem,env(safe-area-inset-bottom,0px))] lg:pt-0 lg:pb-0 flex flex-col justify-between gap-4 lg:gap-0">
+      <div className="relative z-10 min-h-[100dvh] w-full max-w-[440px] sm:max-w-[480px] lg:max-w-none mx-auto lg:mx-0 px-4 min-[380px]:px-6 lg:px-0 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1.15rem,env(safe-area-inset-bottom,0px))] lg:pt-0 lg:pb-0 flex flex-col justify-center lg:justify-between gap-4 lg:gap-0">
         {/* Top Header — Clean Official Teach Me Logo ONLY + Language Switcher (full-width glass bar on desktop) */}
-        <header className="flex items-center justify-between pt-1.5 lg:pt-0 lg:w-full lg:px-8 xl:px-14 lg:py-4 lg:tm-glass-bar lg:backdrop-blur-xl lg:border-b lg:tm-border lg:shrink-0">
+        <header className="flex items-center justify-between pt-2 pb-1 lg:w-full lg:px-8 xl:px-14 lg:py-3.5 lg:tm-glass-bar lg:backdrop-blur-xl lg:border-b lg:border-[var(--tm-border)] lg:shrink-0">
           <img
             src={isDark ? '/brand/teach-me-horizontal-reversed.svg' : '/brand/teach-me-horizontal.svg'}
             alt="Teach Me"
@@ -651,20 +639,24 @@ export default function StudentWelcomeIntro({
               role="group"
               aria-label={t('Language', 'اللغة', 'Langue')}
             >
-              {(['ar', 'en', 'fr'] as const).map((lang) => {
+              {([
+                { code: 'ar', label: 'عربي' },
+                { code: 'en', label: 'En' },
+                { code: 'fr', label: 'Fr' },
+              ] as const).map(({ code: lang, label }) => {
                 const active = language === lang;
                 return (
                   <button
                     key={lang}
                     type="button"
                     onClick={() => onChangeLanguage(lang)}
-                    className={`px-2.5 lg:px-3.5 py-1 lg:py-1.5 rounded-full uppercase transition-colors duration-150 cursor-pointer active:scale-95 ${
+                    className={`px-2.5 lg:px-3.5 py-1 lg:py-1.5 rounded-full transition-colors duration-150 cursor-pointer active:scale-95 ${
                       active
-                        ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)]'
+                        ? 'bg-[#2563EB] text-white'
                         : 'tm-ink-muted hover:tm-ink'
                     }`}
                   >
-                    {lang}
+                    {label}
                   </button>
                 );
               })}
@@ -673,12 +665,12 @@ export default function StudentWelcomeIntro({
         </header>
 
         {/* Main Content: Stacked on Mobile (<lg), Full-Screen 12-Col Split Hero on Desktop (lg+) */}
-        <main className="flex-1 w-full flex flex-col justify-between gap-4 lg:grid lg:grid-cols-12 lg:gap-10 xl:gap-16 lg:items-center lg:px-8 xl:px-14 2xl:px-20 lg:py-8 xl:py-10">
+        <main className="flex-1 w-full flex flex-col justify-center gap-5 lg:grid lg:grid-cols-12 lg:gap-10 xl:gap-16 lg:items-center lg:px-8 xl:px-14 2xl:px-20 lg:py-8 xl:py-10">
           {/* Interactive Feature Stage Column (Top on Mobile, Right/End half on Desktop) */}
-          <div className="order-1 lg:order-2 lg:col-span-6 my-auto lg:my-0 flex flex-col items-center gap-3 lg:gap-4 w-full">
+          <div className="order-1 lg:order-2 lg:col-span-6 flex flex-col items-center gap-3 lg:gap-4 w-full">
             {newlyJoinedName && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 text-[11.5px] font-bold border border-emerald-500/25 animate-fade-in">
-                <PhSparkle size={13} weight="fill" />
+                <PhUsers size={13} weight="bold" />
                 <span>
                   {t(
                     `${newlyJoinedName} just joined Teach Me`,
@@ -693,8 +685,8 @@ export default function StudentWelcomeIntro({
               ref={stageBoxRef}
               className={`relative w-full h-[248px] min-[390px]:h-[272px] sm:h-[292px] lg:h-[460px] xl:h-[520px] rounded-[26px] sm:rounded-[28px] lg:rounded-[34px] overflow-hidden border transition-colors duration-500 ${
                 isDark
-                  ? 'bg-gradient-to-b from-[#111C38] to-[#0D162C] border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.45)]'
-                  : 'bg-gradient-to-b from-[#EAF1FF] via-[#F3F7FF] to-[#E6EEFF] border-white/90 shadow-[0_18px_48px_rgba(15,23,42,0.08)]'
+                  ? 'bg-[#0F172A] border-white/10 shadow-sm'
+                  : 'bg-[#EEF4FF] border-[var(--tm-border)] shadow-sm'
               }`}
             >
               {/* LAYER 1: Interactive Vertical Live Registered Tutors Stack */}
@@ -714,8 +706,8 @@ export default function StudentWelcomeIntro({
                   className="pointer-events-none absolute inset-x-0 top-0 h-10 lg:h-16 z-20"
                   style={{
                     background: isDark
-                      ? 'linear-gradient(to bottom, #111C38 18%, transparent 100%)'
-                      : 'linear-gradient(to bottom, #EAF1FF 18%, transparent 100%)',
+                      ? 'linear-gradient(to bottom, #0F172A 18%, transparent 100%)'
+                      : 'linear-gradient(to bottom, #EEF4FF 18%, transparent 100%)',
                   }}
                 />
                 <div
@@ -723,8 +715,8 @@ export default function StudentWelcomeIntro({
                   className="pointer-events-none absolute inset-x-0 bottom-0 h-10 lg:h-16 z-20"
                   style={{
                     background: isDark
-                      ? 'linear-gradient(to top, #0D162C 18%, transparent 100%)'
-                      : 'linear-gradient(to top, #E6EEFF 18%, transparent 100%)',
+                      ? 'linear-gradient(to top, #0F172A 18%, transparent 100%)'
+                      : 'linear-gradient(to top, #EEF4FF 18%, transparent 100%)',
                   }}
                 />
 
@@ -734,7 +726,7 @@ export default function StudentWelcomeIntro({
                       {[0, 1, 2, 3].map((i) => (
                         <div
                           key={i}
-                          className={`h-[70px] rounded-[20px] animate-pulse ${
+                          className={`h-[70px] rounded-[20px] ${
                             isDark ? 'bg-white/[0.06]' : 'bg-white/80'
                           }`}
                         />
@@ -743,42 +735,40 @@ export default function StudentWelcomeIntro({
                   </div>
                 ) : (
                   renderedTutorCards.map(({ tutor, trackKey, y, normDistFromCenter }) => {
-                    if (y < -95 || y > stageHeight + 28) return null;
+                    const isOffscreen = y < -95 || y > stageHeight + 28;
                     const displayName = language === 'ar' ? tutor.nameAr || tutor.name : tutor.name;
                     const bioText =
                       (language === 'ar' ? tutor.bioAr || tutor.bio : tutor.bio || tutor.bioAr) ||
                       (tutor.subjects.length > 0
-                        ? tutor.subjects.slice(0, 2).join(' • ')
+                        ? tutor.subjects.slice(0, 2).join(', ')
                         : t('Verified Teach Me Tutor', 'أستاذ معتمد على علمني', 'Professeur vérifié'));
 
                     const scale = Math.max(0.93, 1.01 - normDistFromCenter * 0.075);
-                    const opacity = Math.max(0.32, 1 - normDistFromCenter * 0.45);
+                    const opacity = isOffscreen ? 0 : Math.max(0.32, 1 - normDistFromCenter * 0.45);
                     const isSelected = activeTutorDetail?.id === tutor.id;
 
                     return (
                       <div
                         key={trackKey}
                         onClick={(e) => handleTutorAction(tutor, e)}
-                        className={`absolute inset-x-3 min-[380px]:inset-x-4 lg:inset-x-6 h-[72px] flex items-center gap-2.5 min-[380px]:gap-3 lg:gap-4 rounded-[20px] px-3 min-[380px]:px-3.5 lg:px-4 border cursor-pointer transition-none ${staticCardSurfaceClass} ${
+                        className={`absolute inset-x-3 min-[380px]:inset-x-4 lg:inset-x-6 h-[78px] flex items-center gap-2.5 min-[380px]:gap-3 lg:gap-4 rounded-[20px] px-3 min-[380px]:px-3.5 lg:px-4 border cursor-pointer transition-none ${staticCardSurfaceClass} ${
                           isSelected ? 'ring-2 ring-[#2563EB] border-[#2563EB]/40' : 'hover:border-[#2563EB]/30'
                         }`}
                         style={{
                           transform: `translate3d(0, ${y}px, 0) scale(${scale})`,
                           opacity,
+                          visibility: isOffscreen ? 'hidden' : 'visible',
+                          pointerEvents: isOffscreen ? 'none' : 'auto',
                           willChange: 'transform, opacity',
                         }}
                       >
                         <div className="relative shrink-0">
-                          <img
+                          <LazyAvatar
                             src={tutor.avatarUrl}
                             alt={displayName}
-                            draggable={false}
-                            className="w-11 h-11 min-[380px]:w-12 min-[380px]:h-12 rounded-full object-cover ring-2 ring-[#2563EB]/20 bg-slate-200"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                                displayName || 'T'
-                              )}&background=2563EB&color=fff&size=120`;
-                            }}
+                            size={48}
+                            eager
+                            className="w-11 h-11 min-[380px]:w-12 min-[380px]:h-12 rounded-full ring-2 ring-[#2563EB]/20"
                           />
                           <span
                             className={`absolute bottom-0 end-0 w-3 h-3 rounded-full ring-2 ${
@@ -831,8 +821,8 @@ export default function StudentWelcomeIntro({
                     : 'pointer-events-none'
                 } ${
                   isDark
-                    ? 'bg-gradient-to-b from-[#111C38] to-[#0D162C]'
-                    : 'bg-gradient-to-b from-[#EFF5FF] via-[#F7FAFF] to-[#E8F0FF]'
+                    ? 'bg-[#0F172A]'
+                    : 'bg-[#EEF4FF]'
                 }`}
               >
                 {/* Concentric Luminous Rings (isolated z-0 layer so 3D tiles never Z-fight on hover) */}
@@ -851,8 +841,8 @@ export default function StudentWelcomeIntro({
                   <div
                     className={`absolute rounded-full border transition-transform duration-700 ${
                       isDark
-                        ? 'border-[#60A5FA]/25 bg-[#1B2A52]/65 shadow-[0_0_44px_rgba(37,99,235,0.22)]'
-                        : 'border-white bg-white/85 shadow-[0_14px_38px_rgba(37,99,235,0.12)]'
+                        ? 'border-white/15 bg-[#16223B]/80'
+                        : 'border-[#2563EB]/20 bg-white/90'
                     }`}
                     style={{
                       width: innerRingSize,
@@ -860,10 +850,6 @@ export default function StudentWelcomeIntro({
                       transform: `scale(${stage === 'categories' ? 1 : 0.45})`,
                       transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                  />
-                  <div
-                    className="absolute w-[124px] h-[124px] lg:w-[180px] lg:h-[180px] rounded-full blur-2xl opacity-35 transition-colors duration-500"
-                    style={{ backgroundColor: activeCategory.accent }}
                   />
                 </div>
 
@@ -917,21 +903,25 @@ export default function StudentWelcomeIntro({
                           ) : (
                             <img
                               src={item.iconSrc}
-                              alt={getCategoryLabel(item)}
+                              alt=""
+                              aria-hidden="true"
                               draggable={false}
                               onError={() =>
                                 setFailedIcons((prev) =>
                                   prev[item.id] ? prev : { ...prev, [item.id]: true }
                                 )
                               }
-                              className="w-12 h-12 min-[390px]:w-14 min-[390px]:h-14 lg:w-[72px] lg:h-[72px] object-contain drop-shadow-[0_8px_14px_rgba(15,23,42,0.18)]"
+                              className="w-12 h-12 min-[390px]:w-14 min-[390px]:h-14 lg:w-[72px] lg:h-[72px] object-contain"
                             />
                           )}
                         </div>
                         <span
                           className={`mt-2 lg:mt-3 text-[12px] min-[390px]:text-[13px] lg:text-[15px] font-extrabold tracking-tight whitespace-nowrap transition-colors duration-200 ${
-                            isCenter ? 'tm-ink' : 'tm-ink-muted'
+                            isCenter ? 'tm-ink' : 'tm-ink-muted max-w-[116px] truncate'
                           }`}
+                          style={{
+                            opacity: isCenter ? 1 : Math.max(0, 1 - Math.abs(diff) * 1.15),
+                          }}
                         >
                           {getCategoryLabel(item)}
                         </span>
@@ -952,7 +942,7 @@ export default function StudentWelcomeIntro({
                 }}
                 className={`px-3.5 lg:px-5 py-1 lg:py-1.5 rounded-full text-[11.5px] lg:text-xs font-bold transition-colors duration-200 cursor-pointer active:scale-95 ${
                   stage === 'tutors'
-                    ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)]'
+                    ? 'bg-[#2563EB] text-white'
                     : 'tm-ink-muted hover:tm-ink'
                 }`}
               >
@@ -967,7 +957,7 @@ export default function StudentWelcomeIntro({
                 }}
                 className={`px-3.5 lg:px-5 py-1 lg:py-1.5 rounded-full text-[11.5px] lg:text-xs font-bold transition-colors duration-200 cursor-pointer active:scale-95 ${
                   stage === 'categories'
-                    ? 'bg-[#2563EB] text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)]'
+                    ? 'bg-[#2563EB] text-white'
                     : 'tm-ink-muted hover:tm-ink'
                 }`}
               >
@@ -978,18 +968,6 @@ export default function StudentWelcomeIntro({
 
           {/* Editorial Copy & Primary CTA Column (Bottom on Mobile, Start/Primary half on Desktop) */}
           <div className="order-2 lg:order-1 lg:col-span-6 space-y-4 lg:space-y-7 pb-0.5 lg:pb-0 lg:text-start lg:max-w-[600px] xl:max-w-[660px]">
-            {/* Desktop-only subtle context pill */}
-            <div className="hidden lg:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full tm-surface-subtle border tm-border text-xs font-bold tm-brand-text">
-              <PhSparkle size={14} weight="fill" />
-              <span>
-                {t(
-                  'Interactive 1-on-1 & Group Learning',
-                  'منصة التعلّم التفاعلي المباشر',
-                  'Apprentissage interactif en direct'
-                )}
-              </span>
-            </div>
-
             <div className="space-y-1.5 lg:space-y-3">
               <p className="tm-ink-muted text-[14.5px] min-[380px]:text-[16px] lg:text-[18px] xl:text-[20px] font-semibold tracking-tight">
                 {t(
@@ -1006,7 +984,7 @@ export default function StudentWelcomeIntro({
                   const isBeforeLast = idx === arr.length - 2;
                   return (
                     <React.Fragment key={cat.id}>
-                      {isLast && <span className="tm-ink-muted font-semibold">{t('and ', 'و ', 'et ')}</span>}
+                      {isLast && <span className="tm-ink-muted font-semibold">{t('and ', 'و', 'et ')}</span>}
                       <button
                         type="button"
                         onClick={() => focusCategoryIndex(idx)}
@@ -1034,7 +1012,7 @@ export default function StudentWelcomeIntro({
               <button
                 type="button"
                 onClick={handleContinueClick}
-                className="w-full lg:w-auto lg:min-w-[270px] h-13 min-[380px]:h-14 px-2.5 lg:pe-7 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.97] text-white text-[15px] min-[380px]:text-[16px] font-extrabold shadow-[0_12px_28px_rgba(37,99,235,0.28)] transition-all duration-150 cursor-pointer flex items-center justify-between lg:justify-start lg:gap-4"
+                className="w-full lg:w-auto lg:min-w-[270px] h-13 min-[380px]:h-14 px-2.5 lg:pe-7 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-[0.97] text-white text-[15px] min-[380px]:text-[16px] font-extrabold transition-all duration-150 cursor-pointer flex items-center justify-between lg:justify-start lg:gap-4"
               >
                 <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
                   {isRtl ? (
@@ -1055,7 +1033,7 @@ export default function StudentWelcomeIntro({
                 {orderedTutors.length > 0
                   ? t(
                       `${orderedTutors.length} verified tutors across ${totalCategoriesCount} specialties`,
-                      `${orderedTutors.length} أستاذ معتمد عبر ${totalCategoriesCount} تخصصات جاهزون اليوم`,
+                      `${orderedTutors.length >= 3 && orderedTutors.length <= 10 ? `${orderedTutors.length} أساتذة معتمدين` : `${orderedTutors.length} أستاذ معتمد`} عبر ${totalCategoriesCount} تخصصات`,
                       `${orderedTutors.length} professeurs vérifiés dans ${totalCategoriesCount} domaines`
                     )
                   : t(

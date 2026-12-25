@@ -425,6 +425,10 @@ export function buildJitsiOptions({
  * Persists a meeting session start event into Supabase database.
  */
 export async function logMeetingStart(sessionId: string, userId: string, role: 'tutor' | 'student'): Promise<string | null> {
+  // Instant live rooms use slug IDs (not booked session UUIDs); skip DB insert to avoid 400 uuid errors
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
+    return null;
+  }
   try {
     const { data, error } = await supabase
       .from('meeting_history')

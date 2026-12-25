@@ -167,7 +167,7 @@ export function PetalLoader({ size = 48, className = '', label }: PetalLoaderPro
             <span
               className="block w-full h-full rounded-full tm-petal-dot"
               style={{
-                background: 'linear-gradient(180deg, #2563EB 0%, #60A5FA 100%)',
+                backgroundColor: '#2563EB',
                 animationDelay: `${i * 90}ms`,
               }}
             />
@@ -246,7 +246,7 @@ export function SuccessCheck({
       )}
 
       <div
-        className="tm-success-circle rounded-full bg-[#2563EB] flex items-center justify-center shadow-[0_8px_24px_rgba(37,99,235,0.28)]"
+        className="tm-success-circle rounded-full bg-[#2563EB] flex items-center justify-center"
         style={{ width: size, height: size }}
       >
         <svg
@@ -303,12 +303,12 @@ export function MorphButton({
         disabled={disabled || isBusy}
         className={`tm-morph-btn relative inline-flex items-center justify-center rounded-full font-bold text-white select-none overflow-hidden ${heightClass} ${
           state === 'loading'
-            ? 'w-[54px] bg-[#2563EB] shadow-[0_8px_24px_rgba(37,99,235,0.28)]'
+            ? 'w-[54px] bg-[#2563EB]'
             : state === 'success'
-              ? 'w-[54px] bg-[#2563EB] shadow-[0_8px_24px_rgba(37,99,235,0.32)]'
+              ? 'w-[54px] bg-[#2563EB]'
               : state === 'error'
-                ? 'w-full bg-[#EF4444] tm-shake-once shadow-[0_8px_24px_rgba(239,68,68,0.24)]'
-                : 'w-full bg-[#2563EB] hover:bg-[#1D4ED8] tm-pressable shadow-[0_8px_24px_rgba(37,99,235,0.22)]'
+                ? 'w-full bg-[#EF4444] tm-shake-once'
+                : 'w-full bg-[#2563EB] hover:bg-[#1D4ED8] tm-pressable'
         } disabled:opacity-60 ${className}`}
         aria-busy={state === 'loading'}
         {...rest}
